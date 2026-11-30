@@ -72,7 +72,8 @@ def create_prospect(
     email=None,
     phone=None,
     linkedin_url=None,
-    is_decision_maker=False
+    is_decision_maker=False,
+    contact_verification="unverified",
 ):
     """Create a prospect linked to an existing company."""
 
@@ -81,6 +82,9 @@ def create_prospect(
 
     if email and "@" not in email:
         raise ValueError("Please provide a valid email address.")
+
+    if contact_verification not in {"verified", "estimated", "unverified"}:
+        raise ValueError("Invalid contact verification status.")
 
     connection = get_connection()
 
@@ -116,9 +120,10 @@ def create_prospect(
                 email,
                 phone,
                 linkedin_url,
-                is_decision_maker
+                is_decision_maker,
+                contact_verification
             )
-            VALUES (?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
         """, (
             company_id,
             full_name,
@@ -126,7 +131,8 @@ def create_prospect(
             email,
             phone,
             linkedin_url,
-            int(is_decision_maker)
+            int(is_decision_maker),
+            contact_verification,
         ))
 
         prospect_id = cursor.lastrowid
@@ -138,6 +144,38 @@ def create_prospect(
         connection.rollback()
         raise
 
+    finally:
+        connection.close()
+
+
+def update_contact_verification(prospect_id, contact_verification):
+    """Record the team's current confidence in a prospect contact channel."""
+
+    if isinstance(prospect_id, bool) or not isinstance(prospect_id, int) or prospect_id <= 0:
+        raise ValueError("Prospect ID must be a positive whole number.")
+
+    if contact_verification not in {"verified", "estimated", "unverified"}:
+        raise ValueError("Invalid contact verification status.")
+
+    connection = get_connection()
+    try:
+        cursor = connection.cursor()
+        cursor.execute("""
+            UPDATE prospects
+            SET contact_verification = ?, updated_at = CURRENT_TIMESTAMP
+            WHERE id = ?
+        """, (contact_verification, prospect_id))
+        if cursor.rowcount != 1:
+            raise ValueError("Prospect does not exist.")
+
+        prospect = cursor.execute(
+            "SELECT * FROM prospects WHERE id = ?", (prospect_id,)
+        ).fetchone()
+        connection.commit()
+        return dict(prospect)
+    except Exception:
+        connection.rollback()
+        raise
     finally:
         connection.close()
 
@@ -154,6 +192,52 @@ def get_company(company_id):
         """, (company_id,)).fetchone()
 
         return dict(company) if company else None
+
+    finally:
+        connection.close()
+
+
+def list_companies(search_term=None, limit=50):
+    """List companies with their prospect count for the local dashboard."""
+
+    if isinstance(limit, bool) or not isinstance(limit, int):
+        raise ValueError("Company list limit must be a whole number.")
+
+    if not 1 <= limit <= 100:
+        raise ValueError("Company list limit must be between 1 and 100.")
+
+    connection = get_connection()
+
+    try:
+        query = """
+            SELECT
+                companies.*,
+                COUNT(prospects.id) AS prospect_count
+            FROM companies
+            LEFT JOIN prospects ON prospects.company_id = companies.id
+        """
+        parameters = []
+
+        if search_term and search_term.strip():
+            query += """
+                WHERE (
+                    LOWER(companies.name) LIKE LOWER(?)
+                    OR LOWER(COALESCE(companies.industry, '')) LIKE LOWER(?)
+                    OR LOWER(COALESCE(companies.country, '')) LIKE LOWER(?)
+                )
+            """
+            term = f"%{search_term.strip()}%"
+            parameters.extend([term, term, term])
+
+        query += """
+            GROUP BY companies.id
+            ORDER BY companies.updated_at DESC, companies.id DESC
+            LIMIT ?
+        """
+        parameters.append(limit)
+
+        results = connection.execute(query, parameters).fetchall()
+        return [dict(result) for result in results]
 
     finally:
         connection.close()

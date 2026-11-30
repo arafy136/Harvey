@@ -2,6 +2,11 @@
 import sys
 from pathlib import Path
 
+# This is a manual live-data demonstration, not an isolated unit test.
+if __name__ != "__main__":
+    import unittest
+    raise unittest.SkipTest("Run test_decision.py directly for the manual demo.")
+
 BACKEND_DIR = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(BACKEND_DIR))
 

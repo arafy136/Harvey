@@ -1,12 +1,66 @@
 
-from fastapi import FastAPI
+import asyncio
+from contextlib import asynccontextmanager, suppress
 from datetime import datetime, timezone
+from pathlib import Path
+
+from fastapi import FastAPI
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.staticfiles import StaticFiles
+
+from app.api.auth import router as auth_router
+from app.api.business import router as business_router
+from app.api.dashboard import router as dashboard_router
+from app.api.integrations import router as integrations_router
+from app.api.leads import router as leads_router
+from app.api.missions import router as missions_router
+from app.api.onboarding import router as onboarding_router
+from app.api.outreach import router as outreach_router
+from app.api.voice import router as voice_router
+from app.db.schema import initialize_database
+from app.services.prospecting_autopilot_service import run_due_autopilot_loop
+
+
+@asynccontextmanager
+async def lifespan(_: FastAPI):
+    """Apply additive schema updates before Harvey begins serving requests."""
+
+    initialize_database()
+    autopilot_task = asyncio.create_task(run_due_autopilot_loop())
+    try:
+        yield
+    finally:
+        autopilot_task.cancel()
+        with suppress(asyncio.CancelledError):
+            await autopilot_task
 
 app = FastAPI(
     title="Harvey",
     description="The Nova Tek's AI Business Operating System",
-    version="0.1.0"
+    version="0.1.0",
+    lifespan=lifespan,
 )
+
+# The dashboard normally shares this origin. These local-only origins also
+# support a temporary editor preview without exposing the API cross-site.
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[],
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?$",
+    allow_credentials=False,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+app.include_router(auth_router)
+app.include_router(business_router)
+app.include_router(dashboard_router)
+app.include_router(integrations_router)
+app.include_router(leads_router)
+app.include_router(missions_router)
+app.include_router(onboarding_router)
+app.include_router(outreach_router)
+app.include_router(voice_router)
 
 
 @app.get("/")
@@ -27,3 +81,11 @@ async def health_check():
         "agent": "Harvey",
         "backend": "operational"
     }
+
+
+FRONTEND_DIRECTORY = Path(__file__).resolve().parents[2] / "frontend"
+app.mount(
+    "/dashboard",
+    StaticFiles(directory=FRONTEND_DIRECTORY, html=True),
+    name="dashboard",
+)

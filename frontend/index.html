@@ -1,0 +1,1155 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="theme-color" content="#0a1521">
+    <title>Harvey | The Nova Tek</title>
+    <link rel="stylesheet" href="styles.css?v=mission-control-20261119">
+    <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
+  </head>
+  <body>
+    <main class="shell">
+      <section id="login-view" class="auth-layout" aria-labelledby="login-title">
+        <div class="brand-block">
+          <p class="eyebrow">THE NOVA TEK</p>
+          <h1>Harvey</h1>
+          <p class="brand-copy">
+            Evidence-led business development, kept clear and accountable.
+          </p>
+        </div>
+
+        <form id="login-form" class="panel auth-card">
+          <p class="eyebrow">SECURE ACCESS</p>
+          <h2 id="login-title">Sign in to continue</h2>
+          <p class="muted">Use your local Harvey administrator or operator account.</p>
+          <label>
+            Email
+            <input id="email" name="email" type="email" autocomplete="username" required>
+          </label>
+          <label>
+            Password
+            <input id="password" name="password" type="password" autocomplete="current-password" required>
+          </label>
+          <p id="login-error" class="form-message error" role="alert" hidden></p>
+          <button type="submit" class="button primary">Sign in</button>
+        </form>
+      </section>
+
+      <section id="dashboard-view" hidden aria-label="Harvey dashboard">
+        <header class="topbar">
+          <div>
+            <p class="eyebrow">THE NOVA TEK <span class="topbar-divider">/</span> BUSINESS OPERATING SYSTEM</p>
+            <h1>Harvey<span class="brand-period">.</span></h1>
+          </div>
+          <div class="user-controls">
+            <span id="user-role" class="role-badge"></span>
+            <span id="user-email" class="muted"></span>
+            <button id="logout-button" type="button" class="button quiet">Log out</button>
+          </div>
+        </header>
+
+        <div class="dashboard-shell">
+          <aside class="sidebar" aria-label="Dashboard navigation">
+            <div class="sidebar-heading">
+              <div class="sidebar-identity"><span class="sidebar-mark" aria-hidden="true">H</span><span class="sidebar-brand"><strong>Harvey</strong><small>THE NOVA TEK</small></span></div>
+              <button id="sidebar-toggle" class="sidebar-toggle" type="button" aria-label="Collapse navigation" aria-expanded="true" title="Collapse navigation"><span aria-hidden="true">‹</span></button>
+            </div>
+            <p class="eyebrow sidebar-label">YOUR WORKSPACE</p>
+            <nav class="sidebar-nav">
+              <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
+              <button class="nav-item" type="button" data-page-nav="lead-engine" title="Lead engine"><span class="nav-icon" aria-hidden="true">⌕</span><span class="nav-label">Lead engine</span></button>
+              <button class="nav-item" type="button" data-page-nav="voice" title="Voice command"><span class="nav-icon" aria-hidden="true">◉</span><span class="nav-label">Voice command</span></button>
+              <button class="nav-item" type="button" data-page-nav="prospecting" title="Prospect finder"><span class="nav-icon" aria-hidden="true">✧</span><span class="nav-label">Prospect finder</span></button>
+              <button class="nav-item" type="button" data-page-nav="pipeline" title="Pipeline"><span class="nav-icon" aria-hidden="true">▥</span><span class="nav-label">Pipeline</span></button>
+              <button class="nav-item" type="button" data-page-nav="outreach" title="Outreach"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">Outreach</span></button>
+              <button class="nav-item" type="button" data-page-nav="integrations" title="Integrations"><span class="nav-icon" aria-hidden="true">⌘</span><span class="nav-label">Integrations</span></button>
+              <button class="nav-item" type="button" data-page-nav="onboarding" title="Onboarding"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-label">Onboarding</span></button>
+              <button class="nav-item" type="button" data-page-nav="company" title="Company workspace" disabled><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-label">Company workspace</span></button>
+            </nav>
+            <p class="sidebar-note">Give Harvey an outcome here. Supporting workspaces stay available when you want to inspect the evidence.</p>
+          </aside>
+
+          <div class="page-content">
+        <section id="overview-page" class="page-view">
+          <section class="mission-command" aria-labelledby="mission-command-title">
+            <div class="mission-command-copy">
+              <p class="eyebrow hero-eyebrow">THE NOVA TEK / AI WORKFORCE</p>
+              <h2 id="mission-command-title">Give Harvey the outcome. It builds the work.</h2>
+              <p>Harvey turns your goal into a visible plan, assigns specialist workers, and shows every result, decision and blocker as a receipt.</p>
+            </div>
+            <form id="mission-form" class="mission-form">
+              <label for="mission-outcome">What do you want achieved?</label>
+              <textarea id="mission-outcome" name="outcome" rows="3" maxlength="5000" placeholder="Example: Find US real-estate businesses that need a better website, audit the opportunity and prepare the best outreach." required></textarea>
+              <label for="mission-success">How should Harvey recognise success? <span>Optional</span></label>
+              <input id="mission-success" name="success_definition" maxlength="5000" placeholder="Example: a reviewed, evidence-backed priority queue">
+              <div class="mission-form-footer">
+                <label class="mission-priority" for="mission-priority">Priority
+                  <select id="mission-priority" name="priority">
+                    <option value="normal">Normal</option>
+                    <option value="high">High</option>
+                  </select>
+                </label>
+                <button type="submit" class="button mission-submit">Build and run mission</button>
+              </div>
+              <p id="mission-message" class="mission-message" role="status" hidden></p>
+            </form>
+          </section>
+
+          <section class="mission-overview-grid" aria-label="Current Harvey mission">
+            <article class="panel mission-current-panel">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">ACTIVE MISSION</p>
+                  <h3>What Harvey is driving</h3>
+                </div>
+                <span id="mission-status" class="status-badge">No mission</span>
+              </div>
+              <div id="mission-current" class="mission-current-content">
+                <p class="empty-state">Give Harvey one outcome to create your first autonomous workforce.</p>
+              </div>
+            </article>
+
+            <article class="panel mission-receipts-panel">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">EXECUTION RECEIPTS</p>
+                  <h3>Nothing happens in the dark</h3>
+                </div>
+              </div>
+              <div id="mission-receipts" class="mission-receipts">
+                <p class="empty-state">Mission receipts will appear here.</p>
+              </div>
+            </article>
+          </section>
+
+          <section class="panel mission-workforce-panel">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">SPECIALIST WORKFORCE</p>
+                <h3>Who is handling the work</h3>
+              </div>
+              <p id="mission-worker-summary" class="muted">Workers appear when a mission begins.</p>
+            </div>
+            <div id="mission-workers" class="mission-workers">
+              <p class="empty-state">Harvey will create purpose-built workers for the outcome you give it.</p>
+            </div>
+          </section>
+
+          <details class="panel mission-context-panel">
+            <summary>Business context Harvey uses to plan work</summary>
+            <p class="muted">This is your local operating brief. It is saved here and captured with each new mission so every decision stays explainable.</p>
+            <form id="mission-context-form" class="mission-context-form">
+              <label>Business name
+                <input name="business_name" maxlength="255" required>
+              </label>
+              <label>Services
+                <textarea name="services" maxlength="5000" placeholder="What Nova Tek sells and delivers"></textarea>
+              </label>
+              <label>Ideal customer profile
+                <textarea name="ideal_customer_profile" maxlength="5000" placeholder="Who Harvey should look for and why they are a fit"></textarea>
+              </label>
+              <label>Brand voice
+                <input name="brand_voice" maxlength="1000" placeholder="How Harvey should sound in recommendations and drafts">
+              </label>
+              <label>Operating constraints
+                <textarea name="operating_constraints" maxlength="5000" placeholder="Rules Harvey must respect, approvals needed, and anything to avoid"></textarea>
+              </label>
+              <button type="submit" class="button quiet">Save business context</button>
+            </form>
+          </details>
+
+          <section class="metrics-grid" aria-label="Live operating metrics">
+            <article class="metric-card">
+              <span id="company-count" class="metric-value">—</span>
+              <span class="metric-label">Companies</span>
+              <span class="metric-note">In your pipeline</span>
+            </article>
+            <article class="metric-card">
+              <span id="prospect-count" class="metric-value">—</span>
+              <span class="metric-label">Prospects</span>
+              <span class="metric-note">People being assessed</span>
+            </article>
+            <article class="metric-card success">
+              <span id="verified-contact-count" class="metric-value">—</span>
+              <span class="metric-label">Verified contacts</span>
+              <span class="metric-note">Safe to prepare outreach</span>
+            </article>
+            <article class="metric-card attention">
+              <span id="pending-approval-count" class="metric-value">—</span>
+              <span class="metric-label">Approval queue</span>
+              <span class="metric-note">Drafts awaiting review</span>
+            </article>
+          </section>
+
+          <section class="overview-grid">
+            <article class="panel overview-panel actions-panel">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">NEXT BEST ACTIONS</p>
+                  <h3>Keep work moving</h3>
+                </div>
+              </div>
+              <div id="overview-actions" class="action-list"></div>
+            </article>
+
+            <article class="panel overview-panel pipeline-health-panel">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">PIPELINE HEALTH</p>
+                  <h3>Where leads stand</h3>
+                </div>
+                <button type="button" class="text-action" data-overview-page="pipeline">Open pipeline</button>
+              </div>
+              <div id="overview-pipeline" class="health-list"></div>
+            </article>
+
+            <article class="panel overview-panel delivery-pulse-panel">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">DELIVERY PULSE</p>
+                  <h3>Client work</h3>
+                </div>
+                <button type="button" class="text-action" data-overview-page="onboarding">Open onboarding</button>
+              </div>
+              <div id="overview-delivery" class="delivery-metrics"></div>
+            </article>
+
+            <article class="panel overview-panel recent-panel">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">RECENT COMPANIES</p>
+                  <h3>Continue where you left off</h3>
+                </div>
+              </div>
+              <div id="overview-companies" class="record-list"></div>
+            </article>
+          </section>
+        </section>
+
+        <section id="lead-engine-page" class="page-view" hidden aria-labelledby="lead-engine-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">LEAD INTELLIGENCE</p>
+              <h2 id="lead-engine-title">Find demand. Prove the opportunity. Reach out with relevance.</h2>
+              <p class="muted">Warm intent starts with a public request. Cold outreach starts with an observable business gap. Harvey stores evidence before it ever recommends contact.</p>
+            </div>
+          </header>
+
+          <p id="lead-engine-message" class="form-message" role="status" hidden></p>
+
+          <section class="lead-source-panel panel">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">SOURCE ACCESS</p>
+                <h3>Where Harvey can listen</h3>
+              </div>
+            </div>
+            <div id="lead-source-list" class="lead-source-list"></div>
+          </section>
+
+          <section id="lead-source-setup-panel" class="panel lead-source-setup-panel" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">OFFICIAL CONNECTION</p>
+                <h3 id="lead-source-setup-title">Connect source</h3>
+              </div>
+              <button id="close-lead-source-setup" type="button" class="text-action">Close</button>
+            </div>
+            <p id="lead-source-setup-note" class="muted"></p>
+            <div id="lead-source-setup-links" class="lead-source-setup-links"></div>
+            <form id="lead-source-setup-form" class="lead-source-setup-form">
+              <label>Provider client ID
+                <input name="client_id" maxlength="1000" autocomplete="off" required>
+              </label>
+              <label>Provider client secret
+                <input name="client_secret" type="password" maxlength="4000" autocomplete="new-password" required>
+              </label>
+              <label>Registered redirect URL <span>Optional until the provider asks for it</span>
+                <input name="redirect_uri" type="url" maxlength="2048" placeholder="http://127.0.0.1:8000/...">
+              </label>
+              <button type="submit" class="button primary">Save securely and verify setup</button>
+            </form>
+            <p class="lead-source-setup-warning">The secret is stored only in this computer’s Windows credential vault, never in Harvey’s database or Mission Control.</p>
+          </section>
+
+          <section class="lead-capture-grid">
+            <form id="warm-lead-form" class="panel lead-capture-form">
+              <p class="eyebrow">WARM INTENT</p>
+              <h3>Capture a public request</h3>
+              <p class="muted">Use this for a public job post, Reddit request, referral or other visible buying signal. The original platform is kept as evidence through the URL and brief.</p>
+              <label>Opportunity title
+                <input name="title" maxlength="500" placeholder="Restaurant needs logo and brand identity" required>
+              </label>
+              <label>Public post or listing URL
+                <input name="source_url" type="url" maxlength="2048" placeholder="https://...">
+              </label>
+              <div class="two-column">
+                <label>Business or brand name
+                  <input name="business_name" maxlength="255" placeholder="Siberian Hot and Grills">
+                </label>
+                <label>Stated budget
+                  <input name="budget_text" maxlength="500" placeholder="$500–$1,000">
+                </label>
+              </div>
+              <label>Public brief or job details
+                <textarea name="brief" maxlength="10000" placeholder="Paste only the public request, desired service, timeline or requirement."></textarea>
+              </label>
+              <button type="submit" class="button primary">Analyse warm intent</button>
+            </form>
+
+            <form id="cold-lead-form" class="panel lead-capture-form">
+              <p class="eyebrow">COLD OPPORTUNITY</p>
+              <h3>Audit a public business website</h3>
+              <p class="muted">Harvey checks visible website foundations—mobile readiness, metadata, conversion path and contact path—then records only what it observed.</p>
+              <label>Company or website title
+                <input name="title" maxlength="500" placeholder="Siberian Hot and Grills website opportunity" required>
+              </label>
+              <label>Public company website
+                <input name="target_website" type="url" maxlength="2048" placeholder="https://example.com" required>
+              </label>
+              <label>Business name <span>Optional</span>
+                <input name="business_name" maxlength="255" placeholder="Siberian Hot and Grills">
+              </label>
+              <label>Why it is worth checking <span>Optional</span>
+                <textarea name="brief" maxlength="10000" placeholder="For example: running ads but the website looks outdated."></textarea>
+              </label>
+              <button type="submit" class="button primary">Create website opportunity</button>
+            </form>
+          </section>
+
+          <section class="panel lead-queue-panel">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">SIGNAL QUEUE</p>
+                <h3>Opportunities with their evidence</h3>
+              </div>
+              <p id="lead-queue-summary" class="muted"></p>
+            </div>
+            <div id="lead-signal-list" class="lead-signal-list"></div>
+          </section>
+
+          <section id="lead-detail-panel" class="panel lead-detail-panel" hidden>
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">OPPORTUNITY RESEARCH</p>
+                <h3 id="lead-detail-title">Selected opportunity</h3>
+              </div>
+              <button id="close-lead-detail" type="button" class="text-action">Close</button>
+            </div>
+            <div id="lead-detail-content"></div>
+            <form id="lead-contact-form" class="lead-contact-form">
+              <p class="eyebrow">PUBLIC BUSINESS CONTACT</p>
+              <h4>Add a contact for verification</h4>
+              <p class="muted">Only add information visibly published for business contact. Harvey will not scrape private profiles.</p>
+              <div class="two-column">
+                <label>Name
+                  <input name="full_name" maxlength="255" placeholder="Name if publicly listed">
+                </label>
+                <label>Role
+                  <input name="job_title" maxlength="255" placeholder="Founder, owner, marketing lead">
+                </label>
+              </div>
+              <div class="two-column">
+                <label>Public business email
+                  <input name="email" type="email" maxlength="254" placeholder="hello@business.com">
+                </label>
+                <label>Phone
+                  <input name="phone" maxlength="100" placeholder="Public business number">
+                </label>
+              </div>
+              <label>Public source URL
+                <input name="source_url" type="url" maxlength="2048" placeholder="https://business.com/contact">
+              </label>
+              <button type="submit" class="button quiet">Queue contact for verification</button>
+            </form>
+          </section>
+        </section>
+
+        <section id="voice-page" class="page-view" hidden aria-labelledby="voice-page-title">
+          <header class="page-header voice-page-header">
+            <div>
+              <p class="eyebrow">HARVEY VOICE</p>
+              <h2 id="voice-page-title">Speak. Harvey works.</h2>
+                <p class="muted">Harvey defaults to English, answers as text streams in, and uses the best available voice on this computer.</p>
+            </div>
+            <span id="voice-status-badge" class="status-badge voice-status-badge" aria-live="polite">Checking AI setup</span>
+          </header>
+
+          <section class="voice-command-layout">
+            <article class="voice-console" aria-labelledby="voice-console-title">
+              <div class="voice-console-heading">
+                <div>
+                  <p class="eyebrow">COMMAND CHANNEL</p>
+                  <h3 id="voice-console-title">Talk to Harvey</h3>
+                </div>
+                <span class="voice-language-chip">Language-aware AI</span>
+              </div>
+
+              <div class="voice-orb-wrap" aria-hidden="true">
+                <span id="voice-orb" class="voice-orb"><span></span></span>
+                <span id="voice-state-label">Press the microphone to start a conversation</span>
+              </div>
+
+              <p id="voice-transcript" class="voice-transcript" aria-live="polite">Your words will appear here.</p>
+              <p id="voice-reply" class="voice-reply" aria-live="polite">Hello — I’m Harvey. I default to English and can respond in another language when you use it clearly.</p>
+              <audio id="voice-output-audio" autoplay></audio>
+
+              <div class="voice-controls" aria-label="Voice controls">
+                <button id="voice-start" type="button" class="button primary" disabled>Start AI conversation</button>
+                <button id="voice-stop" type="button" class="button quiet" disabled>End conversation</button>
+              </div>
+
+              <form id="voice-command-form" class="voice-text-command">
+                <label for="voice-command-input">Or type a message to Harvey</label>
+                <div>
+                  <input id="voice-command-input" maxlength="1000" autocomplete="off" placeholder="Ask Harvey anything about your business, in any language" required>
+                  <button type="submit" class="button quiet">Send</button>
+                </div>
+              </form>
+            </article>
+
+            <aside class="panel voice-guide" aria-labelledby="voice-guide-title">
+              <p class="eyebrow">CONVERSATION IDEAS</p>
+              <h3 id="voice-guide-title">Ask Harvey</h3>
+              <ul class="voice-command-examples">
+                <li><button type="button" data-voice-example="Give me a practical summary of today's pipeline.">“Give me today's pipeline summary”</button></li>
+                <li><button type="button" data-voice-example="What is the next best action for my pipeline?">“What is my next best action?”</button></li>
+                <li><button type="button" data-voice-example="What should I do before reaching out to a new prospect?">“How should I prepare for outreach?”</button></li>
+                <li><button type="button" data-voice-example="Find Nova Tek in the company pipeline">“Find Nova Tek”</button></li>
+                <li><button type="button" data-voice-example="Add company Example Studio">“Add Example Studio”</button></li>
+                <li><button type="button" data-voice-example="Open the outreach approval screen">“Open outreach approval”</button></li>
+              </ul>
+              <p class="voice-guide-note">Harvey processes active conversations through the configured AI engine. It always requires your clear confirmation before sending email or scheduling a Meet.</p>
+            </aside>
+          </section>
+
+          <section id="voice-ai-setup" class="panel voice-ai-setup" hidden aria-labelledby="voice-ai-setup-title">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">AI ENGINE</p>
+                <h3 id="voice-ai-setup-title">Free local multilingual AI</h3>
+              </div>
+              <span id="voice-ai-setup-status" class="status-badge">Checking</span>
+            </div>
+            <p id="voice-ai-setup-description" class="muted">Harvey will run its conversational AI on this computer—no API key, account, or usage charges.</p>
+            <form id="voice-local-setup-form" class="voice-ai-setup-form">
+              <label>
+                Local AI model
+                <select name="model">
+                    <option value="qwen2.5:3b">Qwen 2.5 3B — faster local default</option>
+                    <option value="qwen3.5:4b">Qwen 3.5 4B — deeper, slower alternative</option>
+                </select>
+              </label>
+              <button type="submit" class="button primary">Activate free local AI</button>
+            </form>
+            <p class="voice-setup-note">Your conversations stay on this computer. Replies appear while Harvey is generating them. The fast model is about 2 GB; no password or billing details are needed.</p>
+            <details class="voice-cloud-option">
+              <summary>Use optional cloud voice instead</summary>
+              <p class="muted">A cloud API key is optional and is never needed for Harvey's free local AI.</p>
+              <form id="voice-ai-setup-form" class="voice-ai-setup-form">
+                <label>
+                  OpenAI API key
+                  <input name="api_key" type="password" autocomplete="new-password" placeholder="Stored locally in Windows Credential Manager" required>
+                </label>
+                <div class="two-column">
+                  <label>
+                    AI model
+                    <select name="model">
+                      <option value="gpt-realtime-2.1">GPT Realtime</option>
+                    </select>
+                  </label>
+                  <label>
+                    Voice
+                    <select name="voice">
+                      <option value="marin">Marin — warm and natural</option>
+                      <option value="cedar">Cedar — clear and confident</option>
+                    </select>
+                  </label>
+                </div>
+                <button type="submit" class="button quiet">Activate cloud AI voice</button>
+              </form>
+            </details>
+          </section>
+
+          <section class="panel voice-activity-panel" aria-labelledby="voice-activity-title">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">CONVERSATION LOG</p>
+                <h3 id="voice-activity-title">Current conversation history</h3>
+              </div>
+              <button id="voice-clear-history" type="button" class="text-action">Clear history</button>
+            </div>
+            <div id="voice-activity" class="voice-activity" aria-live="polite">
+              <p class="empty-state">Harvey will show your messages and replies here.</p>
+            </div>
+          </section>
+        </section>
+
+        <p id="dashboard-message" class="form-message" role="status" hidden></p>
+
+        <section id="prospecting-page" class="page-view" hidden aria-labelledby="prospecting-page-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">PROSPECT FINDER</p>
+              <h2 id="prospecting-page-title">Find companies worth pursuing.</h2>
+              <p class="muted">Define your ideal customer, review public web results, and add only the right companies to Harvey’s pipeline.</p>
+            </div>
+          </header>
+
+          <p id="prospecting-message" class="form-message" role="status" hidden></p>
+
+          <section id="autopilot-panel" class="panel autopilot-panel" aria-labelledby="autopilot-title">
+            <div class="autopilot-heading">
+              <div>
+                <p class="eyebrow">AUTONOMOUS PROSPECTING</p>
+                <h3 id="autopilot-title">Harvey Autopilot</h3>
+                <p id="autopilot-description" class="muted">Set one company mission and Harvey will keep finding, screening, and logging prospects while this local server is running.</p>
+              </div>
+              <span id="autopilot-status" class="status-badge">Loading</span>
+            </div>
+            <form id="autopilot-form" class="autopilot-form">
+              <div class="autopilot-mission-fields">
+                <label>
+                  Ideal company mission
+                  <input name="search_query" maxlength="500" placeholder="e.g. B2B service companies needing better websites" required>
+                </label>
+                <div class="two-column">
+                  <label>
+                    Industry
+                    <input name="industry" maxlength="255" placeholder="e.g. Real Estate">
+                  </label>
+                  <label>
+                    Country
+                    <input name="country" maxlength="255" placeholder="e.g. United States">
+                  </label>
+                </div>
+                <div class="two-column">
+                  <label>
+                    City (optional)
+                    <input name="city" maxlength="255">
+                  </label>
+                  <label>
+                    Company size
+                    <input name="company_size" maxlength="100" placeholder="e.g. 20–200 people">
+                  </label>
+                </div>
+                <label>
+                  Nova Tek service focus
+                  <input name="service_focus" maxlength="255" placeholder="e.g. web development and AI automation">
+                </label>
+              </div>
+              <div class="autopilot-control-fields">
+                <label>
+                  Discovery interval
+                  <select name="run_interval_hours">
+                    <option value="6">Every 6 hours</option>
+                    <option value="12">Every 12 hours</option>
+                    <option value="24" selected>Once daily</option>
+                    <option value="72">Every 3 days</option>
+                    <option value="168">Weekly</option>
+                  </select>
+                </label>
+                <label>
+                  Candidates per run
+                  <select name="max_results">
+                    <option value="8">8 companies</option>
+                    <option value="10" selected>10 companies</option>
+                    <option value="15">15 companies</option>
+                    <option value="20">20 companies</option>
+                  </select>
+                </label>
+                <label>
+                  Auto-add score /100
+                  <input name="auto_import_min_score" type="number" min="0" max="100" value="80">
+                </label>
+                <label class="checkbox-label">
+                  <input name="enabled" type="checkbox">
+                  <span>Keep Harvey prospecting automatically</span>
+                </label>
+                <label class="checkbox-label">
+                  <input name="auto_import_enabled" type="checkbox">
+                  <span>Auto-add only high-score companies to pipeline</span>
+                </label>
+                <div class="autopilot-actions">
+                  <button type="submit" class="button primary">Save autopilot</button>
+                  <button id="autopilot-run-now" type="button" class="button quiet">Run one cycle now</button>
+                </div>
+              </div>
+            </form>
+            <p class="autopilot-safety-note">Harvey can discover and screen companies, keep evidence and recommendations, and add high-scoring companies locally when you enable it. It never sends email or creates meetings automatically.</p>
+            <div id="autopilot-runs" class="autopilot-runs" aria-live="polite"></div>
+          </section>
+
+          <section class="prospecting-grid">
+            <form id="prospecting-search-form" class="panel compact-form prospecting-search-form">
+              <p class="eyebrow">TARGET BRIEF</p>
+              <h3>Tell Harvey who to find</h3>
+              <label>
+                Search focus
+                <input name="search_query" maxlength="500" placeholder="e.g. B2B software companies" required>
+              </label>
+              <div class="two-column">
+                <label>
+                  Industry
+                  <input name="industry" maxlength="255" placeholder="e.g. Manufacturing">
+                </label>
+                <label>
+                  Country
+                  <input name="country" maxlength="255" placeholder="e.g. Pakistan">
+                </label>
+              </div>
+              <div class="two-column">
+                <label>
+                  City (optional)
+                  <input name="city" maxlength="255" placeholder="e.g. Lahore">
+                </label>
+                <label>
+                  Company size
+                  <input name="company_size" maxlength="100" placeholder="e.g. 20–200 people">
+                </label>
+              </div>
+              <label>
+                Nova Tek service focus
+                <input name="service_focus" maxlength="255" placeholder="e.g. custom web development">
+              </label>
+              <label>
+                Results to review
+                <select name="max_results">
+                  <option value="8">8 companies</option>
+                  <option value="10" selected>10 companies</option>
+                  <option value="15">15 companies</option>
+                  <option value="20">20 companies</option>
+                </select>
+              </label>
+              <button type="submit" class="button primary">Find company prospects</button>
+              <p class="form-note">Harvey searches public web results for companies only. It does not guess or collect personal contact details.</p>
+            </form>
+
+            <section class="panel prospecting-runs-panel" aria-labelledby="prospecting-runs-title">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">DISCOVERY HISTORY</p>
+                  <h3 id="prospecting-runs-title">Recent target briefs</h3>
+                </div>
+              </div>
+              <div id="prospecting-search-list" class="record-list" aria-live="polite">
+                <p class="empty-state">Your company discovery runs will appear here.</p>
+              </div>
+            </section>
+
+            <section class="panel prospecting-candidates-panel" aria-labelledby="prospecting-candidates-title">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">REVIEW QUEUE</p>
+                  <h3 id="prospecting-candidates-title">Company candidates</h3>
+                  <p id="prospecting-candidates-meta" class="muted">Run a target brief to see public company candidates.</p>
+                </div>
+              </div>
+              <div id="prospecting-candidate-list" class="prospecting-candidate-list" aria-live="polite">
+                <p class="empty-state">No candidate companies are ready for review.</p>
+              </div>
+            </section>
+          </section>
+        </section>
+
+        <section id="pipeline-page" class="page-view" hidden>
+          <section class="workspace-grid">
+          <form id="company-form" class="panel company-form">
+            <p class="eyebrow">NEW RECORD</p>
+            <h2>Add a company</h2>
+            <label>
+              Company name
+              <input name="name" maxlength="255" required>
+            </label>
+            <div class="two-column">
+              <label>
+                Industry
+                <input name="industry" maxlength="255">
+              </label>
+              <label>
+                Country
+                <input name="country" maxlength="255">
+              </label>
+            </div>
+            <label>
+              Website
+              <input name="website" type="url" maxlength="2048" placeholder="https://example.com">
+            </label>
+            <label>
+              Source
+              <input name="source" maxlength="255" placeholder="Manual research">
+            </label>
+            <button type="submit" class="button primary">Add company</button>
+          </form>
+
+          <section class="panel search-panel" aria-labelledby="companies-title">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">PIPELINE</p>
+                <h2 id="companies-title">Companies</h2>
+              </div>
+              <label class="search-input">
+                <span class="sr-only">Search companies</span>
+                <input id="company-search" type="search" placeholder="Search companies">
+              </label>
+            </div>
+            <div id="company-list" class="record-list" aria-live="polite"></div>
+          </section>
+
+          <section class="panel prospects-panel" aria-labelledby="prospects-title">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">CONTACTS</p>
+                <h2 id="prospects-title">Prospects</h2>
+              </div>
+              <label class="search-input">
+                <span class="sr-only">Search prospects</span>
+                <input id="prospect-search" type="search" placeholder="Search people or companies">
+              </label>
+            </div>
+            <div id="prospect-list" class="record-list" aria-live="polite"></div>
+          </section>
+          </section>
+        </section>
+
+        <section id="outreach-page" class="page-view" hidden>
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">CONTROLLED OUTREACH</p>
+              <h2>Outreach approval</h2>
+              <p class="muted">Create a message, submit it for review, and keep the decision trail in Harvey. Harvey does not send email.</p>
+            </div>
+          </header>
+
+          <p id="outreach-message" class="form-message" role="status" hidden></p>
+
+          <section class="outreach-grid">
+            <form id="outreach-draft-form" class="panel compact-form">
+              <p class="eyebrow">MESSAGE DRAFT</p>
+              <h3>Prepare outreach</h3>
+              <label>
+                Prospect
+                <select id="outreach-prospect" name="prospect_id" required>
+                  <option value="">Select a prospect</option>
+                </select>
+              </label>
+              <label>
+                Subject
+                <input name="subject" maxlength="255" required>
+              </label>
+              <label>
+                Message
+                <textarea name="body" rows="7" maxlength="20000" required></textarea>
+              </label>
+              <button type="submit" class="button primary">Save draft</button>
+            </form>
+
+            <section class="panel outreach-list-panel" aria-labelledby="outreach-list-title">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">APPROVAL QUEUE</p>
+                  <h3 id="outreach-list-title">Message drafts</h3>
+                </div>
+              </div>
+              <div id="outreach-list" class="record-list"></div>
+            </section>
+          </section>
+
+          <section id="outreach-history" class="outreach-history" hidden aria-live="polite">
+            <header class="detail-header">
+              <div>
+                <p class="eyebrow">DECISION HISTORY</p>
+                <h3 id="outreach-history-title">Draft history</h3>
+              </div>
+              <button id="close-outreach-history" type="button" class="button quiet">Close history</button>
+            </header>
+            <div id="outreach-history-events" class="record-list"></div>
+          </section>
+        </section>
+
+        <section id="integrations-page" class="page-view" hidden>
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">CONNECTED OPERATIONS</p>
+              <h2>Integrations</h2>
+              <p class="muted">Connect the channels Harvey needs while keeping credentials out of its database.</p>
+            </div>
+          </header>
+
+          <p id="integrations-message" class="form-message" role="status" hidden></p>
+
+          <section class="integration-grid">
+            <section class="panel integration-card" aria-labelledby="mail-integration-title">
+              <div class="integration-card-heading">
+                <div>
+                  <p class="eyebrow">BUSINESS EMAIL</p>
+                  <h3 id="mail-integration-title">cPanel IMAP + SMTP</h3>
+                </div>
+                <span id="cpanel-mail-status" class="status-badge">Checking</span>
+              </div>
+              <p id="cpanel-mail-description" class="muted">Connect your business inbox for reply tracking and approved delivery.</p>
+              <form id="cpanel-mail-form" class="compact-form integration-form">
+                <label>
+                  Business email
+                  <input name="account_email" type="email" maxlength="254" value="harvey@thenovatek.com" required>
+                </label>
+                <div class="two-column">
+                  <label>
+                    IMAP host
+                    <input name="imap_host" maxlength="255" placeholder="mail.yourdomain.com" required>
+                  </label>
+                  <label>
+                    IMAP port
+                    <input name="imap_port" type="number" min="1" max="65535" value="993" required>
+                  </label>
+                </div>
+                <div class="two-column">
+                  <label>
+                    SMTP host
+                    <input name="smtp_host" maxlength="255" placeholder="mail.yourdomain.com" required>
+                  </label>
+                  <label>
+                    SMTP port
+                    <input name="smtp_port" type="number" min="1" max="65535" value="465" required>
+                  </label>
+                </div>
+                <label>
+                  Mailbox password
+                  <input name="password" type="password" autocomplete="new-password" required>
+                </label>
+                <p class="integration-note">The password is tested locally and stored only in Windows Credential Manager. Harvey never stores or displays it.</p>
+                <button type="submit" class="button primary">Verify and connect mailbox</button>
+              </form>
+            </section>
+
+            <section class="panel integration-card" aria-labelledby="calendar-integration-title">
+              <div class="integration-card-heading">
+                <div>
+                  <p class="eyebrow">MEETING SCHEDULING</p>
+                  <h3 id="calendar-integration-title">Google Calendar + Meet</h3>
+                </div>
+                <span id="google-calendar-status" class="status-badge">Checking</span>
+              </div>
+              <p id="google-calendar-description" class="muted">Use availability before proposing or creating Google Meet calls.</p>
+              <form id="google-calendar-form" class="compact-form integration-form">
+                <label>
+                  Connected Google Calendar account
+                  <input name="account_email" type="email" maxlength="254" value="arafy136@gmail.com" required>
+                </label>
+                <p class="integration-note">Harvey will use this account for availability and meeting planning. Creating or inviting people to a meeting will always require a deliberate scheduling action.</p>
+                <button type="submit" class="button primary">Link connected calendar</button>
+              </form>
+              <div class="calendar-capability-list">
+                <span>✓ Check availability</span>
+                <span>✓ Prepare Google Meet calls</span>
+                <span>✓ Keep scheduling separate from email approvals</span>
+              </div>
+            </section>
+          </section>
+        </section>
+
+        <section id="onboarding-page" class="page-view" hidden>
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">CLIENT DELIVERY</p>
+              <h2>Client onboarding</h2>
+              <p class="muted">Turn a qualified company into an accountable delivery engagement.</p>
+            </div>
+          </header>
+
+          <p id="onboarding-message" class="form-message" role="status" hidden></p>
+
+          <section class="onboarding-grid">
+            <form id="onboarding-form" class="panel compact-form">
+              <p class="eyebrow">NEW ENGAGEMENT</p>
+              <h3>Start onboarding</h3>
+              <label>
+                Company
+                <select id="onboarding-company" name="company_id" required>
+                  <option value="">Select a company</option>
+                </select>
+              </label>
+              <label>
+                Project name
+                <input name="project_name" maxlength="255" placeholder="Website Modernisation" required>
+              </label>
+              <label>
+                Service scope
+                <textarea name="service_scope" rows="3" maxlength="10000" placeholder="What will Nova Tek deliver?"></textarea>
+              </label>
+              <div class="two-column">
+                <label>
+                  Priority
+                  <select name="priority">
+                    <option value="normal">Normal</option>
+                    <option value="high">High</option>
+                    <option value="low">Low</option>
+                  </select>
+                </label>
+                <label>
+                  Target completion
+                  <input name="target_completion_date" type="date">
+                </label>
+              </div>
+              <button type="submit" class="button primary">Create onboarding</button>
+            </form>
+
+            <section class="panel onboarding-list-panel" aria-labelledby="onboarding-list-title">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">ACTIVE DELIVERY</p>
+                  <h3 id="onboarding-list-title">Client projects</h3>
+                </div>
+              </div>
+              <div id="onboarding-list" class="record-list"></div>
+            </section>
+          </section>
+
+          <section id="onboarding-detail" class="onboarding-detail" hidden>
+            <header class="detail-header">
+              <div>
+                <p class="eyebrow">DELIVERY WORKSPACE</p>
+                <h3 id="onboarding-detail-title">Project</h3>
+                <p id="onboarding-detail-meta" class="muted"></p>
+              </div>
+              <button id="close-onboarding-detail" type="button" class="button quiet">Close project</button>
+            </header>
+            <p id="onboarding-detail-message" class="form-message" role="status" hidden></p>
+
+            <section class="onboarding-detail-grid">
+              <form id="onboarding-task-form" class="panel compact-form">
+                <p class="eyebrow">DELIVERY TASK</p>
+                <h3>Add task</h3>
+                <label>
+                  Task title
+                  <input name="title" maxlength="255" required>
+                </label>
+                <label>
+                  Description
+                  <textarea name="description" rows="3" maxlength="10000"></textarea>
+                </label>
+                <label>
+                  Due date
+                  <input name="due_date" type="date">
+                </label>
+                <button type="submit" class="button primary">Add task</button>
+              </form>
+
+              <section class="panel detail-list-panel" aria-labelledby="onboarding-tasks-title">
+                <div class="section-heading">
+                  <div>
+                    <p class="eyebrow">TASK BOARD</p>
+                    <h3 id="onboarding-tasks-title">Delivery tasks</h3>
+                  </div>
+                </div>
+                <div id="onboarding-task-list" class="record-list"></div>
+              </section>
+            </section>
+          </section>
+        </section>
+
+        <section id="detail-view" class="detail-view page-view" hidden aria-live="polite">
+          <button id="close-detail" class="back-button" type="button">← Back to pipeline</button>
+          <header class="detail-header">
+            <div>
+              <p class="eyebrow">COMPANY WORKSPACE</p>
+              <h2 id="detail-company-name">Company</h2>
+              <p id="detail-company-meta" class="muted"></p>
+            </div>
+            <a id="detail-company-website" class="button quiet" target="_blank" rel="noreferrer" hidden>Visit website</a>
+          </header>
+
+          <p id="detail-message" class="form-message" role="status" hidden></p>
+
+          <section class="detail-grid">
+            <form id="prospect-form" class="panel compact-form">
+              <p class="eyebrow">CONTACT CAPTURE</p>
+              <h3>Add a prospect</h3>
+              <label>
+                Full name
+                <input name="full_name" maxlength="255" required>
+              </label>
+              <label>
+                Job title
+                <input name="job_title" maxlength="255">
+              </label>
+              <label>
+                Email
+                <input name="email" type="email" maxlength="254">
+              </label>
+              <label>
+                Contact verification
+                <select name="contact_verification">
+                  <option value="unverified">Unverified</option>
+                  <option value="estimated">Estimated</option>
+                  <option value="verified">Verified</option>
+                </select>
+              </label>
+              <label class="checkbox-label">
+                <input name="is_decision_maker" type="checkbox">
+                Decision-maker
+              </label>
+              <button type="submit" class="button primary">Add prospect</button>
+            </form>
+
+            <form id="research-form" class="panel compact-form">
+              <p class="eyebrow">EVIDENCE CAPTURE</p>
+              <h3>Add research</h3>
+              <label>
+                Research type
+                <input name="research_type" maxlength="100" placeholder="Website review" required>
+              </label>
+              <label>
+                Finding
+                <textarea name="finding" rows="2" maxlength="10000" required></textarea>
+              </label>
+              <label>
+                Evidence
+                <textarea name="evidence" rows="3" maxlength="20000" required></textarea>
+              </label>
+              <div class="two-column">
+                <label>
+                  Confidence
+                  <select name="confidence_level">
+                    <option value="medium">Medium</option>
+                    <option value="high">High</option>
+                    <option value="low">Low</option>
+                  </select>
+                </label>
+                <label>
+                  Verification
+                  <select name="verification_status">
+                    <option value="unverified">Unverified</option>
+                    <option value="estimated">Estimated</option>
+                    <option value="verified">Verified</option>
+                  </select>
+                </label>
+              </div>
+              <label>
+                Related service
+                <input name="related_service" maxlength="255" placeholder="SaaS Development">
+              </label>
+              <button type="submit" class="button primary">Save research</button>
+            </form>
+
+            <section class="panel detail-list-panel" aria-labelledby="company-prospects-title">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">PEOPLE</p>
+                  <h3 id="company-prospects-title">Company prospects</h3>
+                </div>
+              </div>
+              <div id="detail-prospect-list" class="record-list"></div>
+            </section>
+
+            <section class="panel detail-list-panel" aria-labelledby="research-title">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">INTELLIGENCE</p>
+                  <h3 id="research-title">Research evidence</h3>
+                </div>
+              </div>
+              <div id="research-list" class="record-list"></div>
+            </section>
+
+            <section class="panel detail-list-panel opportunities-panel" aria-labelledby="opportunities-title">
+              <div class="section-heading">
+                <div>
+                  <p class="eyebrow">NOVA TEK FIT</p>
+                  <h3 id="opportunities-title">Service opportunities</h3>
+                </div>
+              </div>
+              <div id="opportunity-list" class="record-list"></div>
+            </section>
+          </section>
+
+          <section id="prospect-review" class="prospect-review" hidden>
+            <header class="detail-header">
+              <div>
+                <p class="eyebrow">PROSPECT REVIEW</p>
+                <h3 id="review-prospect-name">Prospect</h3>
+                <p id="review-prospect-meta" class="muted"></p>
+              </div>
+              <button id="close-review" type="button" class="button quiet">Close review</button>
+            </header>
+
+            <div class="review-grid">
+              <form id="scoring-form" class="panel compact-form">
+                <p class="eyebrow">EVIDENCE-LED SCORING</p>
+                <h3>Update lead score</h3>
+                <p class="muted">Leave a score blank when it is still unknown.</p>
+                <div class="two-column">
+                  <label>
+                    Service relevance /25
+                    <input name="service_relevance" type="number" min="0" max="25" step="1">
+                  </label>
+                  <label>
+                    Actual need /20
+                    <input name="actual_need" type="number" min="0" max="20" step="1">
+                  </label>
+                </div>
+                <label>
+                  Assessment reason
+                  <textarea name="reason" rows="2" maxlength="5000"></textarea>
+                </label>
+                <label>
+                  Supporting evidence
+                  <textarea name="evidence" rows="3" maxlength="20000"></textarea>
+                </label>
+                <button type="submit" class="button primary">Save lead score</button>
+              </form>
+
+              <form id="eligibility-form" class="panel compact-form">
+                <p class="eyebrow">OUTREACH SAFETY</p>
+                <h3>Check outreach eligibility</h3>
+                <div class="two-column">
+                  <label>
+                    Service relevance /25
+                    <input name="service_relevance_score" type="number" min="0" max="25" step="1" required>
+                  </label>
+                  <label>
+                    Actual need /20
+                    <input name="actual_need_score" type="number" min="0" max="20" step="1" required>
+                  </label>
+                </div>
+                <label class="checkbox-label">
+                  <input name="business_suitable" type="checkbox" checked>
+                  Business is suitable for this service
+                </label>
+                <label class="checkbox-label">
+                  <input name="opt_out" type="checkbox">
+                  Prospect has opted out
+                </label>
+                <label class="checkbox-label">
+                  <input name="do_not_contact" type="checkbox">
+                  Do not contact flag is active
+                </label>
+                <button type="submit" class="button primary">Evaluate eligibility</button>
+              </form>
+
+              <form id="contact-verification-form" class="panel compact-form contact-verification-form">
+                <p class="eyebrow">CONTACT STATUS</p>
+                <h3>Confirm contact</h3>
+                <p class="muted">Only mark a contact verified after your team has checked the email channel.</p>
+                <label>
+                  Verification status
+                  <select name="contact_verification">
+                    <option value="unverified">Unverified</option>
+                    <option value="estimated">Estimated</option>
+                    <option value="verified">Verified</option>
+                  </select>
+                </label>
+                <button type="submit" class="button primary">Save contact status</button>
+              </form>
+            </div>
+            <p id="review-message" class="form-message" role="status" hidden></p>
+          </section>
+        </section>
+          </div>
+        </div>
+      </section>
+    </main>
+    <script src="app.js?v=glass-20261128-1" defer></script>
+  </body>
+</html>

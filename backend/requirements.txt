@@ -1,0 +1,3 @@
+fastapi
+uvicorn
+keyring>=25.7,<26
