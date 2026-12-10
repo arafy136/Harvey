@@ -7,6 +7,7 @@ import threading
 import time
 
 BACKEND_DIR = Path(__file__).resolve().parents[1]
+PREFERRED_PORT = 8770
 sys.path.insert(0, str(BACKEND_DIR))
 
 
@@ -16,7 +17,13 @@ def start_backend(timeout=20):
     from app.main import app
 
     listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
-    listener.bind(("127.0.0.1", 0))
+    try:
+        # A fixed port lets a named Cloudflare tunnel point at http://localhost:8770.
+        listener.bind(("127.0.0.1", PREFERRED_PORT))
+    except OSError:
+        listener.close()
+        listener = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+        listener.bind(("127.0.0.1", 0))
     listener.listen(128)
     port = listener.getsockname()[1]
     server = uvicorn.Server(uvicorn.Config(
@@ -42,6 +49,8 @@ def main():
     from app.services.desktop_session import DesktopSession
 
     server, thread, listener, port = start_backend()
+    from app.services.tunnel_service import autostart
+    threading.Thread(target=autostart, args=(port,), daemon=True).start()
     try:
         bridge = DesktopSession(port)
         window = webview.create_window(

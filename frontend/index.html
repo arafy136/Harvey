@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=8">
+    <link rel="stylesheet" href="harvey-os.css?v=10">
     <script src="theme.js?v=1"></script>
   </head>
   <body>
@@ -70,6 +70,7 @@
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="agents" title="AI workforce"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">AI workforce</span></button>
               <button class="nav-item" type="button" data-page-nav="work" title="Goals &amp; tasks"><span class="nav-icon" aria-hidden="true">☑</span><span class="nav-label">Goals &amp; tasks</span></button>
+              <button class="nav-item" type="button" data-page-nav="operator" title="Operator"><span class="nav-icon" aria-hidden="true">⚡</span><span class="nav-label">Operator</span></button>
               <button class="nav-item" type="button" data-page-nav="computer" title="Computer"><span class="nav-icon" aria-hidden="true">⌨</span><span class="nav-label">Computer</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-engine" title="Lead engine"><span class="nav-icon" aria-hidden="true">⌕</span><span class="nav-label">Lead engine</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-details" title="Found leads"><span class="nav-icon" aria-hidden="true">☷</span><span class="nav-label">Found leads</span></button>
@@ -1290,6 +1291,97 @@
           </section>
         </section>
 
+        <section id="operator-page" class="page-view" hidden aria-labelledby="operator-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">OPERATOR</p>
+              <h2 id="operator-title">Harvey uses this computer for you.</h2>
+              <p class="muted">Give a task in plain words. Harvey looks at the screen, uses apps, files, commands and its own Chrome, and asks you before anything risky. Every step is recorded with a picture. You can also control the PC yourself from the live screen, from anywhere.</p>
+            </div>
+          </header>
+          <p id="operator-message" class="form-message" role="status" hidden></p>
+
+          <section class="os-card op-power">
+            <label class="op-switch"><input type="checkbox" id="op-enabled"><span></span><b id="op-enabled-label">Operator is off</b></label>
+            <label>Ask me before
+              <select id="op-mode">
+                <option value="risky">risky actions (recommended)</option>
+                <option value="everything">every action</option>
+                <option value="never">nothing (full autonomy)</option>
+              </select></label>
+            <label>Step limit per task<input id="op-steps" type="number" min="5" max="200"></label>
+            <p class="op-note" id="op-gemini-note"></p>
+          </section>
+
+          <section class="op-grid">
+            <div class="op-left">
+              <form id="op-task-form" class="os-card op-compose">
+                <header class="os-card-head"><h3>New task</h3><span class="os-chip">GEMINI VISION</span></header>
+                <textarea id="op-prompt" rows="3" maxlength="4000" required placeholder="Example: Open my Documents folder, find the latest invoice PDF and tell me the total. Or: Open Freelancer in Harvey's browser and list the newest logo design jobs."></textarea>
+                <div class="op-compose-foot"><small>Screenshots of your screen are sent to Google Gemini while a task runs.</small>
+                  <button type="submit" class="button primary">Run task</button></div>
+              </form>
+              <section class="os-card">
+                <header class="os-card-head"><h3>Tasks</h3></header>
+                <div id="op-tasks" class="op-tasks"><p class="empty-state">No tasks yet.</p></div>
+              </section>
+              <section class="os-card" id="op-detail" hidden>
+                <header class="os-card-head"><h3 id="op-detail-title">Task</h3>
+                  <button type="button" class="button quiet" id="op-stop">Stop task</button></header>
+                <p id="op-detail-prompt" class="op-prompt"></p>
+                <div id="op-detail-alert"></div>
+                <ol id="op-steps-list" class="op-steps"></ol>
+              </section>
+            </div>
+
+            <div class="op-right">
+              <section class="os-card op-screen-card">
+                <header class="os-card-head"><h3>Live screen</h3>
+                  <div class="op-screen-tools">
+                    <label class="checkbox-label"><input type="checkbox" id="op-live"> Live</label>
+                    <label class="checkbox-label"><input type="checkbox" id="op-control"> I control</label>
+                  </div></header>
+                <div class="op-screen" id="op-screen"><p class="empty-state">Turn on the Operator and tick Live to see this PC's screen.</p></div>
+                <div class="op-keys" id="op-keys" hidden>
+                  <form id="op-type-form"><input id="op-type" maxlength="2000" placeholder="Type text on the PC" autocomplete="off"><button class="button quiet" type="submit">Type</button></form>
+                  <div class="op-key-row">
+                    <button type="button" class="button quiet" data-key="enter">Enter</button>
+                    <button type="button" class="button quiet" data-key="backspace">⌫</button>
+                    <button type="button" class="button quiet" data-key="tab">Tab</button>
+                    <button type="button" class="button quiet" data-key="esc">Esc</button>
+                    <button type="button" class="button quiet" data-key="win">Win</button>
+                    <button type="button" class="button quiet" data-key="alt+tab">Alt+Tab</button>
+                    <button type="button" class="button quiet" data-key="ctrl+c">Ctrl+C</button>
+                    <button type="button" class="button quiet" data-key="ctrl+v">Ctrl+V</button>
+                  </div>
+                  <small class="muted">Click = left click, right-click = right click, double-click works, mouse wheel scrolls.</small>
+                </div>
+              </section>
+
+              <section class="os-card op-remote">
+                <header class="os-card-head"><h3>Remote access</h3><span class="os-chip" id="op-remote-chip">OFF</span></header>
+                <p class="muted">Open Harvey from your phone or another computer through a Cloudflare Tunnel. Nothing is opened on your router; Harvey's sign-in protects it and repeated wrong passwords are locked out.</p>
+                <div id="op-remote-body"></div>
+                <details class="op-named">
+                  <summary>Use my own domain (named tunnel)</summary>
+                  <ol class="op-howto">
+                    <li>In Cloudflare: Zero Trust → Networks → Tunnels → Create a tunnel (Cloudflared).</li>
+                    <li>Add a public hostname, e.g. <code>harvey.yourdomain.com</code>, with service <code>http://localhost:8770</code>.</li>
+                    <li>Copy the tunnel token (the long text after <code>--token</code>) and paste it here.</li>
+                    <li>Recommended: protect the hostname with Cloudflare Access (email one-time code).</li>
+                  </ol>
+                  <form id="op-named-form" class="op-named-form">
+                    <label>Public hostname<input name="hostname" maxlength="253" placeholder="harvey.yourdomain.com"></label>
+                    <label>Tunnel token<input name="token" type="password" maxlength="4000" autocomplete="off" placeholder="Stored in Windows Credential Manager"></label>
+                    <div class="op-row"><button class="button primary" type="submit">Save</button>
+                      <button class="button quiet" type="button" id="op-named-forget">Forget token</button></div>
+                  </form>
+                </details>
+              </section>
+            </div>
+          </section>
+        </section>
+
         <section id="computer-page" class="page-view" hidden aria-labelledby="computer-title">
           <header class="page-header">
             <div>
@@ -1563,6 +1655,7 @@
     <script src="app.js?v=glass-20261128-1" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
+    <script src="operator.js?v=1" defer></script>
     <script src="network-bg.js?v=2" defer></script>
     <script src="command-center.js?v=4" defer></script>
   </body>

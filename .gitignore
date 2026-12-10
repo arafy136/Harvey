@@ -14,3 +14,6 @@ data/*.db
 data/backups/
 *.sqlite
 *.sqlite3
+# Harvey Operator: its own browser profile and file backups
+data/harvey-browser/
+data/operator-backups/

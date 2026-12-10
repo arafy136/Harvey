@@ -10,9 +10,9 @@ const prospectList = document.querySelector("#prospect-list");
 const sidebarToggle = document.querySelector("#sidebar-toggle");
 const localDashboardUrl = "http://127.0.0.1:8000/dashboard/";
 const openedFromFile = window.location.protocol === "file:";
+// Served by Harvey itself: locally, or remotely through the owner's Cloudflare Tunnel.
 const servedByHarvey = (
   window.location.protocol.startsWith("http")
-  && ["127.0.0.1", "localhost"].includes(window.location.hostname)
   && window.location.pathname.startsWith("/dashboard")
 );
 const apiBaseUrl = servedByHarvey ? "" : "http://127.0.0.1:8000";
@@ -102,7 +102,7 @@ const pageViews = {
 
 function setPage(page) {
   let activePage = page === "company" && !selectedCompany ? "pipeline" : page;
-  if (["integrations", "accounts", "computer"].includes(activePage) && currentUser?.role !== "admin") {
+  if (["integrations", "accounts", "computer", "operator"].includes(activePage) && currentUser?.role !== "admin") {
     activePage = "dashboard";
   }
 
@@ -117,7 +117,7 @@ function setPage(page) {
     if (button.dataset.pageNav === "company") {
       button.disabled = !selectedCompany;
     }
-    if (["integrations", "accounts", "computer"].includes(button.dataset.pageNav)) {
+    if (["integrations", "accounts", "computer", "operator"].includes(button.dataset.pageNav)) {
       button.disabled = currentUser?.role !== "admin";
     }
   }

@@ -7,6 +7,7 @@ import unittest
 
 from app.db.agent_schema import AGENT_TABLES
 from app.db.desktop_schema import DESKTOP_TABLES
+from app.db.operator_schema import OPERATOR_TABLES
 from pathlib import Path
 
 from fastapi import HTTPException
@@ -108,7 +109,7 @@ class AuthenticationTests(unittest.TestCase):
                 "os_action_grant_events",
                 "freelancer_lead_imports",
                 "voice_provider_selection",
-            } | set(AGENT_TABLES) | set(DESKTOP_TABLES),
+            } | set(AGENT_TABLES) | set(DESKTOP_TABLES) | set(OPERATOR_TABLES),
         )
 
     def test_password_hashes_are_salted_and_verifiable(self):

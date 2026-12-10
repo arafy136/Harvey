@@ -1,6 +1,9 @@
 """Authentication and administrator account-management endpoints."""
 
-from fastapi import APIRouter, Depends, HTTPException, status
+import threading
+import time
+
+from fastapi import APIRouter, Depends, HTTPException, Request, status
 
 from app.core.access import Permission, Role
 from app.core.authentication import get_current_principal
@@ -36,13 +39,49 @@ def _user_response(principal_user) -> UserResponse:
     )
 
 
+# Failed sign-ins are throttled so Harvey can be reached remotely (Cloudflare Tunnel) without
+# allowing password guessing: 5 failures per address, or 20 per account, lock for 15 minutes.
+_FAILURES: dict[str, list[float]] = {}
+_FAILURE_LOCK = threading.Lock()
+_WINDOW, _PER_ADDRESS, _PER_ACCOUNT = 15 * 60, 5, 20
+
+
+def _client(request: Request) -> str:
+    # Harvey listens on 127.0.0.1 only, so this header can come only from cloudflared on this PC.
+    return request.headers.get("cf-connecting-ip") or (request.client.host if request.client else "local")
+
+
+def _recent(key: str, now: float) -> list[float]:
+    times = [t for t in _FAILURES.get(key, []) if now - t < _WINDOW]
+    _FAILURES[key] = times
+    return times
+
+
+def _check_throttle(address: str, email: str) -> None:
+    now = time.monotonic()
+    with _FAILURE_LOCK:
+        if len(_recent(f"ip:{address}", now)) >= _PER_ADDRESS or len(_recent(f"user:{email}", now)) >= _PER_ACCOUNT:
+            raise HTTPException(status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                                detail="Too many failed sign-ins. Wait 15 minutes and try again.")
+
+
+def _record_failure(address: str, email: str) -> None:
+    now = time.monotonic()
+    with _FAILURE_LOCK:
+        for key in (f"ip:{address}", f"user:{email}"):
+            _recent(key, now).append(now)
+
+
 @router.post("/login", response_model=LoginResponse)
-def login(payload: LoginRequest) -> LoginResponse:
+def login(payload: LoginRequest, request: Request) -> LoginResponse:
     """Issue a bearer session after verifying an active local account."""
 
+    address, email = _client(request), str(payload.email).strip().lower()
+    _check_throttle(address, email)
     try:
         session = authenticate_user(payload.email, payload.password, remember=payload.remember)
     except (AuthenticationError, ValueError):
+        _record_failure(address, email)
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Invalid email or password.",
