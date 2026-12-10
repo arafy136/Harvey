@@ -158,7 +158,7 @@ function renderHunt(hunt, keepEdits = false) {
   const sources = (hunt.sources || []).map((s) => `<li>${lhLink(s.url, s.title || lhHost(s.url))}</li>`).join("");
   view("#lh-detail").html = `
     <section class="os-card lh-head">
-      <div><p class="eyebrow">LEAD #${hunt.id}</p><h3>${escapeHtml(hunt.company_name || "Researching…")}</h3>
+      <div><p class="eyebrow">LEAD #${hunt.id}</p><h3>${escapeHtml(hunt.company_name || (hunt.status === "failed" ? "Business not found yet" : "Researching…"))}</h3>
         <p class="muted">${escapeHtml(busy ? hunt.stage || "Waiting to start" : hunt.status === "failed" ? "Research stopped" : hunt.stage || "")}</p></div>
       <div class="lh-row">${lhChip(lhStatus, hunt.status)}
         <button type="button" class="button quiet" data-lh-act="research" ${busy ? "disabled" : ""}>Research again</button>

@@ -34,7 +34,12 @@ from app.db.lead_hunter_schema import DEFAULT_MODEL
 from app.services import web_checks
 
 OUTBOX = Path(__file__).resolve().parents[3] / "data" / "outbox"
-FALLBACK_MODELS = ("gemini-3.1-pro-preview", "gemini-flash-latest")
+# When the chosen model is out of quota or overloaded, Harvey moves down this list. The flash models have
+# free-tier quota and are busy at different times, so a long list keeps research going.
+FALLBACK_MODELS = ("gemini-3.1-pro-preview", "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash",
+                   "gemini-2.5-flash", "gemini-flash-lite-latest")
+_OUT_OF_QUOTA = {}          # model -> time it ran out; skipped for a while so each step doesn't retry it
+_QUOTA_PAUSE = 15 * 60
 MODEL_CHOICES = ("gemini-pro-latest", "gemini-3.1-pro-preview", "gemini-flash-latest", "gemini-3.8-flash")
 GENERIC_BOXES = {"info", "contact", "hello", "office", "admin", "reception", "enquiries", "inquiries", "mail",
                  "support", "sales", "team", "marketing", "help", "general", "careers", "jobs", "billing", "accounts"}
@@ -265,6 +270,9 @@ def ask(prompt, *, search, model=None, on_note=lambda text: None):
     """Ask Gemini; returns (data, sources, model_used). Falls back to other models when one has no quota."""
     first = model or (get_settings() or {}).get("model") or DEFAULT_MODEL
     chain = [first] + [m for m in FALLBACK_MODELS if m != first]
+    now = time.monotonic()
+    fresh = [m for m in chain if now - _OUT_OF_QUOTA.get(m, -_QUOTA_PAUSE) >= _QUOTA_PAUSE]
+    chain = fresh or chain
     last_error = "Could not reach Gemini."
     for name in chain:
         for attempt in range(3):
@@ -276,6 +284,7 @@ def ask(prompt, *, search, model=None, on_note=lambda text: None):
                     raise LeadHunterError("Gemini rejected the API key. Check it on the Voice command page.") from None
                 if error.code == 429 and ("PerDay" in detail or "FreeTier" in detail or "limit: 0" in detail):
                     last_error = _quota_message(detail)
+                    _OUT_OF_QUOTA[name] = time.monotonic()
                     on_note(f"{name} has no quota on this key; trying the next model.")
                     break
                 if error.code == 404:
@@ -284,7 +293,12 @@ def ask(prompt, *, search, model=None, on_note=lambda text: None):
                 if error.code in (429, 500, 502, 503, 504) and attempt < 2:
                     time.sleep((5, 15)[attempt])
                     continue
-                last_error = f"Gemini returned an error ({error.code})."
+                if error.code in (429, 500, 502, 503, 504):
+                    last_error = ("Gemini is overloaded right now (Google's servers are busy). "
+                                  "Wait a few minutes and press Research again.")
+                    on_note(f"{name} is busy at Google; trying the next model.")
+                else:
+                    last_error = f"Gemini returned an error ({error.code})."
                 break
             except (urllib.error.URLError, TimeoutError, OSError):
                 last_error = "Could not reach Gemini."

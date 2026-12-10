@@ -139,6 +139,25 @@ class LeadHunterTests(unittest.TestCase):
         with mock.patch.object(hunter, "_call_model", side_effect=free), self.assertRaises(hunter.LeadHunterError) as caught:
             hunter.ask("q", search=False, model="gemini-pro-latest")
         self.assertIn("billing", str(caught.exception))
+        hunter._OUT_OF_QUOTA.clear()
+
+    def test_overloaded_model_moves_to_the_next_one(self):
+        mock.patch.stopall()
+        mock.patch.object(hunter, "_key", return_value="k").start()
+        mock.patch.object(hunter.time, "sleep").start()
+        self.addCleanup(mock.patch.stopall)
+        self.addCleanup(hunter._OUT_OF_QUOTA.clear)
+        busy = urllib.error.HTTPError("u", 503, "busy", {}, None)
+        busy.read = lambda *a: b'{"error": {"status": "UNAVAILABLE"}}'
+        answer = {"candidates": [{"content": {"parts": [{"text": '{"ok": 2}'}]}}]}
+        notes = []
+        with mock.patch.object(hunter, "_call_model", side_effect=[busy, busy, busy, answer]):
+            data, _, model = hunter.ask("q", search=False, model="gemini-flash-latest", on_note=notes.append)
+        self.assertEqual((data, model), ({"ok": 2}, hunter.FALLBACK_MODELS[0]))
+        self.assertIn("busy", notes[0])
+        with mock.patch.object(hunter, "_call_model", side_effect=busy), self.assertRaises(hunter.LeadHunterError) as caught:
+            hunter.ask("q", search=False)
+        self.assertIn("overloaded", str(caught.exception))
 
     def test_failed_research_is_recorded_not_stuck(self):
         with mock.patch.object(hunter, "ask", side_effect=hunter.LeadHunterError("Gemini quota")):
