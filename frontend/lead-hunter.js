@@ -30,7 +30,7 @@ async function loadLeadHunter() {
   const { hunts, settings, models } = hunter.data;
   const select = document.querySelector("#lh-model");
   if (!select.options.length) {
-    select.innerHTML = models.map((m) => `<option value="${escapeHtml(m)}">${escapeHtml(m)}${m.includes("pro") ? " (best)" : " (faster, weaker)"}</option>`).join("");
+    select.innerHTML = models.map((m) => `<option value="${escapeHtml(m)}">${m === "codex" ? "Codex (your ChatGPT plan)" : escapeHtml(m) + (m.includes("pro") ? " (needs Gemini billing)" : " (faster, weaker)")}</option>`).join("");
     const form = document.querySelector("#lh-settings-form");
     for (const [key, value] of Object.entries(settings)) if (form.elements[key]) form.elements[key].value = value || "";
     if (!settings.sender_name && !settings.portfolio) document.querySelector(".lh-settings").open = true;

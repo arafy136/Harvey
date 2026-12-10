@@ -2,7 +2,7 @@
 
 LEAD_HUNTER_TABLES = ("lead_hunter_settings", "lead_hunts")
 
-DEFAULT_MODEL = "gemini-pro-latest"
+DEFAULT_MODEL = "codex"
 
 
 def create_lead_hunter_tables(cursor):

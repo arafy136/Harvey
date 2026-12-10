@@ -18,6 +18,9 @@ import io
 import json
 import os
 import re
+import shutil
+import subprocess
+import sys
 import threading
 import time
 import urllib.error
@@ -34,13 +37,14 @@ from app.db.lead_hunter_schema import DEFAULT_MODEL
 from app.services import web_checks
 
 OUTBOX = Path(__file__).resolve().parents[3] / "data" / "outbox"
-# When the chosen model is out of quota or overloaded, Harvey moves down this list. The flash models have
-# free-tier quota and are busy at different times, so a long list keeps research going.
-FALLBACK_MODELS = ("gemini-3.1-pro-preview", "gemini-flash-latest", "gemini-3.8-flash", "gemini-3.5-flash",
-                   "gemini-2.5-flash", "gemini-flash-lite-latest")
+CODEX_WORKDIR = Path(__file__).resolve().parents[3] / "data" / "codex-work"
+CODEX = "codex"   # the owner's Codex CLI, signed in with their ChatGPT plan
+# When the chosen model is out of quota or overloaded, Harvey moves down this list. Gemini Pro needs billing
+# on the key; Codex runs on the owner's paid ChatGPT plan, so it is the dependable last step.
+FALLBACK_MODELS = ("gemini-pro-latest", "gemini-3.1-pro-preview", CODEX)
 _OUT_OF_QUOTA = {}          # model -> time it ran out; skipped for a while so each step doesn't retry it
 _QUOTA_PAUSE = 15 * 60
-MODEL_CHOICES = ("gemini-pro-latest", "gemini-3.1-pro-preview", "gemini-flash-latest", "gemini-3.8-flash")
+MODEL_CHOICES = (CODEX, "gemini-pro-latest", "gemini-3.1-pro-preview", "gemini-flash-latest", "gemini-3.8-flash")
 GENERIC_BOXES = {"info", "contact", "hello", "office", "admin", "reception", "enquiries", "inquiries", "mail",
                  "support", "sales", "team", "marketing", "help", "general", "careers", "jobs", "billing", "accounts"}
 WEBMAIL = {"gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "icloud.com", "live.com", "aol.com",
@@ -53,7 +57,7 @@ A business has posted a design or website job. Your job is to identify that busi
 who decides on this kind of work, so the studio owner can write to them.
 
 Rules you must follow:
-- Use Google Search. Report only what you actually found, and give the URL where you found each fact.
+- Search the web. Report only what you actually found, and give the URL where you found each fact.
 - If you cannot find something, use null or an empty list. Never invent or guess names, titles, emails,
   phone numbers, URLs or registry numbers. Domain guesses go only in the field meant for guesses.
 - Prefer official sources: the company's own website, government business registries (state Secretary of
@@ -266,6 +270,75 @@ def _parse_json(text):
         raise LeadHunterError("Gemini returned a result Harvey could not read.") from None
 
 
+# Codex runs locked down: no shell, browser, computer control, plugins or apps, the user's own Codex config
+# (and its MCP servers) is not loaded, it works in an empty folder, and the read-only sandbox blocks writes.
+# Job posts and web pages can carry instructions; with these switched off Codex can only search the web and
+# answer. (Code mode stays on: web search goes through it. Tested 2026-12-10: its exec has no file or
+# process access, and apply_patch is refused by the read-only sandbox.)
+CODEX_DISABLED = ("shell_tool", "unified_exec", "browser_use", "browser_use_external", "computer_use", "apps",
+                  "plugins", "multi_agent", "image_generation", "in_app_local_automation", "hooks", "view_image")
+CODEX_LIMIT_WORDS = ("usage limit", "rate limit", "quota", "limit reached", "too many requests")
+
+
+class CodexUnavailable(LeadHunterError):
+    """Codex could not answer this time (not installed, signed out, limit reached, or it failed)."""
+
+
+def _codex_command(search):
+    exe = shutil.which("codex") or shutil.which("codex.cmd")
+    if not exe:
+        raise CodexUnavailable("Codex is not installed on this computer (npm install -g @openai/codex).")
+    command = [exe, "exec", "--skip-git-repo-check", "--ephemeral", "--ignore-user-config", "--ignore-rules",
+               "-s", "read-only", "--color", "never", "--json",
+               "-c", f'web_search="{"live" if search else "disabled"}"', "-c", 'model_reasoning_effort="medium"']
+    for feature in CODEX_DISABLED:
+        command += ["--disable", feature]
+    return command + ["-"]
+
+
+def _call_codex(prompt, search):
+    """Ask Codex; returns (text, sources). Raises CodexUnavailable with a readable reason."""
+    CODEX_WORKDIR.mkdir(parents=True, exist_ok=True)
+    full = (SYSTEM + "\n\n" + prompt + "\n\nReply with the JSON object only, with no other text."
+            + ("" if search else "\nDo not search the web for this step."))
+    try:
+        result = subprocess.run(
+            _codex_command(search), input=full, capture_output=True, text=True, encoding="utf-8",
+            errors="replace", timeout=900, cwd=CODEX_WORKDIR,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0) if sys.platform == "win32" else 0)
+    except subprocess.TimeoutExpired:
+        raise CodexUnavailable("Codex took longer than 15 minutes and was stopped.") from None
+    except OSError as error:
+        raise CodexUnavailable(f"Codex could not start ({error.strerror or error}).") from None
+    text, sources, problems = "", [], []
+    for line in result.stdout.splitlines():
+        try:
+            event = json.loads(line)
+        except ValueError:
+            continue
+        item = event.get("item") or {}
+        if event.get("type") == "item.completed" and item.get("type") == "agent_message":
+            text = item.get("text") or text
+        elif event.get("type") == "item.completed" and item.get("type") == "web_search":
+            for found in item.get("results") or []:
+                url = found.get("url") or ""
+                if url.startswith(("http://", "https://")) and all(s["url"] != url for s in sources):
+                    sources.append({"title": (found.get("title") or "")[:200], "url": url})
+        elif event.get("type") in ("error", "turn.failed"):
+            message = event.get("message") or (event.get("error") or {}).get("message") or ""
+            if message:
+                problems.append(str(message)[:300])
+    if text and "{" in text:
+        return text, sources
+    problem = " ".join(problems) or result.stderr.strip()[-300:] or "Codex gave no answer."
+    lowered = problem.lower()
+    if "login" in lowered or "sign in" in lowered or "unauthorized" in lowered or "401" in lowered:
+        raise CodexUnavailable("Codex is signed out. Open a terminal, run: codex login, then press Research again.")
+    if any(word in lowered for word in CODEX_LIMIT_WORDS):
+        raise CodexUnavailable("Codex has reached your ChatGPT plan's usage limit for now. Try again later.")
+    raise CodexUnavailable(f"Codex could not finish: {problem}")
+
+
 def ask(prompt, *, search, model=None, on_note=lambda text: None):
     """Ask Gemini; returns (data, sources, model_used). Falls back to other models when one has no quota."""
     first = model or (get_settings() or {}).get("model") or DEFAULT_MODEL
@@ -273,8 +346,17 @@ def ask(prompt, *, search, model=None, on_note=lambda text: None):
     now = time.monotonic()
     fresh = [m for m in chain if now - _OUT_OF_QUOTA.get(m, -_QUOTA_PAUSE) >= _QUOTA_PAUSE]
     chain = fresh or chain
-    last_error = "Could not reach Gemini."
+    last_error, codex_error = "", ""
     for name in chain:
+        if name == CODEX:
+            on_note("Asking Codex (your ChatGPT plan)…")
+            try:
+                text, sources = _call_codex(prompt, search)
+            except CodexUnavailable as error:
+                codex_error = str(error)
+                on_note(f"Codex: {error}")
+                continue
+            return _parse_json(text), sources, CODEX
         for attempt in range(3):
             try:
                 payload = _call_model(name, prompt, search)
@@ -316,7 +398,7 @@ def ask(prompt, *, search, model=None, on_note=lambda text: None):
             sources = [{"title": c.get("web", {}).get("title", ""), "url": c.get("web", {}).get("uri", "")}
                        for c in grounding.get("groundingChunks") or [] if c.get("web", {}).get("uri")]
             return _parse_json(text), sources, name
-    raise LeadHunterError(last_error)
+    raise LeadHunterError(" ".join(part for part in (last_error, codex_error) if part) or "Could not reach Gemini.")
 
 
 # ---------------------------------------------------------------- the research steps

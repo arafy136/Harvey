@@ -1,6 +1,7 @@
 import json
 import tempfile
 import unittest
+import json
 import urllib.error
 from pathlib import Path
 from unittest import mock
@@ -134,11 +135,15 @@ class LeadHunterTests(unittest.TestCase):
                                   "groundingMetadata": {"groundingChunks": [{"web": {"uri": "https://a.test", "title": "A"}}]}}]}
         with mock.patch.object(hunter, "_call_model", side_effect=[free, answer]):
             data, sources, model = hunter.ask("q", search=True, model="gemini-pro-latest")
-        self.assertEqual((data, model), ({"ok": 1}, hunter.FALLBACK_MODELS[0]))
+        self.assertEqual((data, model), ({"ok": 1}, "gemini-3.1-pro-preview"))
         self.assertEqual(sources[0]["url"], "https://a.test")
-        with mock.patch.object(hunter, "_call_model", side_effect=free), self.assertRaises(hunter.LeadHunterError) as caught:
+        signed_out = hunter.CodexUnavailable("Codex is signed out.")
+        with mock.patch.object(hunter, "_call_model", side_effect=free), \
+                mock.patch.object(hunter, "_call_codex", side_effect=signed_out), \
+                self.assertRaises(hunter.LeadHunterError) as caught:
             hunter.ask("q", search=False, model="gemini-pro-latest")
         self.assertIn("billing", str(caught.exception))
+        self.assertIn("Codex is signed out", str(caught.exception))
         hunter._OUT_OF_QUOTA.clear()
 
     def test_overloaded_model_moves_to_the_next_one(self):
@@ -155,9 +160,48 @@ class LeadHunterTests(unittest.TestCase):
             data, _, model = hunter.ask("q", search=False, model="gemini-flash-latest", on_note=notes.append)
         self.assertEqual((data, model), ({"ok": 2}, hunter.FALLBACK_MODELS[0]))
         self.assertIn("busy", notes[0])
-        with mock.patch.object(hunter, "_call_model", side_effect=busy), self.assertRaises(hunter.LeadHunterError) as caught:
-            hunter.ask("q", search=False)
+        with mock.patch.object(hunter, "_call_model", side_effect=busy), \
+                mock.patch.object(hunter, "_call_codex", side_effect=hunter.CodexUnavailable("limit")), \
+                self.assertRaises(hunter.LeadHunterError) as caught:
+            hunter.ask("q", search=False, model="gemini-pro-latest")
         self.assertIn("overloaded", str(caught.exception))
+
+    def test_gemini_out_of_quota_hands_over_to_codex(self):
+        mock.patch.stopall()
+        mock.patch.object(hunter, "_key", return_value="k").start()
+        self.addCleanup(mock.patch.stopall)
+        self.addCleanup(hunter._OUT_OF_QUOTA.clear)
+        free = urllib.error.HTTPError("u", 429, "quota", {}, None)
+        free.read = lambda *a: b'{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}'
+        codex = mock.Mock(return_value=('Here: {"site": "x"}', [{"title": "X", "url": "https://x.test"}]))
+        with mock.patch.object(hunter, "_call_model", side_effect=free), mock.patch.object(hunter, "_call_codex", codex):
+            data, sources, model = hunter.ask("q", search=True, model="gemini-pro-latest")
+        self.assertEqual((data, model, sources[0]["url"]), ({"site": "x"}, "codex", "https://x.test"))
+        codex.assert_called_once_with("q", True)
+
+    def test_codex_runs_locked_down(self):
+        with mock.patch.object(hunter.shutil, "which", return_value="C:/npm/codex.cmd"):
+            command = hunter._codex_command(True)
+        for flag in ("--ignore-user-config", "--ephemeral", "read-only", 'web_search="live"'):
+            self.assertIn(flag, command)
+        for feature in ("shell_tool", "unified_exec", "computer_use", "browser_use", "plugins", "apps"):
+            self.assertIn(feature, command)
+        events = "\n".join(json.dumps(e) for e in (
+            {"type": "item.completed", "item": {"type": "web_search", "results": [
+                {"url": "https://a.test/about", "title": "A"}, {"url": "javascript:x", "title": "bad"}]}},
+            {"type": "item.completed", "item": {"type": "agent_message", "text": '{"ok": 3}'}}))
+        done = mock.Mock(stdout=events, stderr="", returncode=0)
+        with mock.patch.object(hunter.shutil, "which", return_value="codex"), \
+                mock.patch.object(hunter.subprocess, "run", return_value=done):
+            text, sources = hunter._call_codex("q", True)
+        self.assertEqual((text, sources), ('{"ok": 3}', [{"title": "A", "url": "https://a.test/about"}]))
+        limit = mock.Mock(stdout=json.dumps({"type": "turn.failed", "error": {"message": "You've hit your usage limit"}}),
+                          stderr="", returncode=1)
+        with mock.patch.object(hunter.shutil, "which", return_value="codex"), \
+                mock.patch.object(hunter.subprocess, "run", return_value=limit), \
+                self.assertRaises(hunter.CodexUnavailable) as caught:
+            hunter._call_codex("q", False)
+        self.assertIn("usage limit", str(caught.exception))
 
     def test_failed_research_is_recorded_not_stuck(self):
         with mock.patch.object(hunter, "ask", side_effect=hunter.LeadHunterError("Gemini quota")):
