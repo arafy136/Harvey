@@ -11,6 +11,7 @@ which also owns Harvey's browser.
 import base64
 import json
 import re
+import queue
 import threading
 import time
 import urllib.error
@@ -23,6 +24,8 @@ from app.services import operator_pc as pc
 from app.services.operator_browser import BrowserError, HarveyBrowser
 
 GEMINI_MODEL = "gemini-3-flash-preview"
+FALLBACK_MODEL = "gemini-2.5-flash"
+MIN_STEP_SECONDS = 2.5  # pace model calls to stay inside per-minute limits
 RISK_WORDS = ("send", "submit", "delete", "remove", "pay", "purchase", "buy", "checkout", "order", "post ",
               "publish", "transfer", "confirm", "install", "uninstall", "apply", "bid", "place ", "sign out",
               "log out", "logout", "unsubscribe", "accept", "agree", "reply", "share", "upload", "withdraw",
@@ -72,7 +75,7 @@ def update_settings(enabled=None, approval_mode=None, max_steps=None):
 # ---------------------------------------------------------------- actions
 
 ACTIONS = {
-    "click": "x, y (screenshot pixels), button left|right|middle, double true|false",
+    "click": "x, y (0-1000 normalized), button left|right|middle, double true|false",
     "move": "x, y",
     "drag": "x1, y1, x2, y2",
     "scroll": "x, y, amount (positive = down)",
@@ -90,7 +93,7 @@ ACTIONS = {
     "delete": "path (goes to the Recycle Bin)",
     "find": "root folder path, pattern (name or *.ext)",
     "run_command": "command (PowerShell)",
-    "browser_open": "url (Harvey's own Chrome)",
+    "browser_open": "url (Harvey's own Chrome profile; logins made there are kept for later)",
     "browser_read": "(no args) returns the page text",
     "browser_click": "target: visible text, label or CSS selector",
     "browser_type": "target, text, submit true|false",
@@ -109,9 +112,14 @@ Actions and args:
 {chr(10).join(f"- {k}: {v}" for k, v in ACTIONS.items())}
 
 Rules:
-- Coordinates are pixels in the screenshot you are given (top-left is 0,0).
+- Coordinates are normalized from 0 to 1000 on both axes: (0,0) is the top-left corner of the screenshot and
+  (1000,1000) the bottom-right, whatever the image size. Aim at the centre of the element.
+- After a click, check the next screenshot. If nothing changed after two tries, try another way
+  (keyboard, a direct action, or ask_user) instead of clicking the same spot again.
 - Prefer direct actions (open_app, read_file, browser_open, find) over hunting with the mouse.
-- For websites use the browser_* actions (Harvey's own Chrome); read the page before clicking.
+- For anything on the web use the browser_* actions. They drive Harvey's OWN Chrome profile, which keeps its
+  logins between tasks; that is "Harvey's Chrome". Never open, switch or create profiles in the owner's personal
+  Chrome unless the task explicitly asks for that. Read the page before clicking.
 - Mark risky=true for anything that sends, posts, deletes, pays, buys, installs, changes settings, submits forms
   or cannot easily be undone. The owner will be asked first.
 - Never type passwords, card numbers or one-time codes. If a sign-in is needed, use ask_user so the owner signs in.
@@ -160,16 +168,27 @@ class Executor:
         self.browser = HarveyBrowser()
         self.scale = 1.0
         self.origin = (0, 0)
+        self.width, self.height = 1280, 720
 
     def run(self, action, args):
-        a = args or {}
+        a = dict(args or {})
+        # The model answers in Gemini's normalized 0-1000 space; convert to screenshot pixels.
+        for key, size in (("x", self.width), ("x1", self.width), ("x2", self.width),
+                          ("y", self.height), ("y1", self.height), ("y2", self.height)):
+            if key in a:
+                try:
+                    a[key] = max(0.0, min(1000.0, float(a[key]))) * size / 1000.0
+                except (TypeError, ValueError):
+                    raise OperatorError(f"{key} must be a number from 0 to 1000.") from None
+        if action == "scroll":
+            a["amount"] = max(-10, min(10, int(a.get("amount") or 3)))
         g = a.get
         point = {"scale": self.scale, "origin": self.origin[:2]}
         table = {
             "click": lambda: pc.click(g("x"), g("y"), g("button") or "left", bool(g("double")), **point),
             "move": lambda: "Mouse at %s, %s." % pc.move(g("x"), g("y"), **point),
             "drag": lambda: pc.drag(g("x1"), g("y1"), g("x2"), g("y2"), **point),
-            "scroll": lambda: pc.scroll(g("x", 640), g("y", 400), g("amount", 3), **point),
+            "scroll": lambda: pc.scroll(g("x", self.width / 2), g("y", self.height / 2), g("amount", 3), **point),
             "type": lambda: pc.type_text(g("text")),
             "key": lambda: pc.press(g("keys")),
             "wait": lambda: (time.sleep(max(1, min(10, float(g("seconds") or 2)))), "Waited.")[1],
@@ -203,12 +222,13 @@ class Executor:
     def look(self):
         jpeg, self.scale, geometry = pc.screenshot()
         self.origin = geometry[:2]
+        self.width, self.height = geometry[2], geometry[3]
         return jpeg, geometry[2], geometry[3]
 
 
 # ---------------------------------------------------------------- model
 
-def _gemini(prompt, jpeg):
+def _gemini(prompt, jpeg, should_stop=lambda: False):
     from app.services import gemini_service
     try:
         key = keyring.get_password(gemini_service.SERVICE, gemini_service.ACCOUNT)
@@ -224,17 +244,7 @@ def _gemini(prompt, jpeg):
         "contents": [{"role": "user", "parts": parts}],
         "generationConfig": {"temperature": 0.2, "maxOutputTokens": 2048, "responseMimeType": "application/json"},
     }).encode()
-    request = urllib.request.Request(
-        f"https://generativelanguage.googleapis.com/v1beta/models/{GEMINI_MODEL}:generateContent",
-        data=body, method="POST", headers={"Content-Type": "application/json", "x-goog-api-key": key})
-    try:
-        with urllib.request.urlopen(request, timeout=90) as response:
-            payload = json.loads(response.read(4_000_000))
-    except urllib.error.HTTPError as error:
-        raise OperatorError({401: "Gemini rejected the API key.", 429: "Gemini's usage limit was reached."}
-                            .get(error.code, f"Gemini returned an error ({error.code}).")) from None
-    except (urllib.error.URLError, TimeoutError, OSError):
-        raise OperatorError("Could not reach Gemini.") from None
+    payload = _gemini_call(body, key, should_stop)
     candidates = payload.get("candidates") or []
     text = "".join(p.get("text", "") for p in (candidates[0].get("content", {}).get("parts", []) if candidates else [])
                    if not p.get("thought"))
@@ -248,6 +258,42 @@ def _gemini(prompt, jpeg):
     if not isinstance(decision.get("args", {}), dict):
         decision["args"] = {}
     return decision
+
+
+RETRYABLE = {429, 500, 502, 503, 504}
+RETRY_WAITS = (3, 8, 15, 30, 45)  # about 1.5 minutes in all before giving up
+
+
+def _gemini_call(body, key, should_stop):
+    """Post to Gemini, waiting and retrying when it is busy or rate-limited, and trying the
+    fallback model when the preview model is overloaded."""
+    last = "Could not reach Gemini."
+    for attempt, model in enumerate([GEMINI_MODEL] * 3 + [FALLBACK_MODEL] * 3):
+        request = urllib.request.Request(
+            f"https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent",
+            data=body, method="POST", headers={"Content-Type": "application/json", "x-goog-api-key": key})
+        try:
+            with urllib.request.urlopen(request, timeout=90) as response:
+                return json.loads(response.read(4_000_000))
+        except urllib.error.HTTPError as error:
+            if error.code in (401, 403):
+                raise OperatorError("Gemini rejected the API key. Check it on the Voice page.") from None
+            if error.code not in RETRYABLE and error.code != 404:
+                raise OperatorError(f"Gemini returned an error ({error.code}).") from None
+            last = {429: "Gemini's usage limit was reached", 404: "The Gemini model is unavailable"}.get(
+                error.code, f"Gemini was busy ({error.code})")
+            wait = error.headers.get("Retry-After") if error.headers else None
+            wait = float(wait) if wait and str(wait).isdigit() else RETRY_WAITS[min(attempt, len(RETRY_WAITS) - 1)]
+        except (urllib.error.URLError, TimeoutError, OSError):
+            last, wait = "Could not reach Gemini", RETRY_WAITS[min(attempt, len(RETRY_WAITS) - 1)]
+        if attempt == 5:
+            break
+        deadline = time.monotonic() + min(wait, 60)
+        while time.monotonic() < deadline:
+            if should_stop():
+                raise OperatorError("Stopped.")
+            time.sleep(0.5)
+    raise OperatorError(f"{last} after several tries. Press Resume to continue from where Harvey stopped.")
 
 
 # ---------------------------------------------------------------- records
@@ -335,6 +381,21 @@ def reply(task_id, text, user_id):
     return get_task(task_id)
 
 
+def resume_task(task_id):
+    """Continue a failed or stopped task from its recorded steps."""
+    if not get_settings()["enabled"]:
+        raise OperatorError("The Operator is switched off. Turn it on first.")
+    task = _db("SELECT status FROM operator_tasks WHERE id = ?", (task_id,), "one")
+    if not task:
+        raise OperatorError("That task does not exist.")
+    if task["status"] not in ("failed", "stopped"):
+        raise OperatorError("Only a failed or stopped task can be resumed.")
+    _step(task_id, "owner_reply", {"text": "Resume the task from where you stopped."}, "note", "", actor="owner")
+    _set_task(task_id, "queued", "")
+    WORKER.wake()
+    return get_task(task_id)
+
+
 def stop_task(task_id):
     task = _db("SELECT status FROM operator_tasks WHERE id = ?", (task_id,), "one")
     if not task:
@@ -365,6 +426,7 @@ def _history(task_id):
 
 class OperatorWorker:
     def __init__(self):
+        self._commands = queue.Queue()
         self._event = threading.Event()
         self._thread = None
         self._lock = threading.Lock()
@@ -389,15 +451,36 @@ class OperatorWorker:
     def _next(self):
         return _db("SELECT * FROM operator_tasks WHERE status = 'queued' ORDER BY id LIMIT 1", fetch="one")
 
+    def call(self, function, timeout=60):
+        """Run function(executor) on the worker thread (the only thread allowed to touch the browser)."""
+        done = threading.Event()
+        box = {}
+        self._commands.put((function, done, box))
+        self.wake()
+        if not done.wait(timeout):
+            raise OperatorError("Harvey is busy with a task. Try again when it finishes, or stop it.")
+        if "error" in box:
+            raise box["error"]
+        return box["result"]
+
+    def _drain_commands(self):
+        while not self._commands.empty():
+            function, done, box = self._commands.get()
+            try:
+                box["result"] = function(self.executor)
+            except Exception as error:
+                box["error"] = OperatorError(str(error)) if not isinstance(error, ValueError) else error
+            done.set()
+
     def _loop(self):
         self.executor = Executor()
         try:
             while True:
+                self._drain_commands()
                 task = self._next()
                 if not task:
                     self._event.clear()
-                    if not self._event.wait(timeout=300):
-                        return
+                    self._event.wait(timeout=60)
                     continue
                 self.current = task["id"]
                 try:
@@ -435,6 +518,7 @@ class OperatorWorker:
             self._execute(task_id, approved["id"], approved["action"], json.loads(approved["args_json"]))
         settings = get_settings()
         while not self._stopped(task_id):
+            self._drain_commands()
             count = _db("SELECT COUNT(*) AS n FROM operator_steps WHERE task_id = ? AND actor = 'harvey'", (task_id,), "one")["n"]
             if count >= settings["max_steps"]:
                 _set_task(task_id, "failed", f"Stopped after {settings['max_steps']} steps without finishing. Give a more specific task or raise the limit.")
@@ -447,9 +531,15 @@ class OperatorWorker:
             prompt = (f"TASK FROM THE OWNER:\n{task['prompt']}\n\nSTEPS SO FAR:\n{_history(task_id)}\n\n"
                       f"Active window: {pc.active_window()[:150]}\nScreenshot size: {width}x{height} pixels.\n"
                       "Choose the next single action.")
+            pause = MIN_STEP_SECONDS - (time.monotonic() - getattr(self, "_last_call", 0))
+            if pause > 0:
+                time.sleep(pause)
+            self._last_call = time.monotonic()
             try:
-                decision = _gemini(prompt, jpeg)
+                decision = _gemini(prompt, jpeg, lambda: self._stopped(task_id))
             except OperatorError as error:
+                if self._stopped(task_id):
+                    return
                 _set_task(task_id, "failed", str(error))
                 return
             action, args = decision["action"], decision.get("args") or {}
@@ -517,3 +607,8 @@ def owner_input(kind, data, image_width, user_id):
         shown["characters"] = len(data.get("text") or "")
     _step(task_id, f"owner_{kind}", shown, "done", message, actor="owner")
     return {"message": message}
+
+
+def open_harvey_browser(url="https://accounts.google.com/"):
+    """Open Harvey's own Chrome profile for the owner to sign in or sign up; logins stay for later tasks."""
+    return WORKER.call(lambda executor: executor.browser.open(url))

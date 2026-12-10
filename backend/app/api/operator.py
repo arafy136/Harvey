@@ -95,6 +95,21 @@ def stop(task_id: int, _: SessionPrincipal = ADMIN) -> dict:
     return _run(op.stop_task, task_id)
 
 
+@router.post("/tasks/{task_id}/resume")
+def resume(task_id: int, _: SessionPrincipal = ADMIN) -> dict:
+    return _run(op.resume_task, task_id)
+
+
+@router.post("/browser/open")
+def open_browser(_: SessionPrincipal = ADMIN) -> dict:
+    if not op.get_settings()["enabled"]:
+        raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Turn the Operator on first.")
+    try:
+        return {"message": op.open_harvey_browser()}
+    except Exception as error:
+        raise HTTPException(status_code=status.HTTP_422_UNPROCESSABLE_ENTITY, detail=str(error)) from None
+
+
 @router.post("/tasks/{task_id}/reply")
 def reply(task_id: int, payload: ReplyIn, principal: SessionPrincipal = ADMIN) -> dict:
     return _run(op.reply, task_id, payload.text, principal.user.id)

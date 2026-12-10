@@ -1310,6 +1310,7 @@
                 <option value="never">nothing (full autonomy)</option>
               </select></label>
             <label>Step limit per task<input id="op-steps" type="number" min="5" max="200"></label>
+            <button type="button" class="button quiet" id="op-open-browser" title="Opens Harvey's own Chrome profile so you can sign in or sign up once; Harvey keeps those logins for later tasks.">Open Harvey's Chrome</button>
             <p class="op-note" id="op-gemini-note"></p>
           </section>
 
@@ -1327,7 +1328,8 @@
               </section>
               <section class="os-card" id="op-detail" hidden>
                 <header class="os-card-head"><h3 id="op-detail-title">Task</h3>
-                  <button type="button" class="button quiet" id="op-stop">Stop task</button></header>
+                  <div class="op-row"><button type="button" class="button primary" id="op-resume" hidden>Resume</button>
+                  <button type="button" class="button quiet" id="op-stop">Stop task</button></div></header>
                 <p id="op-detail-prompt" class="op-prompt"></p>
                 <div id="op-detail-alert"></div>
                 <ol id="op-steps-list" class="op-steps"></ol>
@@ -1655,7 +1657,7 @@
     <script src="app.js?v=glass-20261128-1" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
-    <script src="operator.js?v=1" defer></script>
+    <script src="operator.js?v=2" defer></script>
     <script src="network-bg.js?v=2" defer></script>
     <script src="command-center.js?v=4" defer></script>
   </body>

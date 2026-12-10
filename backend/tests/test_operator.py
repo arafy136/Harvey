@@ -147,6 +147,49 @@ class OperatorTests(unittest.TestCase):
         self.assertNotIn("AAAA", str(settings))
 
 
+class OperatorFixTests(OperatorTests):
+    def test_normalized_coordinates_map_to_screen_pixels(self):
+        executor = op.Executor.__new__(op.Executor)
+        executor.browser = mock.Mock()
+        executor.scale, executor.origin, executor.width, executor.height = 1.5, (0, 0), 1280, 720
+        with mock.patch.object(op.pc, "click", return_value="ok") as click:
+            executor.run("click", {"x": 500, "y": 500})
+        args, kwargs = click.call_args
+        self.assertEqual((args[0], args[1]), (640.0, 360.0))
+        with mock.patch.object(op.pc, "scroll", return_value="ok") as scroll:
+            executor.run("scroll", {"x": 1000, "y": 0, "amount": 300})
+        self.assertEqual(scroll.call_args[0][:3], (1280.0, 0.0, 10))
+
+    def test_gemini_busy_is_retried_then_fallback_model(self):
+        import urllib.error
+        calls = []
+
+        def fake_open(request, timeout):
+            calls.append(request.full_url)
+            if len(calls) < 4:
+                raise urllib.error.HTTPError(request.full_url, 503, "busy", {}, None)
+            response = mock.MagicMock()
+            response.__enter__.return_value.read.return_value = b'{"ok": 1}'
+            return response
+        with mock.patch.object(op.urllib.request, "urlopen", side_effect=fake_open), \
+                mock.patch.object(op, "RETRY_WAITS", (0, 0, 0, 0, 0)):
+            self.assertEqual(op._gemini_call(b"{}", "k", lambda: False), {"ok": 1})
+        self.assertIn(op.FALLBACK_MODEL, calls[-1])
+        self.assertIn(op.GEMINI_MODEL, calls[0])
+
+    def test_failed_task_can_be_resumed(self):
+        op.update_settings(enabled=True)
+        task = op.create_task("Open chrome", 1)
+        with mock.patch.object(op, "_gemini", side_effect=op.OperatorError("Gemini was busy")):
+            worker = op.OperatorWorker()
+            worker.executor = FakeExecutor()
+            worker._run(op._db("SELECT * FROM operator_tasks WHERE id = ?", (task["id"],), "one"))
+        self.assertEqual(op.get_task(task["id"])["status"], "failed")
+        self.assertEqual(op.resume_task(task["id"])["status"], "queued")
+        with self.assertRaises(op.OperatorError):
+            op.resume_task(task["id"])
+
+
 class LoginThrottleTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1])

@@ -52,6 +52,7 @@ async function loadOperatorTask() {
   document.querySelector("#op-detail-title").innerHTML = `Task #${task.id} ${opBadge(task.status)}`;
   document.querySelector("#op-detail-prompt").textContent = task.prompt;
   document.querySelector("#op-stop").hidden = ["done", "failed", "stopped"].includes(task.status);
+  document.querySelector("#op-resume").hidden = !["failed", "stopped"].includes(task.status);
   const waiting = task.steps.find((step) => step.status === "waiting");
   let alert = "";
   if (waiting && waiting.action === "ask_user") {
@@ -189,6 +190,14 @@ document.querySelector("#op-tasks").addEventListener("click", (event) => {
   if (!item) return;
   operator.taskId = Number(item.dataset.opTask);
   loadOperator().catch((error) => opMessage(error.message, true));
+});
+
+document.querySelector("#op-resume").addEventListener("click", () => {
+  if (operator.taskId) opAction(() => request(`/api/operator/tasks/${operator.taskId}/resume`, { method: "POST" }), "Harvey continues from where it stopped.");
+});
+document.querySelector("#op-open-browser").addEventListener("click", () => {
+  opAction(() => request("/api/operator/browser/open", { method: "POST" }),
+    "Harvey's Chrome is open. Sign in or sign up there yourself; Harvey will reuse those logins in later tasks.");
 });
 
 document.querySelector("#op-stop").addEventListener("click", () => {

@@ -33,12 +33,17 @@ class HarveyBrowser:
                 try:
                     launched = self._playwright.chromium.launch_persistent_context(
                         str(PROFILE), channel=channel, headless=False, no_viewport=True,
-                        args=["--start-maximized"], accept_downloads=False)
+                        # Look like a normal Chrome window so sites (e.g. Google sign-in) accept the owner's login.
+                        args=["--start-maximized", "--disable-blink-features=AutomationControlled"],
+                        ignore_default_args=["--enable-automation"], accept_downloads=False)
                     break
-                except Exception:
+                except Exception as error:
+                    reason = str(error)
                     continue
             if launched is None:
                 self.close()
+                if "ProcessSingleton" in locals().get("reason", "") or "user data directory is already in use" in locals().get("reason", ""):
+                    raise BrowserError("Harvey's Chrome profile is open in another window. Close that window and try again.")
                 raise BrowserError("Chrome or Edge could not be started for Harvey.")
             self._context = launched
         pages = [p for p in self._context.pages if not p.is_closed()]
