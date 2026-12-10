@@ -30,39 +30,64 @@ function ccAgentCard(agent, index) {
   </button>`;
 }
 
+const BRAIN = {
+  // Side view of a brain in a 200 x 160 box: cerebrum, cerebellum and brainstem.
+  outline: "M44 98 C26 90 18 66 30 46 C40 28 62 16 90 13 C118 10 146 16 164 30 C182 44 188 66 180 84 "
+    + "C178 94 172 100 166 103 C176 110 174 124 160 128 C148 131 136 128 130 122 L128 136 C127 143 117 145 115 137 "
+    + "L114 119 C100 124 84 124 72 118 C60 120 48 112 44 98 Z",
+  cerebellum: "M166 103 C150 100 136 106 130 122",
+  sulci: [
+    "M70 104 C86 92 108 86 134 84",            // lateral fissure
+    "M112 13 C108 32 104 52 98 76",            // central sulcus
+    "M128 15 C124 34 120 52 114 72",           // postcentral
+    "M92 14 C88 30 84 46 76 60",               // precentral
+    "M40 58 C52 54 62 58 72 52",               // frontal gyri
+    "M34 78 C46 72 58 78 70 72",
+    "M60 34 C70 40 80 36 88 42",
+    "M140 30 C148 42 158 44 168 42",           // parietal / occipital
+    "M150 58 C160 62 170 60 180 64",
+    "M136 60 C142 70 150 72 160 76",
+    "M84 108 C96 104 108 108 120 102",         // temporal
+    "M140 110 C148 108 156 110 164 108",       // cerebellum folia
+    "M138 117 C146 115 154 118 162 116",
+  ],
+};
+
 function drawBrain() {
-  // A two-lobed mesh of points joined to their neighbours: decorative, generated once.
   const svg = document.querySelector("#os-brain");
   if (!svg || commandCenter.brainDrawn) return;
   commandCenter.brainDrawn = true;
-  let seed = 7;
+  const probe = document.createElement("canvas").getContext("2d");
+  const shape = new Path2D(BRAIN.outline);
+  let seed = 11;
   const random = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
   const points = [];
-  while (points.length < 150) {
-    const x = random() * 200;
-    const y = random() * 160;
-    const left = ((x - 55) / 47) ** 2 + ((y - 76) / 62) ** 2 <= 1;
-    const right = ((x - 145) / 47) ** 2 + ((y - 76) / 62) ** 2 <= 1;
-    const gap = Math.abs(x - 100) < 4;
-    if ((left || right) && !gap) points.push([x, y]);
+  for (let tries = 0; points.length < 170 && tries < 6000; tries += 1) {
+    const x = 18 + random() * 172;
+    const y = 8 + random() * 140;
+    if (probe.isPointInPath(shape, x, y) && points.every(([u, v]) => Math.hypot(x - u, y - v) > 6)) points.push([x, y]);
   }
   const lines = [];
   points.forEach(([x, y], i) => {
     points.slice(i + 1).forEach(([u, v]) => {
       const d = Math.hypot(x - u, y - v);
-      if (d < 22 && (x - 100) * (u - 100) > 0) lines.push(`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${u.toFixed(1)}" y2="${v.toFixed(1)}" style="--d:${(d / 22).toFixed(2)}"/>`);
+      if (d < 17) lines.push(`<line x1="${x.toFixed(1)}" y1="${y.toFixed(1)}" x2="${u.toFixed(1)}" y2="${v.toFixed(1)}" style="--d:${(d / 17).toFixed(2)}"/>`);
     });
   });
-  const folds = [
-    "M30 70 Q50 40 80 55", "M28 100 Q55 80 85 100", "M45 128 Q65 110 90 125", "M60 30 Q75 50 92 38",
-    "M170 70 Q150 40 120 55", "M172 100 Q145 80 115 100", "M155 128 Q135 110 110 125", "M140 30 Q125 50 108 38",
-  ];
-  svg.innerHTML = `<defs><radialGradient id="os-brain-glow"><stop offset="0" stop-color="var(--os-accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--os-accent)" stop-opacity="0"/></radialGradient></defs>
-    <ellipse cx="100" cy="78" rx="96" ry="72" fill="url(#os-brain-glow)" class="os-brain-halo"/>
-    <g class="os-brain-shell"><ellipse cx="55" cy="76" rx="48" ry="63"/><ellipse cx="145" cy="76" rx="48" ry="63"/></g>
-    <g class="os-brain-lines">${lines.join("")}</g>
-    <g class="os-brain-folds">${folds.map((d) => `<path d="${d}"/>`).join("")}</g>
-    <g class="os-brain-dots">${points.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i % 9 === 0 ? 1.9 : 1.1}" style="--i:${i % 12}"/>`).join("")}</g>`;
+  svg.innerHTML = `<defs>
+      <radialGradient id="os-brain-glow"><stop offset="0" stop-color="var(--os-accent)" stop-opacity=".35"/><stop offset="1" stop-color="var(--os-accent)" stop-opacity="0"/></radialGradient>
+      <linearGradient id="os-brain-fill" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="var(--os-accent)" stop-opacity=".22"/><stop offset="1" stop-color="var(--os-accent)" stop-opacity=".05"/></linearGradient>
+      <clipPath id="os-brain-clip"><path d="${BRAIN.outline}"/></clipPath>
+    </defs>
+    <ellipse cx="104" cy="76" rx="100" ry="72" fill="url(#os-brain-glow)" class="os-brain-halo"/>
+    <path d="${BRAIN.outline}" class="os-brain-body"/>
+    <g clip-path="url(#os-brain-clip)">
+      <g class="os-brain-lines">${lines.join("")}</g>
+      <g class="os-brain-folds">${[BRAIN.cerebellum, ...BRAIN.sulci].map((d) => `<path d="${d}"/>`).join("")}</g>
+      <rect class="os-brain-scan" x="0" y="0" width="30" height="160"/>
+    </g>
+    <path d="${BRAIN.outline}" class="os-brain-edge"/>
+    <g class="os-brain-dots">${points.map(([x, y], i) => `<circle cx="${x.toFixed(1)}" cy="${y.toFixed(1)}" r="${i % 11 === 0 ? 1.9 : 1.05}" style="--i:${i % 14}"/>`).join("")}</g>`;
 }
 
 function drawLinks() {

@@ -9,6 +9,8 @@
   const context = canvas.getContext("2d");
   const still = window.matchMedia("(prefers-reduced-motion: reduce)");
   let nodes = [];
+  let packets = [];
+  let lastPacket = 0;
   let width = 0;
   let height = 0;
   let ratio = 1;
@@ -44,7 +46,7 @@
 
   function makeNode() {
     const angle = Math.random() * Math.PI * 2;
-    const speed = 0.04 + Math.random() * 0.09; // pixels per frame at 30fps: slow drift
+    const speed = 0.25 + Math.random() * 0.4; // pixels per frame at 30fps: a calm but visible drift
     return {
       x: Math.random() * window.innerWidth, y: Math.random() * window.innerHeight,
       vx: Math.cos(angle) * speed, vy: Math.sin(angle) * speed,
@@ -73,6 +75,26 @@
         }
       }
     }
+    for (const packet of packets) {
+      const a = nodes[packet.a];
+      const b = nodes[packet.b];
+      if (!a || !b) continue;
+      const x = a.x + (b.x - a.x) * packet.t;
+      const y = a.y + (b.y - a.y) * packet.t;
+      const glow = context.createRadialGradient(x, y, 0, x, y, 9);
+      glow.addColorStop(0, `rgba(${colours.glow},${0.9 * s})`);
+      glow.addColorStop(1, `rgba(${colours.glow},0)`);
+      context.fillStyle = glow;
+      context.beginPath();
+      context.arc(x, y, 9, 0, Math.PI * 2);
+      context.fill();
+      context.strokeStyle = `rgba(${colours.glow},${0.55 * s})`;
+      context.lineWidth = 1.2;
+      context.beginPath();
+      context.moveTo(a.x, a.y);
+      context.lineTo(x, y);
+      context.stroke();
+    }
     for (const node of nodes) {
       const pulse = 0.55 + 0.45 * Math.sin(time / 1400 + node.phase);
       if (node.hub) {
@@ -96,6 +118,18 @@
     if (time - last < 33) return; // about 30 frames a second is plenty for a slow drift
     const elapsed = Math.min(3, (time - last) / 33);
     last = time;
+    if (time - lastPacket > 420 && packets.length < 14) {
+      lastPacket = time;
+      const reach = Math.min(170, Math.max(110, width / 10));
+      const a = Math.floor(Math.random() * nodes.length);
+      const near = nodes.map((n, i) => [i, Math.hypot(n.x - nodes[a].x, n.y - nodes[a].y)])
+        .filter(([i, d]) => i !== a && d < reach);
+      if (near.length) packets.push({ a, b: near[Math.floor(Math.random() * near.length)][0], t: 0, speed: 0.012 + Math.random() * 0.016 });
+    }
+    packets = packets.filter((packet) => {
+      packet.t += packet.speed * elapsed;
+      return packet.t < 1;
+    });
     for (const node of nodes) {
       node.x += node.vx * elapsed;
       node.y += node.vy * elapsed;

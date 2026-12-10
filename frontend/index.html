@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=5">
+    <link rel="stylesheet" href="harvey-os.css?v=8">
     <script src="theme.js?v=1"></script>
   </head>
   <body>
@@ -189,25 +189,29 @@
             </article>
           </section>
 
-          <section class="mission-command" aria-labelledby="mission-command-title">
+          <section class="mission-command os-card" aria-labelledby="mission-command-title">
             <div class="mission-command-copy">
-              <p class="eyebrow hero-eyebrow">THE NOVA TEK / AI WORKFORCE</p>
-              <h2 id="mission-command-title">Give Harvey the outcome. It builds the work.</h2>
-              <p>Harvey turns your goal into a visible plan, assigns specialist workers, and shows every result, decision and blocker as a receipt.</p>
+              <header class="os-card-head"><h3 id="mission-command-title">Launch a mission</h3><span class="os-chip">AUTONOMOUS</span></header>
+              <p>Describe the result you want. Harvey plans the work, assigns specialist workers and records every step as a receipt below.</p>
+              <ol class="os-steps">
+                <li><b>1</b><span>Outcome</span></li>
+                <li><b>2</b><span>Plan &amp; workers</span></li>
+                <li><b>3</b><span>Receipts</span></li>
+              </ol>
             </div>
             <form id="mission-form" class="mission-form">
               <label for="mission-outcome">What do you want achieved?</label>
               <textarea id="mission-outcome" name="outcome" rows="3" maxlength="5000" placeholder="Example: Find US real-estate businesses that need a better website, audit the opportunity and prepare the best outreach." required></textarea>
-              <label for="mission-success">How should Harvey recognise success? <span>Optional</span></label>
-              <input id="mission-success" name="success_definition" maxlength="5000" placeholder="Example: a reviewed, evidence-backed priority queue">
-              <div class="mission-form-footer">
+              <div class="mission-form-row">
+                <label for="mission-success">How should Harvey recognise success? <span>Optional</span>
+                  <input id="mission-success" name="success_definition" maxlength="5000" placeholder="Example: a reviewed, evidence-backed priority queue"></label>
                 <label class="mission-priority" for="mission-priority">Priority
                   <select id="mission-priority" name="priority">
                     <option value="normal">Normal</option>
                     <option value="high">High</option>
                   </select>
                 </label>
-                <button type="submit" class="button mission-submit">Build and run mission</button>
+                <button type="submit" class="button primary mission-submit">Build and run mission</button>
               </div>
               <p id="mission-message" class="mission-message" role="status" hidden></p>
             </form>
@@ -1559,7 +1563,7 @@
     <script src="app.js?v=glass-20261128-1" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
-    <script src="network-bg.js?v=1" defer></script>
-    <script src="command-center.js?v=3" defer></script>
+    <script src="network-bg.js?v=2" defer></script>
+    <script src="command-center.js?v=4" defer></script>
   </body>
 </html>
