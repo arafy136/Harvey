@@ -6,6 +6,10 @@ Harvey is intended to grow beyond a CRM into a desktop assistant that can use au
 
 > **Project snapshot: 10 December 2026.** The capability summary describes the code available in this repository as of this update. Availability, credentials, live account state and test results depend on your installation; check the code and commit history before relying on a feature.
 
+## Project journey
+
+Read the [complete Jarvis-to-Harvey project journey](docs/HARVEY_PROJECT_JOURNEY.md) for the original vision, chronological development, user feedback and remaining work.
+
 ## The problem and the goal
 
 Business development often requires the same person to search job boards, research businesses, find relevant contacts, prepare a tailored offer, manage a conversation and follow the work through delivery. These steps are fragmented across tabs, spreadsheets, inboxes and calendars.
