@@ -18,3 +18,14 @@ def get_operations_summary(
     """Show the current Nova Tek operating pulse without changing data."""
 
     return get_dashboard_summary()
+
+
+@router.get("/command-center")
+def get_command_center_view(
+    _: SessionPrincipal = Depends(require_permission(Permission.READ_BUSINESS_DATA)),
+) -> dict:
+    """Live, counted figures for the Mission control command center."""
+
+    from app.services.command_center_service import get_command_center
+
+    return get_command_center()

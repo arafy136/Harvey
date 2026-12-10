@@ -3,12 +3,13 @@
   <head>
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
-    <meta name="theme-color" content="#0a1521">
+    <meta name="theme-color" content="#06111e">
     <title>Harvey | The Nova Tek</title>
     <link rel="stylesheet" href="styles.css?v=mission-control-20261119">
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
+    <link rel="stylesheet" href="harvey-os.css?v=5">
     <script src="theme.js?v=1"></script>
   </head>
   <body>
@@ -44,8 +45,11 @@
       <section id="dashboard-view" hidden aria-label="Harvey dashboard">
         <header class="topbar">
           <div>
-            <p class="eyebrow">THE NOVA TEK <span class="topbar-divider">/</span> BUSINESS OPERATING SYSTEM</p>
             <h1>Harvey<span class="brand-period">.</span></h1>
+          </div>
+          <div class="os-topline">
+            <p class="eyebrow">THE NOVA TEK <span class="topbar-divider">//</span> BUSINESS OPERATING SYSTEM <span class="topbar-divider">//</span> AI WORKFORCE CONTROL</p>
+            <div class="os-chips" id="os-chips" aria-live="polite"><span class="os-chip ok">SYSTEM: CONNECTING</span></div>
           </div>
           <div class="user-controls">
             <button class="button quiet theme-toggle" type="button" aria-pressed="false">☾ Night mode</button>
@@ -84,6 +88,107 @@
 
           <div class="page-content">
         <section id="overview-page" class="page-view">
+          <section class="os-command" aria-label="Command center">
+            <article class="os-card os-core-card">
+              <header class="os-card-head">
+                <h3>AI cognitive core &amp; agent dispatch</h3>
+                <button type="button" class="os-link" data-page-nav="agents">Open AI workforce →</button>
+              </header>
+              <p id="os-mission" class="os-mission"><span class="os-mission-id">NO ACTIVE GOAL</span>Give Harvey a goal on the Goals &amp; tasks page, or a mission below.</p>
+              <p class="os-sub" id="os-agents-ready">SPECIALIST AGENTS</p>
+              <div class="os-dispatch" id="os-dispatch">
+                <svg class="os-links" id="os-links" aria-hidden="true"></svg>
+                <div class="os-agent-column" id="os-agents-left"></div>
+                <div class="os-core" aria-hidden="true">
+                  <span class="os-ring r1"></span><span class="os-ring r2"></span><span class="os-ring r3"></span>
+                  <svg class="os-brain" id="os-brain" viewBox="0 0 200 160"></svg>
+                </div>
+                <div class="os-agent-column" id="os-agents-right"></div>
+              </div>
+              <footer class="os-core-foot">
+                <div class="os-progress-block">
+                  <strong>WORK COMPLETED</strong>
+                  <small id="os-progress-label">No tasks yet</small>
+                  <span class="os-progress"><span id="os-progress-fill"></span></span>
+                </div>
+                <div class="os-wave-block">
+                  <div><strong>AGENT ACTIVITY</strong><small id="os-wave-label">Runs in the last 24 hours</small></div>
+                  <div class="os-wave" id="os-wave" role="img" aria-label="Agent runs per hour, last 24 hours"></div>
+                </div>
+              </footer>
+            </article>
+            <div class="os-side">
+              <article class="os-card">
+                <header class="os-card-head"><h3>Specialist workforce performance</h3></header>
+                <div class="os-perf">
+                  <div><small>LIVE ACTIVITY</small><p><b id="os-idle">—</b> idle rate</p></div>
+                  <div><small>TASK SUCCESS (7 DAYS)</small><p><b id="os-success">—</b></p></div>
+                </div>
+                <div class="os-mini-grid" id="os-mini"></div>
+              </article>
+              <article class="os-card">
+                <header class="os-card-head"><h3>Execution receipts &amp; reasoning logs</h3></header>
+                <ol class="os-timeline" id="os-timeline"><li class="empty">Receipts appear as agents work.</li></ol>
+              </article>
+            </div>
+          </section>
+
+          <section class="os-tiles" aria-label="Key numbers">
+            <article class="os-card os-tile os-tile-wide">
+              <header class="os-card-head"><h3>Potential leads &amp; pipeline</h3><button type="button" class="os-link" data-page-nav="lead-details">Found leads →</button></header>
+              <div class="os-tile-body os-leads">
+                <div class="os-stat"><b id="os-leads-total">0</b><small>POTENTIAL LEADS</small><em id="os-leads-today"></em></div>
+                <div class="os-stat"><b id="os-leads-qualified">0</b><small>QUALIFIED</small></div>
+                <div class="os-stat"><b id="os-leads-drafts">0</b><small>OUTREACH DRAFTS</small></div>
+                <div class="os-funnel">
+                  <small>CONVERSION FUNNEL</small>
+                  <div class="os-funnel-bar" id="os-funnel"></div>
+                  <div class="os-funnel-legend" id="os-funnel-legend"></div>
+                </div>
+              </div>
+            </article>
+            <article class="os-card os-tile">
+              <header class="os-card-head"><h3>Goals &amp; tasks</h3><button type="button" class="os-link" data-page-nav="work">Open →</button></header>
+              <div class="os-tile-body os-pair">
+                <div class="os-stat"><b id="os-goals">0</b><small>ACTIVE GOALS</small><em id="os-goals-done"></em></div>
+                <div class="os-stat"><b id="os-tasks-open">0</b><small>OPEN TASKS</small><em id="os-tasks-note"></em></div>
+              </div>
+            </article>
+            <article class="os-card os-tile" id="os-approvals-tile">
+              <header class="os-card-head"><h3>Waiting for you</h3><button type="button" class="os-link" data-page-nav="agents">Review →</button></header>
+              <div class="os-tile-body os-pair">
+                <div class="os-stat"><b id="os-approvals">0</b><small>APPROVALS</small><em id="os-approvals-note">Nothing needs a decision</em></div>
+              </div>
+            </article>
+            <article class="os-card os-tile">
+              <header class="os-card-head"><h3>Computer</h3><button type="button" class="os-link" data-page-nav="computer">Open →</button></header>
+              <div class="os-tile-body os-pair">
+                <div class="os-stat"><b id="os-folders">0</b><small>OPEN FOLDERS</small></div>
+                <div class="os-stat"><b id="os-desk-today">0</b><small>ACTIONS TODAY</small><em id="os-apps"></em></div>
+              </div>
+            </article>
+            <article class="os-card os-tile os-soon">
+              <header class="os-card-head"><h3>Meetings &amp; calendar</h3><span class="os-chip soon">COMING NEXT</span></header>
+              <p>Upcoming calls, discovery meetings and follow-ups from your calendar, with prep notes from agents.</p>
+            </article>
+            <article class="os-card os-tile os-soon">
+              <header class="os-card-head"><h3>Inbox &amp; replies</h3><span class="os-chip soon">COMING NEXT</span></header>
+              <p>Client replies and proposal responses, sorted by intent, with drafted answers for your approval.</p>
+            </article>
+            <article class="os-card os-tile os-soon">
+              <header class="os-card-head"><h3>Screen vision</h3><span class="os-chip soon">COMING NEXT</span></header>
+              <p>Harvey reads what is on screen in apps you allow, so agents can help inside any program.</p>
+            </article>
+            <article class="os-card os-tile os-soon os-tile-wide">
+              <header class="os-card-head"><h3>Proposals &amp; bids</h3><span class="os-chip soon">COMING NEXT</span></header>
+              <p>Proposal drafts for qualified Freelancer jobs, written by agents and sent only after you approve each one. Upwork stays discovery-only.</p>
+            </article>
+            <article class="os-card os-tile os-soon os-tile-wide">
+              <header class="os-card-head"><h3>Revenue &amp; invoices</h3><span class="os-chip soon">COMING NEXT</span></header>
+              <p>Won deals, invoices sent and payments received, tracked against your monthly target.</p>
+            </article>
+          </section>
+
           <section class="mission-command" aria-labelledby="mission-command-title">
             <div class="mission-command-copy">
               <p class="eyebrow hero-eyebrow">THE NOVA TEK / AI WORKFORCE</p>
@@ -1454,5 +1559,7 @@
     <script src="app.js?v=glass-20261128-1" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
+    <script src="network-bg.js?v=1" defer></script>
+    <script src="command-center.js?v=3" defer></script>
   </body>
 </html>
