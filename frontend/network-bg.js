@@ -149,6 +149,12 @@
 
   function mount() {
     document.body.prepend(canvas);
+    // Soft colour fields behind the glass panels: frosted glass needs colour behind it to read as glass.
+    const aurora = document.createElement("div");
+    aurora.className = "os-aurora";
+    aurora.setAttribute("aria-hidden", "true");
+    aurora.innerHTML = "<span></span><span></span><span></span><span></span>";
+    document.body.prepend(aurora);
     readColours();
     resize();
     start();

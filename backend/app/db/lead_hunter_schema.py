@@ -1,0 +1,53 @@
+"""Tables for the Lead Hunter: one row per job post researched, plus the owner's pitch settings."""
+
+LEAD_HUNTER_TABLES = ("lead_hunter_settings", "lead_hunts")
+
+DEFAULT_MODEL = "gemini-pro-latest"
+
+
+def create_lead_hunter_tables(cursor):
+    cursor.execute(f"""
+        CREATE TABLE IF NOT EXISTS lead_hunter_settings (
+            id INTEGER PRIMARY KEY CHECK(id = 1),
+            model TEXT NOT NULL DEFAULT '{DEFAULT_MODEL}',
+            sender_name TEXT NOT NULL DEFAULT '',
+            sender_email TEXT NOT NULL DEFAULT '',
+            signature TEXT NOT NULL DEFAULT '',
+            portfolio TEXT NOT NULL DEFAULT '',
+            services TEXT NOT NULL DEFAULT '',
+            rates TEXT NOT NULL DEFAULT '',
+            style_sample TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("INSERT OR IGNORE INTO lead_hunter_settings (id) VALUES (1)")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS lead_hunts (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            job_url TEXT NOT NULL DEFAULT '',
+            job_text TEXT NOT NULL,
+            status TEXT NOT NULL DEFAULT 'queued'
+                CHECK(status IN ('queued', 'researching', 'ready', 'failed', 'emailed', 'replied', 'skipped')),
+            stage TEXT NOT NULL DEFAULT '',
+            company_name TEXT NOT NULL DEFAULT '',
+            website TEXT NOT NULL DEFAULT '',
+            job_json TEXT NOT NULL DEFAULT '{}',
+            company_json TEXT NOT NULL DEFAULT '{}',
+            checks_json TEXT NOT NULL DEFAULT '{}',
+            people_json TEXT NOT NULL DEFAULT '[]',
+            sources_json TEXT NOT NULL DEFAULT '[]',
+            log_json TEXT NOT NULL DEFAULT '[]',
+            chosen_person INTEGER NOT NULL DEFAULT 0,
+            to_email TEXT NOT NULL DEFAULT '',
+            email_subject TEXT NOT NULL DEFAULT '',
+            email_body TEXT NOT NULL DEFAULT '',
+            model_used TEXT NOT NULL DEFAULT '',
+            notes TEXT NOT NULL DEFAULT '',
+            error TEXT NOT NULL DEFAULT '',
+            created_by INTEGER,
+            emailed_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_lead_hunts_created ON lead_hunts(created_at)")

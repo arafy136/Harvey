@@ -17,3 +17,4 @@ data/backups/
 # Harvey Operator: its own browser profile and file backups
 data/harvey-browser/
 data/operator-backups/
+data/outbox/

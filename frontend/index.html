@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=10">
+    <link rel="stylesheet" href="harvey-os.css?v=13">
     <script src="theme.js?v=1"></script>
   </head>
   <body>
@@ -68,6 +68,7 @@
             <p class="eyebrow sidebar-label">YOUR WORKSPACE</p>
             <nav class="sidebar-nav">
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
+              <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon" aria-hidden="true">⊕</span><span class="nav-label">Lead Hunter</span></button>
               <button class="nav-item" type="button" data-page-nav="agents" title="AI workforce"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">AI workforce</span></button>
               <button class="nav-item" type="button" data-page-nav="work" title="Goals &amp; tasks"><span class="nav-icon" aria-hidden="true">☑</span><span class="nav-label">Goals &amp; tasks</span></button>
               <button class="nav-item" type="button" data-page-nav="operator" title="Operator"><span class="nav-icon" aria-hidden="true">⚡</span><span class="nav-label">Operator</span></button>
@@ -102,7 +103,6 @@
                 <div class="os-agent-column" id="os-agents-left"></div>
                 <div class="os-core" aria-hidden="true">
                   <span class="os-ring r1"></span><span class="os-ring r2"></span><span class="os-ring r3"></span>
-                  <svg class="os-brain" id="os-brain" viewBox="0 0 200 160"></svg>
                 </div>
                 <div class="os-agent-column" id="os-agents-right"></div>
               </div>
@@ -1291,6 +1291,56 @@
           </section>
         </section>
 
+        <section id="lead-hunter-page" class="page-view" hidden aria-labelledby="lead-hunter-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">LEAD HUNTER</p>
+              <h2 id="lead-hunter-title">From a job post to the person who decides.</h2>
+              <p class="muted">Paste a job post. Harvey finds the business, checks its domain and website, finds the person who decides on design work, works out their email and writes a draft in your style. Every fact shows where it came from; every guessed email is marked. You review, then open it in Outlook and press Send yourself.</p>
+            </div>
+          </header>
+          <p id="lh-message" class="form-message" role="status" hidden></p>
+
+          <section class="lh-grid">
+            <div class="lh-left">
+              <form id="lh-form" class="os-card lh-new">
+                <header class="os-card-head"><h3>New job</h3><span class="os-chip">GEMINI + GOOGLE SEARCH</span></header>
+                <label>Job link<input name="job_url" type="url" maxlength="2000" placeholder="https://www.upwork.com/jobs/..."></label>
+                <label>Company or brand name <small>(if you already see it)</small><input name="company_hint" maxlength="200" placeholder="e.g. Mcleod Law LLP"></label>
+                <label>Job post text<textarea name="job_text" rows="7" maxlength="20000" placeholder="Copy the whole job post from Upwork or Freelancer and paste it here."></textarea></label>
+                <div class="lh-row"><small class="muted">Harvey does not open Upwork or Freelancer itself; it works from what you paste.</small>
+                  <button type="submit" class="button primary">Research</button></div>
+              </form>
+
+              <section class="os-card">
+                <header class="os-card-head"><h3>Leads</h3>
+                  <div class="lh-row"><button type="button" class="button quiet" id="lh-copy-all" title="Copy every lead as rows for your Google Sheet">Copy rows</button>
+                  <button type="button" class="button quiet" id="lh-csv">CSV</button></div></header>
+                <div id="lh-list" class="lh-list"><p class="empty-state">No leads yet. Paste a job post above.</p></div>
+              </section>
+
+              <details class="os-card lh-settings">
+                <summary><h3>Your pitch details</h3><small>Used in every draft. Fill these once.</small></summary>
+                <form id="lh-settings-form" class="lh-settings-form">
+                  <label>AI model<select name="model" id="lh-model"></select></label>
+                  <label>Your name<input name="sender_name" maxlength="120" placeholder="Abdul Rafay"></label>
+                  <label>Send from (Outlook account)<input name="sender_email" type="email" maxlength="254" placeholder="harvey@thenovatek.com"></label>
+                  <label>Portfolio links<textarea name="portfolio" rows="2" maxlength="1000" placeholder="Behance, Dribbble, website…"></textarea></label>
+                  <label>Services you offer<textarea name="services" rows="2" maxlength="1000" placeholder="Branding, logo design, websites, social media design…"></textarea></label>
+                  <label>Rates and availability<textarea name="rates" rows="2" maxlength="1000" placeholder="e.g. Logo from $150, websites from $600; 20 hrs/week"></textarea></label>
+                  <label>Signature<textarea name="signature" rows="3" maxlength="1000" placeholder="Abdul Rafay&#10;The Nova Tek | thenovatek.com"></textarea></label>
+                  <label>One of your own emails that worked <small>(Harvey copies its tone and length)</small><textarea name="style_sample" rows="6" maxlength="6000"></textarea></label>
+                  <button type="submit" class="button primary">Save</button>
+                </form>
+              </details>
+            </div>
+
+            <div class="lh-right" id="lh-detail">
+              <section class="os-card lh-empty"><p class="empty-state">Choose a lead, or paste a job post to start.</p></section>
+            </div>
+          </section>
+        </section>
+
         <section id="operator-page" class="page-view" hidden aria-labelledby="operator-title">
           <header class="page-header">
             <div>
@@ -1658,7 +1708,9 @@
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
-    <script src="network-bg.js?v=2" defer></script>
-    <script src="command-center.js?v=4" defer></script>
+    <script src="lead-hunter.js?v=1" defer></script>
+    <script src="network-bg.js?v=3" defer></script>
+    <script src="command-center.js?v=5" defer></script>
+    <script src="brain3d.js?v=2" defer></script>
   </body>
 </html>

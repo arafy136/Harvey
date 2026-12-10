@@ -1,0 +1,258 @@
+import json
+import tempfile
+import unittest
+import urllib.error
+from pathlib import Path
+from unittest import mock
+
+from fastapi.testclient import TestClient
+
+from app.db import database
+from app.db.schema import initialize_database
+from app.services import lead_hunter_service as hunter
+from app.services import web_checks
+from app.services.auth_service import authenticate_user, create_initial_admin
+
+JOB = """Graphic Designer for Law Firm Promotional Designs. McLeod Law LLP in Calgary needs event banners,
+LinkedIn carousels and practice-area brochures. Please send a portfolio and your rates."""
+
+SITE = {
+    "domain": "mcleod-law.com",
+    "pages": [{"url": "https://www.mcleod-law.com/professionals", "title": "Professionals", "text": "Tammy Rousseau Director"}],
+    "emails": ["trousseau@mcleod-law.com", "ahutton@mcleod-law.com", "bcooper@mcleod-law.com", "info@mcleod-law.com"],
+    "phones": ["403.225.6401"], "socials": {"LinkedIn": "https://www.linkedin.com/company/mcleod-law-llp/"},
+}
+DOMAIN_OK = {"domain": "mcleod-law.com", "resolves": True,
+             "mail": {"checked": True, "accepts_email": True, "mx": ["x.mail.protection.outlook.com"], "provider": "Microsoft 365"},
+             "registration": {"found": True, "registrar": "Network Solutions, LLC", "created": "1998-08-06"}}
+
+
+def fake_ask(prompt, *, search, model=None, on_note=lambda text: None):
+    if "pull out what identifies" in prompt:
+        return {"company_names": ["McLeod Law LLP"], "need": "Promotional designs for a law firm",
+                "deliverables": ["event banners"], "what_to_send": ["portfolio", "rates"], "key_phrases": []}, [], "gemini-pro-latest"
+    if "Find the business that posted" in prompt:
+        return {"company_name": "McLeod Law LLP", "website": "https://www.mcleod-law.com", "location": "Calgary, Canada",
+                "confidence": "high", "facts": [{"fact": "Calgary law firm", "source": "https://www.mcleod-law.com"}]}, \
+            [{"title": "mcleod-law.com", "url": "https://www.mcleod-law.com"}], "gemini-pro-latest"
+    if "who decides on this kind of work" in prompt:
+        return {"people": [
+            {"name": "Tammy Rousseau", "title": "Director of Business Development and Marketing", "why": "Runs marketing",
+             "linkedin": "https://www.linkedin.com/in/rousseautammy/", "emails": [],
+             "sources": ["https://www.mcleod-law.com/professionals/tammy-rousseau"]},
+            {"name": "Cristie Sutherland", "title": "COO", "why": "Approves budgets", "linkedin": None,
+             "emails": [{"address": "made.up@mcleod-law.com", "source": None},
+                        {"address": "cristie.s@gmail.com", "source": "https://example.org/profile"}],
+             "sources": []}],
+            "email_format": {"pattern": "flast", "examples": [{"name": "Ann Hutton", "email": "ahutton@mcleod-law.com"},
+                                                              {"name": "Bob Cooper", "email": "bcooper@mcleod-law.com"},
+                                                              {"name": "Fake Person", "email": "fperson@mcleod-law.com"}]}}, \
+            [{"title": "team", "url": "https://www.mcleod-law.com/professionals"}], "gemini-pro-latest"
+    if "Write a short cold email" in prompt:
+        return {"subject": "Promotional designs for McLeod Law", "body": "Hi Tammy,\n\nShort pitch.\n\nIf this isn't relevant, just reply and I won't follow up."}, [], "gemini-pro-latest"
+    raise AssertionError("unexpected prompt")
+
+
+class LeadHunterTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1])
+        self.original = database.DATABASE_PATH
+        database.DATABASE_PATH = Path(self.temp.name) / "test.db"
+        initialize_database()
+        mock.patch.object(hunter.WORKER, "wake").start()
+        mock.patch.object(hunter, "ask", side_effect=fake_ask).start()
+        mock.patch.object(web_checks, "check_domain", return_value=DOMAIN_OK).start()
+        mock.patch.object(web_checks, "crawl_site", return_value=json.loads(json.dumps(SITE))).start()
+        mock.patch.object(web_checks, "mail_setup", return_value=DOMAIN_OK["mail"]).start()
+        mock.patch.object(web_checks, "read_page", side_effect=web_checks.CheckError("offline in tests")).start()
+        self.addCleanup(mock.patch.stopall)
+
+    def tearDown(self):
+        database.DATABASE_PATH = self.original
+        self.temp.cleanup()
+
+    def researched(self):
+        hunt = hunter.create_hunt("https://www.upwork.com/jobs/x", JOB, "", 1)
+        hunter.research(hunt["id"])
+        return hunter.get_hunt(hunt["id"])
+
+    def test_a_job_post_is_needed(self):
+        with self.assertRaises(hunter.LeadHunterError):
+            hunter.create_hunt("", "too short", "", 1)
+        with self.assertRaises(hunter.LeadHunterError):
+            hunter.create_hunt("javascript:alert(1)", JOB, "", 1)
+        self.assertEqual(hunter.create_hunt("", "", "Riva Stays", 1)["status"], "queued")
+
+    def test_full_research_finds_person_email_and_draft(self):
+        hunt = self.researched()
+        self.assertEqual(hunt["status"], "ready", hunt["error"])
+        self.assertEqual(hunt["company_name"], "McLeod Law LLP")
+        tammy = hunt["people"][0]
+        self.assertTrue(tammy["verified"])
+        first = tammy["emails"][0]
+        self.assertEqual((first["address"], first["kind"]), ("trousseau@mcleod-law.com", "on_website"))
+        self.assertEqual(hunt["to_email"], "trousseau@mcleod-law.com")
+        self.assertEqual(hunt["checks"]["verified_pattern"], {"pattern": "flast", "proofs": 2})
+        self.assertIn("If this isn't relevant", hunt["email_body"])
+        self.assertEqual(hunt["checks"]["company_emails"][0]["address"], "info@mcleod-law.com")
+
+    def test_email_on_the_persons_own_page_wins(self):
+        page = {"url": "https://www.mcleod-law.com/professionals/tammy-rousseau", "title": "Tammy", "text": "",
+                "emails": ["trousseau@mcleod-law.com", "info@mcleod-law.com"], "phones": [], "socials": {}, "links": []}
+        with mock.patch.object(web_checks, "crawl_site", return_value=dict(SITE, emails=["info@mcleod-law.com"])), \
+                mock.patch.object(web_checks, "read_page", return_value=page) as opened:
+            hunt = self.researched()
+        opened.assert_called_once_with("https://www.mcleod-law.com/professionals/tammy-rousseau")
+        first = hunt["people"][0]["emails"][0]
+        self.assertEqual((first["address"], first["kind"], first["source"]),
+                         ("trousseau@mcleod-law.com", "on_website", page["url"]))
+
+    def test_unsourced_ai_emails_are_dropped_and_guesses_labelled(self):
+        cristie = self.researched()["people"][1]
+        addresses = {e["address"]: e["kind"] for e in cristie["emails"]}
+        self.assertNotIn("made.up@mcleod-law.com", addresses)          # no source → not shown
+        self.assertEqual(addresses["cristie.s@gmail.com"], "personal")
+        self.assertEqual(addresses["csutherland@mcleod-law.com"], "pattern")
+        self.assertFalse(cristie["verified"])
+        self.assertTrue(all(k in ("personal", "pattern", "guess") for k in addresses.values()))
+
+    def test_no_guesses_when_the_domain_takes_no_email(self):
+        no_mail = dict(DOMAIN_OK, mail={"checked": True, "accepts_email": False, "mx": [], "provider": ""})
+        with mock.patch.object(web_checks, "check_domain", return_value=no_mail), \
+                mock.patch.object(web_checks, "mail_setup", return_value=no_mail["mail"]), \
+                mock.patch.object(web_checks, "crawl_site", return_value=dict(SITE, emails=[])):
+            hunt = self.researched()
+        self.assertEqual(hunt["people"][0]["emails"], [])
+
+    def test_quota_falls_back_then_explains_billing(self):
+        mock.patch.stopall()
+        mock.patch.object(hunter, "_key", return_value="k").start()
+        self.addCleanup(mock.patch.stopall)
+        free = urllib.error.HTTPError("u", 429, "quota", {}, None)
+        free.read = lambda *a: b'{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}'
+        answer = {"candidates": [{"content": {"parts": [{"text": '```json\n{"ok": 1}\n```'}]},
+                                  "groundingMetadata": {"groundingChunks": [{"web": {"uri": "https://a.test", "title": "A"}}]}}]}
+        with mock.patch.object(hunter, "_call_model", side_effect=[free, answer]):
+            data, sources, model = hunter.ask("q", search=True, model="gemini-pro-latest")
+        self.assertEqual((data, model), ({"ok": 1}, hunter.FALLBACK_MODELS[0]))
+        self.assertEqual(sources[0]["url"], "https://a.test")
+        with mock.patch.object(hunter, "_call_model", side_effect=free), self.assertRaises(hunter.LeadHunterError) as caught:
+            hunter.ask("q", search=False, model="gemini-pro-latest")
+        self.assertIn("billing", str(caught.exception))
+
+    def test_failed_research_is_recorded_not_stuck(self):
+        with mock.patch.object(hunter, "ask", side_effect=hunter.LeadHunterError("Gemini quota")):
+            hunt = hunter.create_hunt("", JOB, "", 1)
+            hunter.research(hunt["id"])
+        state = hunter.get_hunt(hunt["id"])
+        self.assertEqual((state["status"], state["error"]), ("failed", "Gemini quota"))
+        self.assertEqual(hunter.rerun(hunt["id"])["status"], "queued")
+
+    def test_choosing_a_person_and_email_rules(self):
+        hunt = self.researched()
+        changed = hunter.update_hunt(hunt["id"], chosen_person=1)
+        self.assertEqual(changed["to_email"], "csutherland@mcleod-law.com")  # company format beats a personal inbox
+        with self.assertRaises(hunter.LeadHunterError):
+            hunter.update_hunt(hunt["id"], to_email="not an email")
+        emailed = hunter.update_hunt(hunt["id"], status="emailed")
+        self.assertTrue(emailed["emailed_at"])
+
+    def test_suppressed_address_cannot_be_opened(self):
+        hunt = self.researched()
+        _h, address, link = hunter.email_payload(hunt["id"])
+        self.assertTrue(link.startswith("mailto:trousseau@mcleod-law.com?subject="))
+        hunter._db("""INSERT INTO outreach_suppressions (identifier_type, identifier_value, suppression_scope, reason)
+                      VALUES ('email', ?, 'contact', 'opted_out')""", (address,))
+        with self.assertRaises(hunter.LeadHunterError):
+            hunter.email_payload(hunt["id"])
+
+    def test_outlook_file_is_an_unsent_message(self):
+        hunt = self.researched()
+        hunter.update_settings(sender_email="harvey@thenovatek.com")
+        with mock.patch.object(hunter, "OUTBOX", Path(self.temp.name) / "outbox"), \
+                mock.patch.object(hunter.os, "startfile", create=True) as opened, mock.patch.object(hunter.os, "name", "nt"):
+            hunter.open_in_mail_app(hunt["id"])
+        text = (Path(self.temp.name) / "outbox" / f"lead-{hunt['id']}.eml").read_text(encoding="utf-8")
+        self.assertIn("X-Unsent: 1", text)
+        self.assertIn("To: trousseau@mcleod-law.com", text)
+        self.assertIn("From: harvey@thenovatek.com", text)
+        opened.assert_called_once()
+
+    def test_sheet_export_keeps_phones_and_blocks_formulas(self):
+        hunt = self.researched()
+        hunter._save(hunt["id"], company_name="=HYPERLINK(\"http://x\")",
+                     people=[dict(hunt["people"][0], phone="+61 2 9999 9999")])
+        row = hunter.export("tsv").split("\t")
+        self.assertEqual(row[2], "'=HYPERLINK(\"http://x\")")
+        self.assertEqual(row[5], "'+61 2 9999 9999")
+        self.assertEqual(row[3], "Tammy Rousseau")
+        csv_text = hunter.export("csv")
+        self.assertTrue(csv_text.startswith("Date,Job URL,Company,Name,Title,Phone,Email"))
+
+
+class WebCheckTests(unittest.TestCase):
+    def test_private_addresses_are_refused(self):
+        for url in ("http://127.0.0.1:8000/", "http://localhost/", "file:///C:/Windows/win.ini"):
+            with self.subTest(url=url), self.assertRaises(web_checks.CheckError):
+                web_checks.read_page(url)
+
+    def test_page_parsing(self):
+        html = b"""<html><head><title>Team | Acme</title><script>var x='bad@tracker.com'</script></head><body>
+            <a href="mailto:Jane.Doe@acme.com?subject=hi">Email</a> <a href="tel:+1 403 555 0100">Call</a>
+            <a href="https://www.instagram.com/acme/">IG</a> <a href="https://www.facebook.com/sharer.php?u=x">share</a>
+            <p>Reach sales@acme.com or logo@2x.png</p></body></html>"""
+        with mock.patch.object(web_checks, "_get", return_value=("https://acme.com/team", "text/html; charset=utf-8", html)):
+            page = web_checks.read_page("https://acme.com/team")
+        self.assertEqual(page["title"], "Team | Acme")
+        self.assertEqual(page["emails"], ["jane.doe@acme.com", "sales@acme.com"])
+        self.assertEqual(page["phones"], ["+1 403 555 0100"])
+        self.assertEqual(page["socials"], {"Instagram": "https://www.instagram.com/acme/"})
+
+    def test_email_format_is_inferred_from_names_on_the_site(self):
+        texts = ["Ann Hutton Partner", "Bob Cooper Associate", "Tammy Rousseau Director", "Contact our office"]
+        emails = ["ahutton@m.com", "bcooper@m.com", "info@m.com"]
+        found = web_checks.infer_email_format(texts, emails, "m.com")
+        self.assertEqual((found["pattern"], found["proofs"]), ("flast", 2))
+        self.assertIsNone(web_checks.infer_email_format(["Ann Hutton"], ["ahutton@m.com"], "m.com"))  # one proof is not enough
+
+    def test_email_guesses_and_pattern_proof(self):
+        self.assertEqual(web_checks.email_guesses("Dr. Tammy Rousseau", "m.com")[:3],
+                         ["tammy.rousseau@m.com", "tammy@m.com", "trousseau@m.com"])
+        self.assertIsNone(hunter._verified_pattern({"examples": [{"name": "A B", "email": "ab@m.com"}]}, [], "m.com"))
+        self.assertEqual(hunter._verified_pattern({"examples": [{"name": "Ann Bee", "email": "abee@m.com"}]},
+                                                  ["abee@m.com"], "m.com"), {"pattern": "flast", "proofs": 1})
+
+
+class LeadHunterApiTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1])
+        self.original = database.DATABASE_PATH
+        database.DATABASE_PATH = Path(self.temp.name) / "test.db"
+        initialize_database()
+        create_initial_admin("admin@example.test", "test administrator password")
+        self.token = authenticate_user("admin@example.test", "test administrator password").token
+        mock.patch.object(hunter.WORKER, "wake").start()
+        self.addCleanup(mock.patch.stopall)
+
+    def tearDown(self):
+        database.DATABASE_PATH = self.original
+        self.temp.cleanup()
+
+    def test_endpoints(self):
+        from app.main import app
+        client = TestClient(app)
+        headers = {"Authorization": f"Bearer {self.token}"}
+        self.assertEqual(client.get("/api/lead-hunter").status_code, 401)
+        saved = client.put("/api/lead-hunter/settings", json={"sender_name": "Abdul", "model": "gemini-pro-latest"}, headers=headers)
+        self.assertEqual(saved.json()["sender_name"], "Abdul")
+        self.assertEqual(client.put("/api/lead-hunter/settings", json={"model": "gpt-4"}, headers=headers).status_code, 422)
+        created = client.post("/api/lead-hunter/hunts", json={"job_url": "https://www.upwork.com/jobs/x", "job_text": JOB}, headers=headers)
+        self.assertEqual(created.status_code, 201)
+        overview = client.get("/api/lead-hunter", headers=headers).json()
+        self.assertEqual(overview["hunts"][0]["status"], "queued")
+        self.assertEqual(client.get("/api/lead-hunter/export?fmt=tsv", headers=headers).status_code, 200)
+        self.assertEqual(client.delete(f"/api/lead-hunter/hunts/{created.json()['id']}", headers=headers).status_code, 200)
+
+
+if __name__ == "__main__":
+    unittest.main()

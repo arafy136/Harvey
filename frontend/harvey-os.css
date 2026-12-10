@@ -526,3 +526,165 @@ html[data-theme="dark"] .mission-worker .mission-worker-blocker { color: var(--o
 .op-lightbox .button { width: auto; }
 @media (max-width: 1100px) { .op-grid { grid-template-columns: 1fr; } .op-right { order: -1; } }
 .op-remote .button, .op-power .button { width: auto; }
+
+/* ---------- Lead Hunter */
+.lh-grid { display: grid; grid-template-columns: minmax(300px, .85fr) minmax(0, 1.4fr); gap: 18px; align-items: start; }
+.lh-left, .lh-right { display: grid; gap: 18px; min-width: 0; }
+.lh-new, .lh-settings-form { display: grid; gap: 10px; }
+.lh-new label, .lh-settings-form label, #lh-email-form label { display: grid; gap: 5px; color: var(--os-ink); font-size: .8rem; font-weight: 750; }
+.lh-new small, .lh-settings-form label small { color: var(--os-muted); font-weight: 500; }
+.lh-new textarea { min-height: 140px; }
+.lh-row { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
+.lh-row .button, .lh-settings-form .button, #lh-notes-form .button { width: auto; }
+.lh-list { display: grid; gap: 8px; max-height: 420px; overflow: auto; }
+.lh-item { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 12px; border: 1px solid var(--os-border); border-radius: 12px; color: var(--os-ink); background: var(--os-inset); font: inherit; text-align: left; cursor: pointer; }
+.lh-item:hover, .lh-item.selected { border-color: var(--os-border-strong); box-shadow: 0 0 0 2px rgba(var(--os-accent-rgb), .12); }
+.lh-item strong { display: block; font-size: .86rem; }
+.lh-item small { display: block; color: var(--os-muted); font-size: .72rem; }
+.lh-settings summary { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 12px; cursor: pointer; list-style: none; }
+.lh-settings summary::-webkit-details-marker { display: none; }
+.lh-settings summary h3 { margin: 0; }
+.lh-settings summary small { color: var(--os-muted); }
+.lh-settings[open] summary { margin-bottom: 12px; }
+.lh-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+.lh-head h3 { margin: 2px 0; font-size: 1.25rem; }
+.lh-head p { margin: 0; }
+.lh-error { border-left: 4px solid var(--os-bad, #d4455a); }
+.lh-error p { margin: 6px 0 0; color: var(--os-ink); }
+.lh-log { display: grid; gap: 4px; margin: 0; padding-left: 18px; color: var(--os-ink); font-size: .82rem; }
+.lh-log small { color: var(--os-muted); font-variant-numeric: tabular-nums; }
+.lh-spinner { width: 16px; height: 16px; border: 2px solid var(--os-border); border-top-color: var(--os-accent); border-radius: 50%; animation: lh-spin .8s linear infinite; }
+@keyframes lh-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .lh-spinner { animation: none; } }
+.lh-lead { margin: 0 0 8px; color: var(--os-ink); font-weight: 650; }
+.lh-tags { display: flex; flex-wrap: wrap; gap: 6px; margin-bottom: 8px; }
+.lh-tag { padding: 3px 9px; border: 1px solid var(--os-border); border-radius: 999px; color: var(--os-ink); background: var(--os-inset); font-size: .74rem; }
+.lh-facts { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 6px 14px; margin: 8px 0; font-size: .84rem; }
+.lh-facts dt { color: var(--os-muted); font-weight: 750; }
+.lh-facts dd { margin: 0; color: var(--os-ink); overflow-wrap: anywhere; }
+.lh-facts a, .lh-links a, .lh-emails a, .lh-more a, .os-card-head a { color: var(--os-accent); font-weight: 650; }
+.lh-domains { width: 100%; margin: 10px 0 4px; border-collapse: collapse; font-size: .8rem; }
+.lh-domains th { padding: 6px 8px; color: var(--os-muted); font-size: .7rem; text-align: left; text-transform: uppercase; }
+.lh-domains td { padding: 7px 8px; border-top: 1px solid var(--os-border); color: var(--os-ink); vertical-align: top; }
+.lh-domains small { color: var(--os-muted); }
+.lh-warn { color: var(--os-warn); font-weight: 700; }
+.lh-people { display: grid; gap: 10px; }
+.lh-person { padding: 12px 14px; border: 1px solid var(--os-border); border-radius: 12px; background: var(--os-inset); }
+.lh-person.chosen { border-color: var(--os-accent); box-shadow: 0 0 0 2px rgba(var(--os-accent-rgb), .16); }
+.lh-person header { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.lh-person header label { display: flex; align-items: center; gap: 8px; color: var(--os-ink); cursor: pointer; }
+.lh-person p { margin: 4px 0; font-size: .84rem; }
+.lh-title { color: var(--os-ink); font-weight: 700; }
+.lh-links { overflow-wrap: anywhere; }
+.lh-emails { display: grid; gap: 6px; margin: 8px 0 0; padding: 0; list-style: none; }
+.lh-emails li { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.lh-emails small { flex-basis: 100%; color: var(--os-muted); font-size: .74rem; }
+.lh-email-pick { padding: 4px 10px; border: 1px solid var(--os-border); border-radius: 8px; color: var(--os-ink); background: var(--os-panel); font: inherit; font-size: .82rem; font-weight: 700; cursor: pointer; }
+.lh-email-pick:hover, .lh-email-pick.on { border-color: var(--os-accent); color: var(--os-accent); }
+.lh-email form, #lh-email-form { display: grid; gap: 10px; }
+#lh-email-form textarea { min-height: 280px; font: inherit; line-height: 1.5; }
+.lh-actions { justify-content: flex-end; }
+.lh-status-row { margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--os-border); justify-content: flex-start; color: var(--os-muted); font-size: .8rem; }
+.lh-more summary { color: var(--os-ink); font-weight: 750; cursor: pointer; }
+.lh-more ul { margin: 8px 0 0; padding-left: 18px; font-size: .8rem; line-height: 1.6; }
+#lh-notes-form { display: grid; gap: 8px; margin-top: 8px; }
+.os-chip.info { border-color: rgba(var(--os-accent-rgb), .45); }
+@media (max-width: 1100px) { .lh-grid { grid-template-columns: 1fr; } }
+.lh-person header label { flex: 1; min-width: 0; } .lh-person header strong { white-space: normal; }
+
+/* ==================================================================
+   Frosted glass (2026-12 refresh): colour fields drift behind the app,
+   every panel is real glass on top: strong blur, light edge, soft depth.
+   Placed last so it wins over the earlier panel rules.
+   ================================================================== */
+:root {
+  --glass-fill: linear-gradient(140deg, rgba(255, 255, 255, .62) 0%, rgba(255, 255, 255, .34) 100%);
+  --glass-fill-strong: linear-gradient(140deg, rgba(255, 255, 255, .78) 0%, rgba(255, 255, 255, .52) 100%);
+  --glass-line: rgba(255, 255, 255, .72);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .95), inset 0 -1px 0 rgba(255, 255, 255, .25);
+  --glass-depth: 0 18px 48px -18px rgba(28, 72, 120, .28), 0 2px 8px rgba(28, 72, 120, .06);
+  --glass-blur: blur(24px) saturate(1.7);
+  --glass-inset: rgba(255, 255, 255, .42);
+  --glass-inset-line: rgba(255, 255, 255, .6);
+  --os-inset: var(--glass-inset);
+}
+html[data-theme="dark"] {
+  --glass-fill: linear-gradient(140deg, rgba(30, 52, 82, .52) 0%, rgba(8, 20, 36, .36) 100%);
+  --glass-fill-strong: linear-gradient(140deg, rgba(30, 52, 82, .7) 0%, rgba(10, 24, 42, .56) 100%);
+  --glass-line: rgba(150, 200, 255, .16);
+  --glass-edge: inset 0 1px 0 rgba(255, 255, 255, .14), inset 0 -1px 0 rgba(0, 0, 0, .25);
+  --glass-depth: 0 22px 54px -20px rgba(0, 0, 0, .7), 0 2px 10px rgba(0, 0, 0, .25);
+  --glass-inset: rgba(14, 32, 54, .46);
+  --glass-inset-line: rgba(150, 200, 255, .12);
+  --os-inset: var(--glass-inset);
+}
+
+/* drifting colour fields */
+.os-aurora { position: fixed; inset: -10vmax; z-index: 0; overflow: hidden; pointer-events: none; filter: blur(70px); }
+.os-aurora span { position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; opacity: .55; animation: os-aurora 38s ease-in-out infinite alternate; }
+.os-aurora span:nth-child(1) { top: 2%; left: 4%; background: radial-gradient(circle, #7cc4ff 0%, transparent 68%); }
+.os-aurora span:nth-child(2) { top: 30%; right: 0; background: radial-gradient(circle, #a8f0e6 0%, transparent 68%); animation-duration: 46s; animation-delay: -12s; }
+.os-aurora span:nth-child(3) { bottom: -6%; left: 26%; background: radial-gradient(circle, #ffd6b8 0%, transparent 66%); opacity: .45; animation-duration: 52s; animation-delay: -20s; }
+.os-aurora span:nth-child(4) { top: -8%; right: 24%; background: radial-gradient(circle, #c9c2ff 0%, transparent 66%); opacity: .4; animation-duration: 44s; animation-delay: -6s; }
+html[data-theme="dark"] .os-aurora span { opacity: .38; }
+html[data-theme="dark"] .os-aurora span:nth-child(1) { background: radial-gradient(circle, #1e6fd0 0%, transparent 68%); }
+html[data-theme="dark"] .os-aurora span:nth-child(2) { background: radial-gradient(circle, #0f8f9a 0%, transparent 68%); }
+html[data-theme="dark"] .os-aurora span:nth-child(3) { background: radial-gradient(circle, #3b2a8f 0%, transparent 66%); }
+html[data-theme="dark"] .os-aurora span:nth-child(4) { background: radial-gradient(circle, #14508f 0%, transparent 66%); }
+@keyframes os-aurora {
+  0% { transform: translate(0, 0) scale(1); }
+  50% { transform: translate(8vmax, 5vmax) scale(1.12); }
+  100% { transform: translate(-6vmax, 9vmax) scale(.94); }
+}
+.os-network { z-index: 0; }
+
+/* the glass itself */
+:is(.panel, .metric-card, .os-card, .sidebar, .overview-panel, .mission-current-panel, .mission-receipts-panel,
+    .mission-workforce-panel, .mission-context-panel, .integration-card, .autopilot-panel, .voice-guide,
+    .voice-ai-setup, .voice-activity-panel, .lead-source-setup-panel, .lead-detail-panel, .os-tile),
+html[data-theme="dark"] :is(.panel, .metric-card, .os-card, .sidebar, .overview-panel, .mission-current-panel,
+    .mission-receipts-panel, .mission-workforce-panel, .mission-context-panel, .integration-card, .autopilot-panel,
+    .voice-guide, .voice-ai-setup, .voice-activity-panel, .lead-source-setup-panel, .lead-detail-panel, .os-tile) {
+  border: 1px solid var(--glass-line);
+  background: var(--glass-fill);
+  box-shadow: var(--glass-edge), var(--glass-depth);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+}
+.sidebar, html[data-theme="dark"] .sidebar { background: var(--glass-fill-strong); }
+
+/* glass inside glass: rows, list items, inputs */
+:is(.lh-item, .lh-person, .op-task, .op-step, .os-agent, .record, .mission-worker, .lead-source, .lead-signal,
+    .lead-research-card, .lead-contact-card, .os-kpi, .nav-item.active, .lh-tag),
+html[data-theme="dark"] :is(.lh-item, .lh-person, .op-task, .op-step, .os-agent, .record, .mission-worker,
+    .lead-source, .lead-signal, .lead-research-card, .lead-contact-card, .os-kpi, .lh-tag) {
+  border-color: var(--glass-inset-line);
+  background: var(--glass-inset);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, .5);
+}
+html[data-theme="dark"] :is(.lh-item, .lh-person, .op-task, .op-step, .os-agent, .record, .mission-worker,
+    .lead-source, .lead-signal, .lead-research-card, .lead-contact-card, .os-kpi, .lh-tag) { box-shadow: inset 0 1px 0 rgba(255, 255, 255, .06); }
+.page-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
+  border-color: var(--glass-inset-line);
+  background: rgba(255, 255, 255, .55);
+  box-shadow: inset 0 1px 2px rgba(28, 72, 120, .06);
+}
+html[data-theme="dark"] .page-content :is(input:not([type="checkbox"]):not([type="radio"]):not([type="range"]), textarea, select) {
+  background: rgba(6, 16, 30, .5);
+}
+.page-content :is(input, textarea, select):focus { border-color: var(--os-accent); box-shadow: 0 0 0 3px rgba(var(--os-accent-rgb), .16); }
+.button.quiet { border-color: var(--glass-inset-line); background: var(--glass-inset); backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); }
+
+/* ---------- the AI core: a holographic display for the 3D brain */
+.os-core {
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 46%, rgba(12, 44, 84, .96) 0%, rgba(6, 24, 48, .92) 46%, rgba(4, 16, 34, .72) 64%, rgba(4, 16, 34, 0) 72%);
+}
+html[data-theme="dark"] .os-core {
+  background: radial-gradient(circle at 50% 46%, rgba(14, 48, 92, .7) 0%, rgba(6, 22, 44, .55) 48%, rgba(4, 14, 30, 0) 72%);
+}
+.os-brain3d { position: absolute; inset: 0; z-index: 2; width: 100%; height: 100%; pointer-events: none; }
+.os-core .os-ring { z-index: 1; }
+
+@media (prefers-reduced-motion: reduce) { .os-aurora span { animation: none; } }
+@media (max-width: 760px) { .os-aurora { filter: blur(50px); } }
