@@ -317,6 +317,9 @@ def _signal_detail(connection, row):
         (signal["id"],),
     ).fetchall()
     signal["contacts"] = [dict(contact) for contact in contacts]
+    if signal.get("source_key") == "freelancer":
+        from app.services.freelancer_qualification import qualify_freelancer
+        signal["identity_screening"] = qualify_freelancer(signal.get("title"), signal.get("brief"))
     return signal
 
 

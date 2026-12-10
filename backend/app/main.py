@@ -9,12 +9,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
 from app.api.auth import router as auth_router
+from app.api.browser_capture import router as browser_capture_router
 from app.api.business import router as business_router
 from app.api.dashboard import router as dashboard_router
 from app.api.integrations import router as integrations_router
 from app.api.leads import router as leads_router
 from app.api.missions import router as missions_router
 from app.api.onboarding import router as onboarding_router
+from app.api.os_actions import router as os_actions_router
 from app.api.outreach import router as outreach_router
 from app.api.voice import router as voice_router
 from app.db.schema import initialize_database
@@ -53,12 +55,14 @@ app.add_middleware(
 )
 
 app.include_router(auth_router)
+app.include_router(browser_capture_router)
 app.include_router(business_router)
 app.include_router(dashboard_router)
 app.include_router(integrations_router)
 app.include_router(leads_router)
 app.include_router(missions_router)
 app.include_router(onboarding_router)
+app.include_router(os_actions_router)
 app.include_router(outreach_router)
 app.include_router(voice_router)
 

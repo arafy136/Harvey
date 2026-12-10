@@ -8,6 +8,7 @@ from app.core.access import Role
 class LoginRequest(BaseModel):
     email: str = Field(min_length=3, max_length=254)
     password: str = Field(min_length=1, max_length=1024)
+    remember: bool = False
 
 
 class CreateOperatorRequest(BaseModel):

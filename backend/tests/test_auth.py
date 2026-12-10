@@ -99,6 +99,12 @@ class AuthenticationTests(unittest.TestCase):
                 "lead_signals",
                 "lead_signal_research",
                 "lead_contact_candidates",
+                "os_actions",
+                "os_action_events",
+                "os_action_grants",
+                "os_action_grant_events",
+                "voice_provider_selection",
+                "freelancer_lead_imports",
             },
         )
 

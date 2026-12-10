@@ -4,7 +4,7 @@
 
 Harvey is intended to grow beyond a CRM into a desktop assistant that can use authorized tools, files, applications and browser workflows. That is the **vision**, not a description of capabilities that are all available today. Harvey is an application running on an existing operating system; it is not a replacement operating system.
 
-> **Project snapshot: 10 December 2026.** This README describes the latest development work inspected in the local Harvey workspace. Some of that work is not yet committed to this repository's default branch. A fresh GitHub checkout may therefore not contain every feature described in the local-development column below. Check the code and commit history before relying on a feature. No live account, lead count or integration status is guaranteed by this document.
+> **Project snapshot: 10 December 2026.** The capability summary describes the code available in this repository as of this update. Availability, credentials, live account state and test results depend on your installation; check the code and commit history before relying on a feature.
 
 ## The problem and the goal
 
@@ -25,7 +25,7 @@ The full workflow is not yet automated. Source access, model quality, operator p
 
 ## Current development status
 
-| Area | What exists in the local development workspace | What remains or needs verification |
+| Area | What is implemented | What remains or needs verification |
 | --- | --- | --- |
 | **Desktop and interface** | Windows desktop launcher using pywebview/WebView2; local browser launcher; Nova Tek dashboard, navigation and light/dark mode. | Desktop freezes have been observed; the root cause and a permanent fix have not been verified. The browser launcher is a fallback. |
 | **Accounts and security** | Single-business accounts, admin/operator roles, centralized checks, salted scrypt password hashing, SQLite-backed sessions and hashed session tokens. Admins can create accounts. | Continue security review and deployment hardening; the project is not a multi-tenant SaaS. |
@@ -46,7 +46,7 @@ Harvey checks whether a posting appears to attribute a company name or website t
 
 ## Source integrations
 
-- **Freelancer:** a read-only official API adapter is present in local development. The API response, account access, rate limits and listing availability determine results. INR-denominated results are excluded when currency is identified; unknown currency is not automatically treated as INR.
+- **Freelancer:** a read-only official API adapter is present. The API response, account access, rate limits and listing availability determine results. INR-denominated results are excluded when currency is identified; unknown currency is not automatically treated as INR.
 - **Upwork, LinkedIn, Reddit and Threads:** source setup or access notes exist, but complete, verified automated discovery adapters are not established. A browser being logged in does not automatically give Harvey control of that session.
 - **Public websites:** manual signal capture and bounded website research are available as foundations. Findings must be reviewed before being treated as facts.
 - **cPanel IMAP/SMTP:** mailbox settings and connection checks exist; individually approved draft delivery is implemented in code. Connection status and deliverability are installation-specific.
@@ -58,7 +58,7 @@ Harvey should operate only within the access granted by each provider. The proje
 
 | Project | Relationship to Harvey | Potential use / limitation |
 | --- | --- | --- |
-| [Harvey](https://github.com/arafy136/Harvey) | This project's own repository. | Contains the published code and documentation; local uncommitted work may be newer. |
+| [Harvey](https://github.com/arafy136/Harvey) | This project's own repository. | Contains the published code and documentation; check the commit history for updates. |
 | [ankitjha67/JARVIS](https://github.com/ankitjha67/JARVIS) | Reference and inspiration for a desktop assistant and tool-oriented workflow. Harvey's bounded assistant tools are an independent implementation; JARVIS is not installed or integrated as a dependency. | Review its agent tools, voice and desktop patterns. Verify the applicable license and attribution requirements before copying code or assets. |
 | [open-jarvis/OpenJarvis](https://github.com/open-jarvis/OpenJarvis) | Evaluated as a possible future foundation; not currently integrated or runtime-verified in Harvey. | Its agent orchestration, tools, memory, scheduling and local/cloud model support may help. Its separate Playwright browser does not automatically control a user's existing logged-in Chrome session, and its documentation does not claim general desktop computer use. Review its Apache-2.0 license and security configuration before reuse. |
 | [Ollama](https://github.com/ollama/ollama) | Optional local model runtime used by Harvey's local-AI mode. | Run a compatible local model; speed and quality depend on hardware and model. |
@@ -96,10 +96,9 @@ frontend/             Dashboard, styles and browser-side behavior
 browser_extension/    Optional manual Chrome page-capture helper
 docs/                 Additional project documentation
 start_harvey.bat      Windows browser launcher
-start_harvey_desktop.bat  Windows desktop launcher (local development)
+start_harvey_desktop.bat  Windows desktop launcher
 ```
 
-Files described as local development may be absent from the published branch until the corresponding code is committed and pushed.
 
 ## Getting started on Windows
 

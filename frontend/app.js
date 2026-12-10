@@ -12,7 +12,7 @@ const localDashboardUrl = "http://127.0.0.1:8000/dashboard/";
 const openedFromFile = window.location.protocol === "file:";
 const servedByHarvey = (
   window.location.protocol.startsWith("http")
-  && window.location.port === "8000"
+  && ["127.0.0.1", "localhost"].includes(window.location.hostname)
   && window.location.pathname.startsWith("/dashboard")
 );
 const apiBaseUrl = servedByHarvey ? "" : "http://127.0.0.1:8000";
@@ -88,7 +88,10 @@ const voiceState = {
 const pageViews = {
   dashboard: document.querySelector("#overview-page"),
   "lead-engine": document.querySelector("#lead-engine-page"),
+  "lead-details": document.querySelector("#lead-details-page"),
   voice: document.querySelector("#voice-page"),
+  system: document.querySelector("#system-page"),
+  accounts: document.querySelector("#accounts-page"),
   prospecting: document.querySelector("#prospecting-page"),
   pipeline: document.querySelector("#pipeline-page"),
   outreach: document.querySelector("#outreach-page"),
@@ -99,7 +102,7 @@ const pageViews = {
 
 function setPage(page) {
   let activePage = page === "company" && !selectedCompany ? "pipeline" : page;
-  if (activePage === "integrations" && currentUser?.role !== "admin") {
+  if (["integrations", "accounts"].includes(activePage) && currentUser?.role !== "admin") {
     activePage = "dashboard";
   }
 
@@ -114,7 +117,7 @@ function setPage(page) {
     if (button.dataset.pageNav === "company") {
       button.disabled = !selectedCompany;
     }
-    if (button.dataset.pageNav === "integrations") {
+    if (["integrations", "accounts"].includes(button.dataset.pageNav)) {
       button.disabled = currentUser?.role !== "admin";
     }
   }
@@ -229,8 +232,12 @@ function renderVoiceAiStatus(status) {
   const local = status?.local || {};
   const cloud = status?.cloud || {};
   const localReady = Boolean(local.model_ready);
+  document.querySelector("#voice-gemini-mic-option").hidden = status?.active_provider !== "gemini";
   const localRuntimeReady = Boolean(local.runtime_ready);
   voiceUi.setup.hidden = currentUser?.role !== "admin";
+  document.querySelector("#voice-gemini-status").textContent = status?.gemini?.selected
+    ? (status.gemini.configured ? "Gemini selected. The key has been saved; send a message to verify access." : "Gemini selected but its key is unavailable.")
+    : "Gemini is not selected.";
   voiceUi.setupStatus.textContent = localReady ? "Free AI ready" : "Local setup needed";
   voiceUi.setupStatus.className = `status-badge ${localReady ? "status-approved" : "status-pending_approval"}`;
   if (localReady) {
@@ -253,6 +260,10 @@ function renderVoiceAiStatus(status) {
 
 async function loadVoiceAiStatus() {
   renderVoiceAiStatus(await request("/api/voice/status"));
+  try {
+    const status = await request("/api/voice/elevenlabs-status");
+    document.querySelector("#elevenlabs-status").textContent = status.configured ? "Key saved. Select the option below and test a reply to verify voice access." : "API key needed to use this voice.";
+  } catch { document.querySelector("#elevenlabs-status").textContent = "Could not check ElevenLabs setup."; }
 }
 
 function normaliseVoiceCommand(value) {
@@ -426,7 +437,7 @@ function isRealtimeConnected() {
 }
 
 function isLocalVoiceActive() {
-  return voiceAiStatus?.active_provider === "local";
+  return ["local", "gemini"].includes(voiceAiStatus?.active_provider);
 }
 
 function localSpeechVoice(message) {
@@ -452,6 +463,12 @@ function resumeLocalListeningWhenReady() {
 }
 
 function stopLocalSpeech() {
+  voiceState.elevenGeneration = (voiceState.elevenGeneration || 0) + 1;
+  voiceState.elevenController?.abort();
+  voiceState.elevenAudio?.pause();
+  if (voiceState.elevenUrl) URL.revokeObjectURL(voiceState.elevenUrl);
+  voiceState.elevenAudio = undefined;
+  voiceState.elevenUrl = undefined;
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   voiceState.speechQueue = [];
   voiceState.speechInProgress = false;
@@ -471,6 +488,10 @@ function speakNextLocalChunk() {
     return;
   }
   voiceState.speechInProgress = true;
+  if (document.querySelector("#elevenlabs-enabled")?.checked) {
+    playElevenSpeech(message);
+    return;
+  }
   const utterance = new SpeechSynthesisUtterance(message);
   const voice = localSpeechVoice(message);
   const prefersEnglish = /^[\x00-\x7F\s\p{P}]+$/u.test(message);
@@ -487,6 +508,43 @@ function speakNextLocalChunk() {
     speakNextLocalChunk();
   };
   window.speechSynthesis.speak(utterance);
+}
+
+async function playElevenSpeech(message) {
+  const generation = voiceState.elevenGeneration || 0;
+  const controller = new AbortController();
+  voiceState.elevenController = controller;
+  try {
+    const headers = new Headers({"Content-Type": "application/json"});
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const response = await fetch(`${apiBaseUrl}/api/voice/elevenlabs-speech`, {method: "POST", headers, body: JSON.stringify({text: message, voice_id: document.querySelector("#elevenlabs-voice").value}), signal: controller.signal});
+    if (!response.ok) {
+      const result = await response.json().catch(() => ({}));
+      throw new Error(result.detail || "ElevenLabs voice failed.");
+    }
+    const audio = await response.blob();
+    if (generation !== voiceState.elevenGeneration) return;
+    const url = URL.createObjectURL(audio);
+    voiceState.elevenUrl = url;
+    const player = new Audio(url);
+    voiceState.elevenAudio = player;
+    await new Promise((resolve, reject) => {
+      player.onended = resolve;
+      player.onerror = () => reject(new Error("Could not play ElevenLabs audio."));
+      player.play().catch(reject);
+    });
+    URL.revokeObjectURL(url);
+    voiceState.elevenUrl = undefined;
+    voiceState.elevenAudio = undefined;
+    if (generation === voiceState.elevenGeneration) { voiceState.speechInProgress = false; speakNextLocalChunk(); }
+  } catch (error) {
+    if (generation !== voiceState.elevenGeneration || error.name === "AbortError") return;
+    voiceState.speechQueue = [];
+    voiceState.speechInProgress = false;
+    voiceState.wantsListening = false;
+    setVoiceListeningUi(false);
+    voiceUi.stateLabel.textContent = error.message || "ElevenLabs voice failed. Uncheck it to use the computer voice.";
+  }
 }
 
 function queueLocalSpeechText(text, final = false) {
@@ -586,6 +644,21 @@ async function streamLocalVoiceReply(message, onDelta) {
 
 async function runLocalVoiceAction(action) {
   if (!action) return;
+  if (action.type === "prepare_system_action") {
+    const payload = {kind: action.kind};
+    if (action.kind === "list_folder") payload.relative_path = action.relative_path || "";
+    else if (action.kind === "open_website") payload.url = action.url || "";
+    else if (action.kind === "open_app") payload.app_name = action.app_name || "";
+    else throw new Error("That system action is not available.");
+    const result = await request("/api/os-actions", {method: "POST", body: JSON.stringify(payload)});
+    await loadSystemActions();
+    setPage("system");
+    if (result.status === "completed") return {reply: "The action ran using your saved permission. See the result in System Control."};
+    if (result.status === "failed") return {reply: "The action could not be completed. See System Control for details."};
+    return {reply: currentUser?.role === "admin"
+      ? "I prepared the action. Review it in System Control and approve it when ready."
+      : "I prepared the action. An administrator can review it in System Control."};
+  }
   if (action.type === "open_workspace") {
     if (action.workspace === "integrations" && currentUser?.role !== "admin") return;
     setPage(action.workspace);
@@ -692,15 +765,128 @@ async function executeLocalVoiceCommand(rawCommand) {
     stopLocalSpeech();
     const reply = error.message || "Harvey could not respond using local AI.";
     respondFromVoice(reply);
-    voiceUi.stateLabel.textContent = "Check the local AI setup, then try again.";
+    voiceUi.stateLabel.textContent = voiceAiStatus?.active_provider === "gemini"
+      ? "Gemini could not complete this request. Check the message above, then try again."
+      : "Check the local AI setup, then try again.";
     setVoiceStatus("AI unavailable", "unavailable");
-    if (voiceState.wantsListening) window.setTimeout(startLocalVoiceListening, 500);
   } finally {
     voiceState.isProcessing = false;
+    resumeLocalListeningWhenReady();
+  }
+}
+
+async function startWindowsVoiceListening() {
+  if (voiceState.windowsRecognition || voiceState.isProcessing || !voiceState.wantsListening) return;
+  const controller = new AbortController();
+  voiceState.windowsRecognition = controller;
+  setVoiceListeningUi(true);
+  setVoiceStatus("Listening", "listening");
+  voiceUi.stateLabel.textContent = "Listening with Windows speech recognition. Speak English, then pause.";
+  try {
+    const headers = new Headers();
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const response = await fetch(`${apiBaseUrl}/api/voice/windows-transcribe`,
+      {method: "POST", headers, signal: controller.signal});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Windows speech recognition failed.");
+    if (voiceState.windowsRecognition === controller) voiceState.windowsRecognition = undefined;
+    if (!voiceState.wantsListening) return;
+    if (result.text?.trim()) {
+      voiceUi.transcript.textContent = `You: ${result.text.trim()}`;
+      await executeLocalVoiceCommand(result.text.trim());
+    } else {
+      voiceUi.stateLabel.textContent = "No speech detected. Speak again.";
+      resumeLocalListeningWhenReady();
+    }
+  } catch (error) {
+    if (voiceState.windowsRecognition === controller) voiceState.windowsRecognition = undefined;
+    if (error.name === "AbortError") return;
+    voiceState.wantsListening = false;
+    setVoiceListeningUi(false);
+    setVoiceStatus("Microphone issue", "unavailable");
+    voiceUi.stateLabel.textContent = error.message || "Windows speech recognition failed.";
+  }
+}
+
+async function startGeminiVoiceListening() {
+  if (voiceState.isProcessing || voiceState.geminiRecording || !voiceState.wantsListening) return;
+  if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder || !window.AudioContext) {
+    voiceState.wantsListening = false;
+    setVoiceListeningUi(false);
+    voiceUi.stateLabel.textContent = "This window cannot record audio. Check microphone access or try Harvey in Chrome.";
+    return;
+  }
+  let stream, context, timer, recorder;
+  try {
+    voiceUi.stateLabel.textContent = "Connecting to your microphone…";
+    stream = await navigator.mediaDevices.getUserMedia({audio: true});
+    if (!voiceState.wantsListening) { stream.getTracks().forEach((t) => t.stop()); return; }
+    context = new AudioContext();
+    if (context.state === "suspended") await context.resume();
+    const source = context.createMediaStreamSource(stream);
+    const analyser = context.createAnalyser();
+    analyser.fftSize = 2048;
+    source.connect(analyser);
+    const samples = new Uint8Array(analyser.fftSize);
+    recorder = new MediaRecorder(stream);
+    voiceState.geminiRecording = recorder;
+    const chunks = [];
+    recorder.ondataavailable = (event) => { if (event.data.size) chunks.push(event.data); };
+    const finished = new Promise((resolve, reject) => {
+      recorder.onerror = () => reject(new Error("Microphone recording failed."));
+      recorder.onstop = () => resolve(new Blob(chunks, {type: recorder.mimeType || "audio/webm"}));
+    });
+    recorder.start();
+    setVoiceListeningUi(true);
+    setVoiceStatus("Listening", "listening");
+    voiceUi.stateLabel.textContent = "Listening. Speak, then pause; your recording will be sent to Gemini.";
+    let lastVoice = 0;
+    const started = Date.now();
+    timer = window.setInterval(() => {
+      if (!voiceState.wantsListening) { window.clearInterval(timer); recorder.stop(); return; }
+      analyser.getByteTimeDomainData(samples);
+      const level = Math.sqrt(samples.reduce((sum, v) => sum + ((v - 128) / 128) ** 2, 0) / samples.length);
+      if (level > 0.018) lastVoice = Date.now();
+      if ((lastVoice && Date.now() - lastVoice > 1200) || Date.now() - started > 20000 || (!lastVoice && Date.now() - started > 8000)) { window.clearInterval(timer); recorder.stop(); }
+    }, 100);
+    const blob = await finished;
+    window.clearInterval(timer);
+    stream.getTracks().forEach((t) => t.stop());
+    await context.close();
+    voiceState.geminiRecording = undefined;
+    if (!voiceState.wantsListening) return;
+    if (!lastVoice) {
+      voiceUi.stateLabel.textContent = "No speech detected. Check the microphone and speak again.";
+      resumeLocalListeningWhenReady();
+      return;
+    }
+    voiceUi.stateLabel.textContent = "Transcribing with Gemini…";
+    const headers = new Headers({"Content-Type": blob.type});
+    if (token) headers.set("Authorization", `Bearer ${token}`);
+    const response = await fetch(`${apiBaseUrl}/api/voice/gemini-transcribe`, {method: "POST", headers, body: blob});
+    const result = await response.json();
+    if (!response.ok) throw new Error(result.detail || "Transcription failed.");
+    if (!voiceState.wantsListening) return;
+    if (result.text?.trim()) await executeLocalVoiceCommand(result.text.trim());
+    else { voiceUi.stateLabel.textContent = "No speech recognised. Try again."; resumeLocalListeningWhenReady(); }
+  } catch (error) {
+    if (timer) window.clearInterval(timer);
+    if (stream) stream.getTracks().forEach((t) => t.stop());
+    if (context && context.state !== "closed") context.close().catch(() => {});
+    voiceState.geminiRecording = undefined;
+    voiceState.wantsListening = false;
+    setVoiceListeningUi(false);
+    setVoiceStatus("Microphone issue", "unavailable");
+    voiceUi.stateLabel.textContent = error.message || "Microphone access failed.";
   }
 }
 
 function startLocalVoiceListening() {
+  if (voiceAiStatus?.active_provider === "gemini" && document.querySelector("#voice-gemini-mic").checked) return startGeminiVoiceListening();
+  return startWindowsVoiceListening();
+}
+
+function startBrowserVoiceListening() {
   if (voiceState.recognition || voiceState.isProcessing || !isLocalVoiceActive()) return;
   const SpeechRecognition = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!SpeechRecognition) {
@@ -717,7 +903,12 @@ function startLocalVoiceListening() {
   voiceState.recognition = recognition;
   recognition.onstart = () => {
     setVoiceListeningUi(true);
-    voiceUi.stateLabel.textContent = "Harvey is listening — English is the default, and clear spoken languages are supported.";
+    voiceUi.stateLabel.textContent = "Connecting to the microphone…";
+    setVoiceStatus("Connecting microphone", "listening");
+  };
+  recognition.onaudiostart = () => {
+    voiceUi.stateLabel.textContent = "Microphone connected. Speak in English to test.";
+    setVoiceStatus("Listening", "listening");
   };
   recognition.onresult = (event) => {
     let finalTranscript = "";
@@ -737,9 +928,18 @@ function startLocalVoiceListening() {
     }
   };
   recognition.onerror = (event) => {
-    if (event.error !== "aborted" && event.error !== "no-speech") {
-      voiceUi.stateLabel.textContent = "Harvey could not understand the microphone input. You can type a message instead.";
-    }
+    if (event.error === "aborted" || event.error === "no-speech") return;
+    const messages = {
+      "not-allowed": "Microphone permission was denied. Allow microphone access for Harvey in Windows or the browser.",
+      "service-not-allowed": "Speech recognition is not permitted in this window. Try Harvey in Chrome.",
+      "audio-capture": "Harvey could not access an input device. Check the default microphone in Windows.",
+      "network": "Speech recognition could not reach its recognition service. Check your connection or try Chrome.",
+      "language-not-supported": "Speech recognition does not support the selected language.",
+    };
+    voiceState.wantsListening = false;
+    setVoiceListeningUi(false);
+    setVoiceStatus("Microphone issue", "unavailable");
+    voiceUi.stateLabel.textContent = messages[event.error] || "Speech recognition stopped. Try again or use typed chat.";
   };
   recognition.onend = () => {
     if (voiceState.recognition === recognition) voiceState.recognition = undefined;
@@ -751,6 +951,10 @@ function startLocalVoiceListening() {
     recognition.start();
   } catch {
     voiceState.recognition = undefined;
+    voiceState.wantsListening = false;
+    setVoiceListeningUi(false);
+    setVoiceStatus("Microphone issue", "unavailable");
+    voiceUi.stateLabel.textContent = "Speech recognition could not start. Try Harvey in Chrome or check microphone permissions.";
   }
 }
 
@@ -882,6 +1086,7 @@ async function startVoiceListening() {
     return;
   }
   if (isLocalVoiceActive()) {
+    voiceState.wantsListening = true;
     startLocalVoiceListening();
     return;
   }
@@ -946,6 +1151,8 @@ async function startVoiceListening() {
 
 function stopVoiceListening() {
   voiceState.wantsListening = false;
+  voiceState.windowsRecognition?.abort();
+  voiceState.windowsRecognition = undefined;
   voiceState.recognition?.abort();
   voiceState.recognition = undefined;
   stopLocalSpeech();
@@ -1108,7 +1315,7 @@ function renderMissionControl(control) {
     ${mission.success_definition ? `<p class="mission-definition"><strong>Success:</strong> ${escapeHtml(mission.success_definition)}</p>` : ""}
     ${blocker ? `<p class="mission-blocker"><strong>Blocked honestly:</strong> ${escapeHtml(blocker)}</p>` : ""}
     ${mayManage && !["completed", "cancelled"].includes(mission.status)
-      ? `<button type="button" class="button quiet mission-run-action" data-mission-run-id="${mission.id}">Check mission boundary again</button>`
+      ? `<button type="button" class="button quiet mission-run-action" data-mission-run-id="${mission.id}">Run mission again</button>`
       : ""}`;
 
   const totalWorkers = mission.workers?.length || 0;
@@ -1148,11 +1355,33 @@ async function loadOverview() {
   renderMissionControl(control);
 }
 
+const freelancerPanel = document.querySelector("#freelancer-search-panel");
+document.querySelector("#freelancer-connect-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget, message = document.querySelector("#freelancer-message");
+  try {
+    await request("/api/leads/freelancer/connection", {method:"PUT", body:JSON.stringify({access_token:form.elements.access_token.value})});
+    message.textContent = "Freelancer search access verified. Search for projects below.";
+  } catch (error) { message.textContent = error.message; }
+  finally { form.elements.access_token.value = ""; }
+});
+document.querySelector("#freelancer-search-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget, message = document.querySelector("#freelancer-message"), results = document.querySelector("#freelancer-results");
+  message.textContent = "Searching Freelancer…";
+  try {
+    const data = await request("/api/leads/freelancer/search-and-save", {method:"POST", body:JSON.stringify({query:form.elements.query.value})});
+    message.textContent = `${data.saved} new opportunities saved; ${data.duplicates} already saved; ${data.reference_only} reference-only and ${data.needs_review} unclear listings skipped. Verify each business before outreach.`;
+    results.textContent = "";
+    await loadLeadEngine();
+  } catch (error) { results.textContent = ""; message.textContent = error.message; }
+});
 function showLeadEngineMessage(message = "", isError = false) {
   setMessage(document.querySelector("#lead-engine-message"), message, isError);
 }
 
 function renderLeadSources(sources) {
+  freelancerPanel.hidden = currentUser?.role !== "admin";
   const container = document.querySelector("#lead-source-list");
   container.innerHTML = sources.map((source) => `
     <article class="lead-source ${escapeHtml(source.status)}">
@@ -1272,6 +1501,37 @@ async function openLeadSignal(signalId) {
 async function openLeadSourceSetup(sourceKey) {
   renderLeadSourceSetup(await request(`/api/leads/sources/${sourceKey}/setup`));
 }
+
+function renderFoundLeads() {
+  const mode = document.querySelector("#lead-details-filter").value;
+  const entries = leadSignals.filter((lead) => {
+    const status = lead.identity_screening?.status || "needs_review";
+    return mode === "all" || (mode === "qualified" ? status === "qualified" : status === mode);
+  });
+  document.querySelector("#lead-details-summary").textContent = `${entries.length} saved ${entries.length === 1 ? "lead" : "leads"} shown`;
+  document.querySelector("#lead-details-list").innerHTML = entries.length ? entries.map((lead) => {
+    const identity = lead.identity_screening || {};
+    const contact = lead.contacts?.find((item) => item.full_name || item.linkedin_url);
+    const emails = (lead.contacts || []).filter((item) => item.email).map((item) => item.email).join(", ");
+    const website = lead.target_website || identity.company_website;
+    const link = (url, label) => /^https?:\/\//i.test(url || "") ? `<a href="${escapeHtml(url)}" target="_blank" rel="noopener noreferrer">${label}</a>` : "Not available";
+    return `<article class="lead-signal"><div class="lead-signal-heading"><div><p class="eyebrow">${escapeHtml(lead.source_name || lead.source_key)} · ${escapeHtml(formatMissionStatus(identity.status || "needs_review"))}</p><h4>${escapeHtml(lead.title)}</h4></div><span class="status-badge">${escapeHtml(formatMissionStatus(lead.status))}</span></div>
+      <p><strong>Identity:</strong> ${escapeHtml(lead.business_name || identity.company_name || "Not identified")} · ${escapeHtml(identity.reason || "Identity not yet reviewed.")}</p>
+      <p><strong>Company website:</strong> ${link(website, escapeHtml(website || ""))} &nbsp; <strong>Budget:</strong> ${escapeHtml(lead.budget_text || "Not provided")} &nbsp; <strong>Lead date:</strong> ${escapeHtml(String(lead.created_at || "").slice(0,10))}</p>
+      <p><strong>Decision maker:</strong> ${escapeHtml(contact?.full_name || "Not identified")} · <strong>Business contact email:</strong> ${escapeHtml(emails || "Not verified")} · <strong>LinkedIn:</strong> ${link(contact?.linkedin_url, "Open profile")}</p>
+      <p><strong>Company LinkedIn, Facebook, Instagram:</strong> Not verified</p>
+      <details><summary>Listing and evidence</summary><p>${escapeHtml(lead.brief || "No listing details available.")}</p>${(lead.research || []).map(item => `<p>${escapeHtml(item.finding)}</p>`).join("")}</details>
+      <div class="lead-signal-actions">${link(lead.source_url, "Open original listing")}<button type="button" class="button quiet" data-review-lead="${Number(lead.id)}">Open research workspace</button></div></article>`;
+  }).join("") : '<p class="empty-state">No saved leads match this filter.</p>';
+}
+async function loadFoundLeads() { leadSignals = await request("/api/leads"); renderFoundLeads(); }
+document.querySelector("#lead-details-filter").addEventListener("change", renderFoundLeads);
+document.querySelector("#lead-details-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-review-lead]");
+  if (!button) return;
+  try { setPage("lead-engine"); await loadLeadEngine(); await openLeadSignal(Number(button.dataset.reviewLead)); }
+  catch (error) { showLeadEngineMessage(error.message, true); }
+});
 
 async function loadLeadEngine() {
   const [sources, signals] = await Promise.all([
@@ -1796,6 +2056,7 @@ function signOut() {
   if ("speechSynthesis" in window) window.speechSynthesis.cancel();
   token = null;
   sessionStorage.removeItem(sessionKey);
+  window.pywebview?.api?.clear_session?.().catch(() => {});
   dashboardView.hidden = true;
   loginView.hidden = false;
   loginForm.reset();
@@ -1812,14 +2073,40 @@ loginForm.addEventListener("submit", async (event) => {
       body: JSON.stringify({
         email: form.get("email"),
         password: form.get("password"),
+        remember: Boolean(window.pywebview?.api),
       }),
     });
     token = session.access_token;
     sessionStorage.setItem(sessionKey, token);
+    const signedInToken = token;
     loginForm.reset();
     showDashboard();
+    // The bridge may exist before its methods are injected. Never block login
+    // on the optional desktop vault, and retry when pywebview finishes loading.
+    rememberDesktopSession(signedInToken);
   } catch (error) {
     setMessage(loginError, error.message, true);
+  }
+});
+
+document.querySelector("#create-account-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const message = document.querySelector("#account-message");
+  if (form.elements.password.value !== form.elements.confirmation.value) {
+    setMessage(message, "Passwords do not match.", true);
+    return;
+  }
+  try {
+    await request("/auth/users", {method: "POST", body: JSON.stringify({
+      email: form.elements.email.value, password: form.elements.password.value,
+    })});
+    form.reset();
+    setMessage(message, "Operator account created. The new user can sign in.");
+  } catch (error) {
+    form.elements.password.value = "";
+    form.elements.confirmation.value = "";
+    setMessage(message, error.message, true);
   }
 });
 
@@ -1989,10 +2276,108 @@ document.querySelectorAll("[data-page-nav]").forEach((button) => {
       Promise.all([loadProspectingSearches(), loadAutopilot()])
         .catch((error) => showProspectingMessage(error.message, true));
     }
+    if (button.dataset.pageNav === "lead-details") {
+      loadFoundLeads().catch((error) => { document.querySelector("#lead-details-summary").textContent = error.message; });
+    }
     if (button.dataset.pageNav === "lead-engine") {
       loadLeadEngine().catch((error) => showLeadEngineMessage(error.message, true));
     }
+    if (button.dataset.pageNav === "system") {
+      loadSystemActions().catch((error) => setMessage(document.querySelector("#system-message"), error.message, true));
+    }
   });
+});
+
+const systemPermissionLabels = {
+  list_folder: ["List folders in Documents", "Lists names only, within Documents; protected folders and files are excluded."],
+  open_website: ["Open public websites", "Opens a public URL in your default browser; does not control the page."],
+  open_app: ["Open Notepad and Calculator", "Launches only these two Windows apps."]
+};
+async function loadSystemPermissions() {
+  const panel = document.querySelector("#system-permissions-panel");
+  panel.hidden = currentUser?.role !== "admin";
+  if (panel.hidden) return;
+  const permissions = await request("/api/os-actions/permissions");
+  document.querySelector("#system-permission-list").innerHTML = Object.entries(systemPermissionLabels).map(([kind, info]) => `<article class="lead-research-card"><h4>${escapeHtml(info[0])}</h4><p>${escapeHtml(info[1])}</p><p>Status: ${permissions[kind] ? "Allowed until revoked" : "Approval needed for each action"}</p><button class="button quiet" type="button" data-permission="${kind}" data-enabled="${permissions[kind] ? "false" : "true"}">${permissions[kind] ? "Revoke permission" : "Allow without asking again"}</button></article>`).join("");
+}
+document.querySelector("#system-permission-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-permission]");
+  if (!button) return;
+  button.disabled = true;
+  try {
+    await request(`/api/os-actions/permissions/${button.dataset.permission}`, {method:"PUT", body:JSON.stringify({enabled:button.dataset.enabled === "true"})});
+    await loadSystemPermissions();
+    setMessage(document.querySelector("#system-message"), "Permission updated.");
+  } catch (error) { button.disabled = false; setMessage(document.querySelector("#system-message"), error.message, true); }
+});
+function systemActionMessage(action) {
+  if (action.status === "completed") return "Action completed using your saved permission. See the result below.";
+  if (action.status === "failed") return "Action failed. See the result below.";
+  return "Action prepared. Review it below and approve it to continue.";
+}
+
+async function loadSystemActions() {
+  const actions = await request("/api/os-actions");
+  await loadSystemPermissions();
+  const container = document.querySelector("#system-action-list");
+  container.innerHTML = actions.length ? actions.map((action) => {
+    const isWebsite = action.kind === "open_website";
+    const isApp = action.kind === "open_app";
+    const folder = isWebsite ? action.arguments?.url : isApp ? action.arguments?.app_name : (action.arguments?.relative_path || "Documents");
+    const entries = action.result?.entries;
+    const result = entries
+      ? (entries.length ? '<ul>' + entries.map((entry) => '<li>' + escapeHtml(entry.name) + ' · ' + escapeHtml(entry.type) + '</li>').join("") + '</ul>' : "<p>No visible files or folders found.</p>")
+      : action.result?.error ? '<p>' + escapeHtml(action.result.error) + '</p>'
+      : action.result?.message ? '<p>' + escapeHtml(action.result.message) + '</p>' : "";
+    const controls = action.status === "pending" && currentUser?.role === "admin"
+      ? '<div class="lead-signal-actions"><button class="button primary" type="button" data-system-decision="approve" data-id="' + Number(action.id) + '">Approve and run</button><button class="button quiet" type="button" data-system-decision="deny" data-id="' + Number(action.id) + '">Deny</button></div>'
+      : "";
+    return '<article class="lead-research-card"><h4>' + (isWebsite ? 'Open website: ' : isApp ? 'Open app: ' : 'List folder: ') + escapeHtml(folder) + '</h4><p>Status: ' + escapeHtml(action.status) + ' · Requested ' + escapeHtml(action.created_at) + ' · Expires ' + escapeHtml(action.expires_at) + ' UTC</p>' + controls + result + (action.result?.truncated ? '<p>Showing the first 100 entries.</p>' : '') + '</article>';
+  }).join("") : '<p class="empty-state">No system actions requested yet.</p>';
+}
+
+document.querySelector("#system-folder-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const message = document.querySelector("#system-message");
+  try {
+    const action = await request("/api/os-actions", {method: "POST", body: JSON.stringify({relative_path: event.currentTarget.elements.relative_path.value})});
+    setMessage(message, systemActionMessage(action), action.status === "failed");
+    await loadSystemActions();
+  } catch (error) { setMessage(message, error.message, true); }
+});
+
+document.querySelector("#system-website-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const action = await request("/api/os-actions", {method: "POST", body: JSON.stringify({kind: "open_website", url: event.currentTarget.elements.url.value})});
+    setMessage(document.querySelector("#system-message"), systemActionMessage(action), action.status === "failed");
+    await loadSystemActions();
+  } catch (error) { setMessage(document.querySelector("#system-message"), error.message, true); }
+});
+
+document.querySelector("#system-app-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  try {
+    const action = await request("/api/os-actions", {method: "POST", body: JSON.stringify({kind: "open_app", app_name: event.currentTarget.elements.app_name.value})});
+    setMessage(document.querySelector("#system-message"), systemActionMessage(action), action.status === "failed");
+    await loadSystemActions();
+  } catch (error) { setMessage(document.querySelector("#system-message"), error.message, true); }
+});
+
+document.querySelector("#system-refresh").addEventListener("click", () => loadSystemActions().catch(
+  (error) => setMessage(document.querySelector("#system-message"), error.message, true)));
+document.querySelector("#system-action-list").addEventListener("click", async (event) => {
+  const button = event.target.closest("[data-system-decision]");
+  if (!button) return;
+  button.disabled = true;
+  try {
+    await request("/api/os-actions/" + Number(button.dataset.id) + "/" + button.dataset.systemDecision, {method: "POST"});
+    setMessage(document.querySelector("#system-message"), "System action updated.");
+    await loadSystemActions();
+  } catch (error) {
+    setMessage(document.querySelector("#system-message"), error.message, true);
+    button.disabled = false;
+  }
 });
 
 voiceUi.start.addEventListener("click", startVoiceListening);
@@ -2023,6 +2408,29 @@ voiceUi.localSetupForm.addEventListener("submit", async (event) => {
   } catch (error) {
     voiceUi.setupDescription.textContent = error.message;
   }
+});
+document.querySelector("#voice-gemini-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const statusText = document.querySelector("#voice-gemini-status");
+  try {
+    const status = await request("/api/voice/gemini-configuration", { method: "PUT", body: JSON.stringify({api_key: form.elements.api_key.value}) });
+    form.elements.api_key.value = "";
+    renderVoiceAiStatus(status);
+  } catch (error) {
+    form.elements.api_key.value = "";
+    statusText.textContent = error.message || "Gemini setup failed.";
+  }
+});
+document.querySelector("#elevenlabs-setup-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.currentTarget;
+  const status = document.querySelector("#elevenlabs-status");
+  try {
+    await request("/api/voice/elevenlabs-configuration", {method: "PUT", body: JSON.stringify({api_key: form.elements.api_key.value})});
+    status.textContent = "Key saved. Select the voice and test a reply to verify access.";
+  } catch (error) { status.textContent = error.message || "Could not save the key."; }
+  finally { form.elements.api_key.value = ""; }
 });
 voiceUi.setupForm.addEventListener("submit", async (event) => {
   event.preventDefault();
@@ -2073,7 +2481,7 @@ document.querySelector("#mission-form").addEventListener("submit", async (event)
   };
   if (!payload.outcome) return;
   submit.disabled = true;
-  setMissionMessage("Harvey is building the mission workforce…");
+  setMissionMessage("Harvey is building and running the mission…");
   try {
     const mission = await request("/api/missions", {
       method: "POST",
@@ -2081,7 +2489,7 @@ document.querySelector("#mission-form").addEventListener("submit", async (event)
     });
     form.reset();
     renderMissionControl({ context: missionControlState?.context || {}, mission });
-    setMissionMessage("Mission created. Harvey has recorded the plan and any real execution blocker.");
+    setMissionMessage("Mission processed. Check the results and any remaining blocker below.");
   } catch (error) {
     setMissionMessage(error.message, true);
   } finally {
@@ -2118,13 +2526,13 @@ document.querySelector("#mission-current").addEventListener("click", async (even
   const button = event.target.closest("[data-mission-run-id]");
   if (!button) return;
   button.disabled = true;
-  setMissionMessage("Harvey is checking whether the mission can safely continue…");
+  setMissionMessage("Harvey is running the mission…");
   try {
     const mission = await request(`/api/missions/${button.dataset.missionRunId}/run`, {
       method: "POST",
     });
     renderMissionControl({ context: missionControlState?.context || {}, mission });
-    setMissionMessage("Mission check recorded. Harvey will not use a source it cannot verify.");
+    setMissionMessage("Mission run finished. Check the results and any remaining blocker below.");
   } catch (error) {
     setMissionMessage(error.message, true);
   } finally {
@@ -2173,6 +2581,32 @@ document.querySelector("#lead-source-setup-form").addEventListener("submit", asy
 document.querySelector("#close-lead-source-setup").addEventListener("click", () => {
   selectedLeadSource = undefined;
   renderLeadSourceSetup(null);
+});
+
+async function useChromeCapture(lane) {
+  try {
+    const { capture } = await request("/api/browser-capture");
+    if (!capture) throw new Error("No Chrome page has been shared yet.");
+    const form = document.querySelector(lane === "cold" ? "#cold-lead-form" : "#warm-lead-form");
+    form.elements.title.value = capture.title || new URL(capture.url).hostname;
+    form.elements[lane === "cold" ? "target_website" : "source_url"].value = capture.url;
+    form.elements.brief.value = capture.selection;
+    form.scrollIntoView({behavior: "smooth", block: "start"});
+    showLeadEngineMessage("Chrome page loaded. Review the details, then save when ready.");
+  } catch (error) {
+    showLeadEngineMessage(error.message, true);
+  }
+}
+
+document.querySelector("#chrome-to-cold").addEventListener("click", () => useChromeCapture("cold"));
+document.querySelector("#chrome-to-warm").addEventListener("click", () => useChromeCapture("warm"));
+document.querySelector("#chrome-clear").addEventListener("click", async () => {
+  try {
+    await request("/api/browser-capture", {method: "DELETE"});
+    showLeadEngineMessage("Shared Chrome page cleared.");
+  } catch (error) {
+    showLeadEngineMessage(error.message, true);
+  }
 });
 
 document.querySelector("#warm-lead-form").addEventListener("submit", async (event) => {
@@ -2598,3 +3032,37 @@ if (openedFromFile) {
 } else if (token) {
   showDashboard();
 }
+
+function rememberDesktopSession(signedInToken) {
+  const remember = () => {
+    if (token !== signedInToken) return;
+    const api = window.pywebview?.api;
+    if (typeof api?.remember_session !== "function") return;
+    try {
+      Promise.resolve(api.remember_session(signedInToken)).then(() => {
+        if (token !== signedInToken && typeof api.clear_session === "function") {
+          return api.clear_session();
+        }
+      }).catch(() => {});
+    } catch { /* The current session remains usable if the vault is unavailable. */ }
+  };
+  remember();
+  if (typeof window.pywebview?.api?.remember_session !== "function") {
+    window.addEventListener("pywebviewready", remember, {once: true});
+  }
+}
+
+async function restoreDesktopSession() {
+  if (token || typeof window.pywebview?.api?.restore_session !== "function") return;
+  try {
+    const restored = await window.pywebview.api.restore_session();
+    if (restored && !token) {
+      token = restored;
+      sessionStorage.setItem(sessionKey, token);
+      showDashboard();
+    }
+  } catch { /* Leave the sign-in form available if the vault is unavailable. */ }
+}
+window.addEventListener("pywebviewready", restoreDesktopSession);
+if (window.pywebview?.api) restoreDesktopSession();
+

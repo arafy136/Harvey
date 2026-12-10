@@ -41,7 +41,7 @@ def login(payload: LoginRequest) -> LoginResponse:
     """Issue a bearer session after verifying an active local account."""
 
     try:
-        session = authenticate_user(payload.email, payload.password)
+        session = authenticate_user(payload.email, payload.password, remember=payload.remember)
     except (AuthenticationError, ValueError):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,

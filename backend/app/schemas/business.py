@@ -108,6 +108,14 @@ class LeadContactCandidateRequest(BaseModel):
     visibility: str = Field(default="public_business", pattern="^(public_business|unknown)$")
 
 
+class FreelancerConnectRequest(BaseModel):
+    access_token: SecretStr = Field(min_length=1, max_length=4000)
+
+
+class FreelancerSearchRequest(BaseModel):
+    query: str = Field(min_length=2, max_length=200)
+
+
 class LeadSourceSetupRequest(BaseModel):
     """Provider-issued application credentials; the secret never enters SQLite."""
 

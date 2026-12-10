@@ -10,6 +10,7 @@ from app.services.mission_service import (
     create_mission,
     get_mission,
     get_mission_control,
+    freelancer_mission_request,
     list_missions,
     run_mission,
     update_operating_context,
@@ -56,9 +57,10 @@ def create_outcome_mission(
     principal: SessionPrincipal = Depends(require_permission(Permission.MANAGE_AUTOMATIONS)),
 ) -> dict:
     try:
-        return create_mission(
-            **payload.model_dump(), created_by_user_id=principal.user.id
-        )
+        mission = create_mission(**payload.model_dump(), created_by_user_id=principal.user.id)
+        if freelancer_mission_request(mission["outcome"]):
+            return run_mission(mission["id"], actor_id=principal.user.id)
+        return mission
     except ValueError as error:
         _mission_error(error)
 
@@ -66,10 +68,10 @@ def create_outcome_mission(
 @router.post("/{mission_id}/run")
 def run_outcome_mission(
     mission_id: int,
-    _: SessionPrincipal = Depends(require_permission(Permission.MANAGE_AUTOMATIONS)),
+    principal: SessionPrincipal = Depends(require_permission(Permission.MANAGE_AUTOMATIONS)),
 ) -> dict:
     try:
-        return run_mission(mission_id)
+        return run_mission(mission_id, actor_id=principal.user.id)
     except ValueError as error:
         _mission_error(error)
 

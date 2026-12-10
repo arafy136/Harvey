@@ -5,6 +5,8 @@ from fastapi import APIRouter, Depends, HTTPException, status
 from app.core.access import Permission
 from app.core.permissions import require_permission
 from app.schemas.business import (
+    FreelancerConnectRequest,
+    FreelancerSearchRequest,
     LeadContactCandidateRequest,
     LeadSignalCreateRequest,
     LeadSourceSetupRequest,
@@ -30,6 +32,40 @@ def _raise_lead_error(error):
     message = str(error)
     code = status.HTTP_404_NOT_FOUND if "does not exist" in message else status.HTTP_422_UNPROCESSABLE_ENTITY
     raise HTTPException(status_code=code, detail=message) from None
+
+
+@router.get("/freelancer/status")
+def freelancer_status(_: SessionPrincipal = Depends(require_permission(Permission.MANAGE_INTEGRATIONS))) -> dict:
+    from app.services.freelancer_search import configured
+    return {"configured": configured()}
+
+
+@router.put("/freelancer/connection")
+def freelancer_connect(payload: FreelancerConnectRequest, _: SessionPrincipal = Depends(require_permission(Permission.MANAGE_INTEGRATIONS))) -> dict:
+    from app.services.freelancer_search import connect
+    try:
+        connect(payload.access_token.get_secret_value())
+        return {"connected": True}
+    except LeadEngineError as error:
+        _raise_lead_error(error)
+
+
+@router.post("/freelancer/search")
+def freelancer_search(payload: FreelancerSearchRequest, _: SessionPrincipal = Depends(require_permission(Permission.MANAGE_INTEGRATIONS))) -> dict:
+    from app.services.freelancer_search import search
+    try:
+        return {"projects": search(payload.query)}
+    except LeadEngineError as error:
+        _raise_lead_error(error)
+
+
+@router.post("/freelancer/search-and-save")
+def freelancer_search_and_save(payload: FreelancerSearchRequest, principal: SessionPrincipal = Depends(require_permission(Permission.MANAGE_INTEGRATIONS))) -> dict:
+    from app.services.freelancer_ingestion import search_and_save
+    try:
+        return search_and_save(payload.query, principal.user.id)
+    except LeadEngineError as error:
+        _raise_lead_error(error)
 
 
 @router.get("/sources")

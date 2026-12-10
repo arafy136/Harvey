@@ -1,0 +1,126 @@
+/* Night mode keeps Nova Tek blue accents while making surfaces legible. */
+html[data-theme="dark"] {
+  --ink: #e8f3fb;
+  --muted: #aec4d4;
+  --page: #081522;
+  --panel: #11283a;
+  --panel-alt: #172f42;
+  --border: #315469;
+  --accent-soft: #163e55;
+  --accent-blue: #54baff;
+  --shadow: 0 16px 36px rgba(0, 0, 0, .25);
+}
+html[data-theme="dark"] body {
+  color: var(--ink);
+  background: radial-gradient(ellipse at 90% 0%, #123b58 0%, transparent 38rem), linear-gradient(145deg, #07131f, #0b2030);
+}
+html[data-theme="dark"] .topbar h1,
+html[data-theme="dark"] .brand-block h1,
+html[data-theme="dark"] .page-header h2 { color: #e8f3fb; }
+html[data-theme="dark"] .user-controls .muted,
+html[data-theme="dark"] .auth-card label,
+html[data-theme="dark"] .company-form label,
+html[data-theme="dark"] .compact-form label,
+html[data-theme="dark"] .autopilot-form label,
+html[data-theme="dark"] .voice-ai-setup-form label { color: #d6e8f3; }
+html[data-theme="dark"] .panel,
+html[data-theme="dark"] .metric-card,
+html[data-theme="dark"] .stat-card,
+html[data-theme="dark"] .overview-panel,
+html[data-theme="dark"] .lead-source-setup-panel,
+html[data-theme="dark"] .lead-detail-panel,
+html[data-theme="dark"] .integration-card,
+html[data-theme="dark"] .autopilot-panel,
+html[data-theme="dark"] .voice-guide,
+html[data-theme="dark"] .voice-ai-setup,
+html[data-theme="dark"] .voice-activity-panel,
+html[data-theme="dark"] .mission-current-panel,
+html[data-theme="dark"] .mission-receipts-panel,
+html[data-theme="dark"] .mission-workforce-panel,
+html[data-theme="dark"] .mission-context-panel { background: #11283a; border-color: #315469; box-shadow: var(--shadow); }
+html[data-theme="dark"] input:not([type="checkbox"]):not([type="radio"]),
+html[data-theme="dark"] textarea,
+html[data-theme="dark"] select { background: #091b29; color: #eff8ff; border-color: #41657b; }
+html[data-theme="dark"] input::placeholder,
+html[data-theme="dark"] textarea::placeholder { color: #95adbd; }
+html[data-theme="dark"] .button.quiet { color: #8ed6ff; background: #17364a; border-color: #47718a; }
+html[data-theme="dark"] .button.quiet:hover { background: #204a62; }
+html[data-theme="dark"] .role-badge,
+html[data-theme="dark"] .record-score { color: #a1e2ff; background: #16435b; border-color: #416b80; }
+html[data-theme="dark"] .status-badge { color: #c5edff; background: #1b4e68; }
+html[data-theme="dark"] .status-badge.status-blocked,
+html[data-theme="dark"] .status-badge.status-needs_access,
+html[data-theme="dark"] .status-badge.status-pending_approval { color: #ffe3a6; background: #63471b; }
+html[data-theme="dark"] .status-badge.status-approved,
+html[data-theme="dark"] .status-badge.status-completed,
+html[data-theme="dark"] .status-badge.status-connected { color: #b8ffde; background: #15503c; }
+html[data-theme="dark"] .status-badge.status-rejected { color: #ffd0d4; background: #692f39; }
+html[data-theme="dark"] .record,
+html[data-theme="dark"] .mission-worker,
+html[data-theme="dark"] .lead-source,
+html[data-theme="dark"] .lead-signal,
+html[data-theme="dark"] .lead-research-card,
+html[data-theme="dark"] .lead-contact-card,
+html[data-theme="dark"] .outreach-record,
+html[data-theme="dark"] .prospecting-candidate,
+html[data-theme="dark"] .voice-log-entry,
+html[data-theme="dark"] .autopilot-run,
+html[data-theme="dark"] .action-item,
+html[data-theme="dark"] .delivery-stat,
+html[data-theme="dark"] .prospect-review,
+html[data-theme="dark"] .outreach-history,
+html[data-theme="dark"] .onboarding-detail,
+html[data-theme="dark"] .calendar-capability-list { background: #0b2030; color: #e2f2fa; border-color: #315469; }
+html[data-theme="dark"] .mission-worker.blocked,
+html[data-theme="dark"] .lead-source.needs_access,
+html[data-theme="dark"] .delivery-stat.blocked,
+html[data-theme="dark"] .mission-blocker { background: #44351d; color: #ffe2a8; border-color: #866b37; }
+html[data-theme="dark"] .mission-receipt,
+html[data-theme="dark"] .candidate-assessment,
+html[data-theme="dark"] .voice-log-entry.user { background: #17394d; color: #d9eef9; }
+html[data-theme="dark"] .outreach-preview,
+html[data-theme="dark"] .voice-log-entry p,
+html[data-theme="dark"] .candidate-summary,
+html[data-theme="dark"] .health-item-header,
+html[data-theme="dark"] .integration-note,
+html[data-theme="dark"] .voice-guide-note,
+html[data-theme="dark"] .voice-setup-note,
+html[data-theme="dark"] .form-note,
+html[data-theme="dark"] .autopilot-safety-note { color: #b7cfdf; }
+html[data-theme="dark"] .metric-value,
+html[data-theme="dark"] .delivery-value,
+html[data-theme="dark"] .health-item-header strong,
+html[data-theme="dark"] .text-action,
+html[data-theme="dark"] .voice-cloud-option summary { color: #86d2ff; }
+html[data-theme="dark"] .voice-command-examples button { color: #d9f1ff; background: #17364a; border-color: #41657b; }
+.auth-theme { justify-self: end; align-self: start; }
+@media (max-width: 760px) { .auth-theme { justify-self: start; } }
+
+/* Text inside cards retains explicit light-theme colors unless overridden. */
+html[data-theme="dark"] .mission-outcome,
+html[data-theme="dark"] .mission-worker h4,
+html[data-theme="dark"] .lead-research-card h4,
+html[data-theme="dark"] .lead-contact-card h4,
+html[data-theme="dark"] .metric-label { color: #e8f3fb; }
+html[data-theme="dark"] .mission-definition,
+html[data-theme="dark"] .mission-receipt p,
+html[data-theme="dark"] .mission-worker p,
+html[data-theme="dark"] .lead-source p,
+html[data-theme="dark"] .lead-signal p,
+html[data-theme="dark"] .lead-signal-meta,
+html[data-theme="dark"] .lead-research-card p,
+html[data-theme="dark"] .lead-contact-card p,
+html[data-theme="dark"] .lead-findings,
+html[data-theme="dark"] .lead-source-setup-warning,
+html[data-theme="dark"] .candidate-status { color: #c0d5e3; }
+html[data-theme="dark"] .mission-worker .mission-worker-blocker { color: #ffe2a8 !important; }
+html[data-theme="dark"] .mission-receipt-meta,
+html[data-theme="dark"] .mission-context-panel summary { color: #8ed6ff; }
+html[data-theme="dark"] .mission-context-form label,
+html[data-theme="dark"] .lead-source-setup-form label,
+html[data-theme="dark"] .lead-capture-form label,
+html[data-theme="dark"] .lead-contact-form label { color: #d6e8f3; }
+html[data-theme="dark"] .lead-source-setup-form label span,
+html[data-theme="dark"] .lead-capture-form label span,
+html[data-theme="dark"] .lead-contact-form label span { color: #b7cfdf; }
+html[data-theme="dark"] .candidate-assessment { color: #d9eef9; }

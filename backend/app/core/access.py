@@ -21,6 +21,7 @@ class Permission(str, Enum):
     MANAGE_SESSIONS = "manage_sessions"
     MANAGE_INTEGRATIONS = "manage_integrations"
     MANAGE_AUTOMATIONS = "manage_automations"
+    APPROVE_SYSTEM_ACTIONS = "approve_system_actions"
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {

@@ -848,6 +848,15 @@ def initialize_database():
             )
         """)
 
+        # Track provider project IDs independently of titles or changing URLs.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS freelancer_lead_imports (
+                project_id INTEGER PRIMARY KEY,
+                signal_id INTEGER NOT NULL UNIQUE REFERENCES lead_signals(id) ON DELETE CASCADE,
+                imported_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_lead_signal_research_signal
             ON lead_signal_research(signal_id, id DESC)
@@ -879,6 +888,62 @@ def initialize_database():
         cursor.execute("""
             CREATE INDEX IF NOT EXISTS idx_lead_contact_candidates_signal
             ON lead_contact_candidates(signal_id, verification_status)
+        """)
+
+        # Per-administrator, revocable permissions for supported system actions.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS os_action_grants (
+                user_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+                kind TEXT NOT NULL CHECK(kind IN ('list_folder', 'open_website', 'open_app')),
+                enabled INTEGER NOT NULL DEFAULT 0 CHECK(enabled IN (0, 1)),
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(user_id, kind)
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS os_action_grant_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                user_id INTEGER NOT NULL REFERENCES users(id),
+                kind TEXT NOT NULL,
+                event_type TEXT NOT NULL CHECK(event_type IN ('granted', 'revoked')),
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+
+        # Permissioned operating-system actions and their append-only history.
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS os_actions (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                kind TEXT NOT NULL,
+                arguments_json TEXT NOT NULL,
+                status TEXT NOT NULL DEFAULT 'pending'
+                    CHECK(status IN ('pending','running','completed','failed','denied')),
+                requested_by INTEGER NOT NULL REFERENCES users(id),
+                approved_by INTEGER REFERENCES users(id),
+                result_json TEXT,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+                expires_at TEXT NOT NULL DEFAULT (datetime('now', '+15 minutes')),
+                updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS os_action_events (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                action_id INTEGER NOT NULL REFERENCES os_actions(id),
+                actor_id INTEGER NOT NULL REFERENCES users(id),
+                event_type TEXT NOT NULL,
+                created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+            )
+        """)
+        cursor.execute("""
+            CREATE TRIGGER IF NOT EXISTS prevent_os_action_event_update
+            BEFORE UPDATE ON os_action_events
+            BEGIN SELECT RAISE(ABORT, 'OS action history is immutable.'); END
+        """)
+        cursor.execute("""
+            CREATE TRIGGER IF NOT EXISTS prevent_os_action_event_delete
+            BEFORE DELETE ON os_action_events
+            BEGIN SELECT RAISE(ABORT, 'OS action history is immutable.'); END
         """)
 
         # Prevent modification or deletion of audit history
@@ -914,6 +979,12 @@ def initialize_database():
             END
         """)
 
+        cursor.execute("""
+            CREATE TABLE IF NOT EXISTS voice_provider_selection (
+                singleton INTEGER PRIMARY KEY CHECK(singleton = 1),
+                provider TEXT NOT NULL CHECK(provider IN ('local', 'gemini'))
+            )
+        """)
         connection.commit()
         print("Harvey database tables initialized successfully.")
 

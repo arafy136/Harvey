@@ -1,0 +1,9 @@
+{
+  "manifest_version": 3,
+  "name": "Harvey Page Capture",
+  "version": "0.1.0",
+  "description": "Share a selected public business page with your local Harvey app.",
+  "key": "MIIBIjANBgkqhkiG9w0BAQEFAAOCAQ8AMIIBCgKCAQEAuUVklxMQxsr9pxub+5Sp/Ya1x4p6H2/xsx6uCXWmVgFcznBSDU5UDv/ZnM+E2f/WsPdmFokBpc3/Kbwq/XMuVyVclyRP0YhWhq0Un7nCXai4cwAuzoAtTGz9G7ym8AKBEHwvd12q3+DkrM1E/HURENm8mu0tKTCiFqRMZrhHpkk8ts9UXuoF7/e6QPonnAu3YmtoJcklzd1gv5LwtoVVvHQQi9U/87kMs071SOYPabb91UMQ57m6htuPIguYQ5pq7exPh2ZrMbn3vPguHt7g2MWLqzLb/P/+TSFAd1DV4k4OQ4wPE2sfE/XB4Fzga8ndRHAl50ALQzQTZypbHVtVuwIDAQAB",
+  "permissions": ["activeTab", "scripting", "nativeMessaging"],
+  "action": {"default_title": "Share a public page with Harvey", "default_popup": "popup.html"}
+}

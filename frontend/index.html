@@ -7,6 +7,8 @@
     <title>Harvey | The Nova Tek</title>
     <link rel="stylesheet" href="styles.css?v=mission-control-20261119">
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
+    <link rel="stylesheet" href="night-mode.css?v=1">
+    <script src="theme.js?v=1"></script>
   </head>
   <body>
     <main class="shell">
@@ -17,6 +19,7 @@
           <p class="brand-copy">
             Evidence-led business development, kept clear and accountable.
           </p>
+          <button class="button quiet theme-toggle auth-theme" type="button" aria-pressed="false">☾ Night mode</button>
         </div>
 
         <form id="login-form" class="panel auth-card">
@@ -33,6 +36,7 @@
           </label>
           <p id="login-error" class="form-message error" role="alert" hidden></p>
           <button type="submit" class="button primary">Sign in</button>
+          <p class="muted">Need a new account? Sign in as an administrator, then open Accounts to create one.</p>
         </form>
       </section>
 
@@ -43,6 +47,7 @@
             <h1>Harvey<span class="brand-period">.</span></h1>
           </div>
           <div class="user-controls">
+            <button class="button quiet theme-toggle" type="button" aria-pressed="false">☾ Night mode</button>
             <span id="user-role" class="role-badge"></span>
             <span id="user-email" class="muted"></span>
             <button id="logout-button" type="button" class="button quiet">Log out</button>
@@ -59,11 +64,14 @@
             <nav class="sidebar-nav">
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-engine" title="Lead engine"><span class="nav-icon" aria-hidden="true">⌕</span><span class="nav-label">Lead engine</span></button>
+              <button class="nav-item" type="button" data-page-nav="lead-details" title="Found leads"><span class="nav-icon" aria-hidden="true">☷</span><span class="nav-label">Found leads</span></button>
               <button class="nav-item" type="button" data-page-nav="voice" title="Voice command"><span class="nav-icon" aria-hidden="true">◉</span><span class="nav-label">Voice command</span></button>
+              <button class="nav-item" type="button" data-page-nav="system" title="System control"><span class="nav-icon" aria-hidden="true">▣</span><span class="nav-label">System control</span></button>
               <button class="nav-item" type="button" data-page-nav="prospecting" title="Prospect finder"><span class="nav-icon" aria-hidden="true">✧</span><span class="nav-label">Prospect finder</span></button>
               <button class="nav-item" type="button" data-page-nav="pipeline" title="Pipeline"><span class="nav-icon" aria-hidden="true">▥</span><span class="nav-label">Pipeline</span></button>
               <button class="nav-item" type="button" data-page-nav="outreach" title="Outreach"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">Outreach</span></button>
               <button class="nav-item" type="button" data-page-nav="integrations" title="Integrations"><span class="nav-icon" aria-hidden="true">⌘</span><span class="nav-label">Integrations</span></button>
+              <button class="nav-item" type="button" data-page-nav="accounts" title="Accounts"><span class="nav-icon" aria-hidden="true">♙</span><span class="nav-label">Accounts</span></button>
               <button class="nav-item" type="button" data-page-nav="onboarding" title="Onboarding"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-label">Onboarding</span></button>
               <button class="nav-item" type="button" data-page-nav="company" title="Company workspace" disabled><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-label">Company workspace</span></button>
             </nav>
@@ -227,6 +235,63 @@
           </section>
         </section>
 
+        <section id="accounts-page" class="page-view" hidden>
+          <header class="page-header"><p class="eyebrow">ACCOUNT MANAGEMENT</p><h2>Create an operator account</h2>
+            <p class="muted">Administrators can add an operator to this Harvey workspace.</p></header>
+          <form id="create-account-form" class="panel lead-capture-form">
+            <label>Email<input name="email" type="email" maxlength="254" required autocomplete="off"></label>
+            <label>Password<input name="password" type="password" minlength="12" maxlength="1024" required autocomplete="new-password"></label>
+            <label>Confirm password<input name="confirmation" type="password" minlength="12" maxlength="1024" required autocomplete="new-password"></label>
+            <button class="button primary" type="submit">Create account</button>
+            <p id="account-message" class="form-message" role="status" hidden></p>
+          </form>
+        </section>
+        <section id="system-page" class="page-view" hidden aria-labelledby="system-title">
+          <header class="page-header">
+            <p class="eyebrow">HARVEY SYSTEM CONTROL</p>
+            <h2 id="system-title">Actions you can see and control.</h2>
+            <p class="muted">Choose which supported actions can run under a saved permission. Other actions still require approval; each action is recorded.</p>
+          </header>
+          <section id="system-permissions-panel" class="panel" hidden>
+            <p class="eyebrow">SAVED PERMISSIONS</p><h3>Choose what Harvey can do without asking again</h3>
+            <p class="muted">These permissions apply only to your administrator account and remain active until revoked. They cover the actions listed below; they do not give Harvey control of your screen, other apps, account pages or file contents.</p>
+            <div id="system-permission-list"></div>
+          </section>
+          <form id="system-folder-form" class="panel lead-capture-form">
+            <p class="eyebrow">FIRST AVAILABLE ACTION</p>
+            <h3>List a folder in Documents</h3>
+            <p class="muted">Enter a folder inside Documents, such as Harvey or Harvey/frontend. Leave it blank to list Documents. Only names are listed; file contents are not read.</p>
+            <label>Folder within Documents
+              <input name="relative_path" maxlength="500" placeholder="Harvey">
+            </label>
+            <button type="submit" class="button primary">Prepare action for approval</button>
+          </form>
+          <form id="system-website-form" class="panel lead-capture-form">
+            <p class="eyebrow">BROWSER ACTION</p>
+            <h3>Open a public website</h3>
+            <p class="muted">Harvey sends the address to your default browser after approval or under a saved permission.</p>
+            <label>Website address
+              <input name="url" type="url" maxlength="2048" placeholder="https://example.com" required>
+            </label>
+            <button type="submit" class="button primary">Prepare website action</button>
+          </form>
+          <form id="system-app-form" class="panel lead-capture-form">
+            <p class="eyebrow">DESKTOP ACTION</p>
+            <h3>Open a Windows app</h3>
+            <p class="muted">Choose an app and approve its launch. You can also ask Harvey in local voice mode to open Notepad or Calculator.</p>
+            <label>Windows app
+              <select name="app_name"><option value="notepad">Notepad</option><option value="calculator">Calculator</option></select>
+            </label>
+            <button type="submit" class="button primary">Prepare app action</button>
+          </form>
+          <p id="system-message" class="form-message" role="status" hidden></p>
+          <section class="panel">
+            <div class="section-heading"><div><p class="eyebrow">ACTIVITY &amp; APPROVALS</p><h3>System actions</h3></div>
+              <button type="button" id="system-refresh" class="button quiet">Refresh</button></div>
+            <div id="system-action-list"><p class="empty-state">No actions requested yet.</p></div>
+          </section>
+        </section>
+
         <section id="lead-engine-page" class="page-view" hidden aria-labelledby="lead-engine-title">
           <header class="page-header">
             <div>
@@ -237,6 +302,17 @@
           </header>
 
           <p id="lead-engine-message" class="form-message" role="status" hidden></p>
+
+          <section class="panel">
+            <p class="eyebrow">CHROME PAGE CAPTURE</p>
+            <h3>Bring a selected public page into Harvey</h3>
+            <p class="muted">Use the Harvey Chrome helper on a public business website, then load its title, address and selected text here. Review the details before saving. Major account and job platforms are excluded from this initial connection.</p>
+            <div class="lead-signal-actions">
+              <button type="button" id="chrome-to-cold" class="button quiet">Use as business website</button>
+              <button type="button" id="chrome-to-warm" class="button quiet">Use as warm request</button>
+              <button type="button" id="chrome-clear" class="button quiet">Clear shared page</button>
+            </div>
+          </section>
 
           <section class="lead-source-panel panel">
             <div class="section-heading">
@@ -273,6 +349,22 @@
             <p class="lead-source-setup-warning">The secret is stored only in this computer’s Windows credential vault, never in Harvey’s database or Mission Control.</p>
           </section>
 
+          <section class="panel lead-source-setup-panel" id="freelancer-search-panel">
+            <p class="eyebrow">FREELANCER SEARCH</p>
+            <h3>Find active projects</h3>
+            <p class="muted">Read-only official API search. Projects with INR budgets are excluded; unknown currencies remain visible for review. Only listings clearly naming their own business or website are saved; reference-only and ambiguous listings are skipped. No bids or messages are sent. Freelancer must authorize access. Results are saved as opportunities for review; this does not start Mission Control.</p>
+            <form id="freelancer-connect-form" class="lead-source-setup-form">
+              <label>Authorized Freelancer access token <input type="password" name="access_token" autocomplete="new-password" required></label>
+              <button class="button primary" type="submit">Verify and connect</button>
+            </form>
+            <p class="muted">The token is checked with Freelancer, then stored in Windows Credential Manager. Do not share it in chat.</p>
+            <form id="freelancer-search-form" class="lead-source-setup-form">
+              <label>Search projects <input name="query" minlength="2" maxlength="200" placeholder="website design" required></label>
+              <button class="button quiet" type="submit">Search and save opportunities</button>
+            </form>
+            <p id="freelancer-message" class="muted" aria-live="polite"></p>
+            <div id="freelancer-results"></div>
+          </section>
           <section class="lead-capture-grid">
             <form id="warm-lead-form" class="panel lead-capture-form">
               <p class="eyebrow">WARM INTENT</p>
@@ -366,6 +458,11 @@
           </section>
         </section>
 
+        <section id="lead-details-page" class="page-view" hidden aria-labelledby="lead-details-title">
+          <header class="page-header"><div><p class="eyebrow">LEAD INTELLIGENCE</p><h2 id="lead-details-title">Found leads</h2><p class="muted">Review the listing, business identity, research and available contacts in one place.</p></div></header>
+          <section class="panel"><div class="section-heading"><div><h3>Lead details</h3><p id="lead-details-summary" class="muted"></p></div><label>Show <select id="lead-details-filter"><option value="qualified">Identified businesses</option><option value="all">All saved leads</option><option value="needs_review">Needs review</option><option value="reference_only">Reference only</option></select></label></div><p class="muted">Identity is inferred from the listing and must be verified before outreach. Older records remain available under All saved leads.</p><div id="lead-details-list" class="lead-signal-list"></div></section>
+        </section>
+
         <section id="voice-page" class="page-view" hidden aria-labelledby="voice-page-title">
           <header class="page-header voice-page-header">
             <div>
@@ -395,6 +492,9 @@
               <p id="voice-reply" class="voice-reply" aria-live="polite">Hello — I’m Harvey. I default to English and can respond in another language when you use it clearly.</p>
               <audio id="voice-output-audio" autoplay></audio>
 
+              <label class="voice-setup-note" id="voice-gemini-mic-option" hidden>
+                <input type="checkbox" id="voice-gemini-mic"> Use Gemini to transcribe my voice (recordings are sent to Google; free-tier limits and Google data policies apply).
+              </label>
               <div class="voice-controls" aria-label="Voice controls">
                 <button id="voice-start" type="button" class="button primary" disabled>Start AI conversation</button>
                 <button id="voice-stop" type="button" class="button quiet" disabled>End conversation</button>
@@ -443,7 +543,32 @@
               </label>
               <button type="submit" class="button primary">Activate free local AI</button>
             </form>
-            <p class="voice-setup-note">Your conversations stay on this computer. Replies appear while Harvey is generating them. The fast model is about 2 GB; no password or billing details are needed.</p>
+            <p class="voice-setup-note">The local AI model and Windows speech recognition run on this computer. The Windows voice fallback currently recognizes English; typed chat supports other languages.</p>
+            <details class="voice-cloud-option">
+              <summary>ElevenLabs natural voice</summary>
+              <p class="muted">Your selected voice ID: UgBBYS2sOqTuMpoF3BR0. Spoken reply text is sent to ElevenLabs. API usage and plan restrictions apply; a saved key does not verify access to this voice.</p>
+              <form id="elevenlabs-setup-form" class="voice-ai-setup-form">
+                <label>ElevenLabs API key<input name="api_key" type="password" autocomplete="new-password" required></label>
+                <button type="submit" class="button primary">Save ElevenLabs key</button>
+              </form>
+              <p id="elevenlabs-status" class="muted" aria-live="polite">Checking setup…</p>
+              <label>Voice
+                <select id="elevenlabs-voice">
+                  <option value="JBFqnCBsd6RMkjVDRZzb">George — built-in voice tested on your free account</option>
+                  <option value="UgBBYS2sOqTuMpoF3BR0">Your selected Library voice — requires paid API access</option>
+                </select>
+              </label>
+              <label><input type="checkbox" id="elevenlabs-enabled"> Use ElevenLabs for spoken replies</label>
+            </details>
+            <details class="voice-cloud-option">
+              <summary>Connect Gemini</summary>
+              <p class="muted">Gemini sends your message and pipeline totals to Google. Free-tier limits apply; Google may use free-tier content to improve its products. API billing is separate from a Gemini app subscription. The key is stored in Windows Credential Manager. Speech recognition and spoken voice remain unchanged.</p>
+              <form id="voice-gemini-form" class="voice-ai-setup-form">
+                <label>Gemini API key<input name="api_key" type="password" autocomplete="new-password" required></label>
+                <button type="submit" class="button primary">Connect Gemini</button>
+              </form>
+              <p id="voice-gemini-status" class="muted" aria-live="polite"></p>
+            </details>
             <details class="voice-cloud-option">
               <summary>Use optional cloud voice instead</summary>
               <p class="muted">A cloud API key is optional and is never needed for Harvey's free local AI.</p>

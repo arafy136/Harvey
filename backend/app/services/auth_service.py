@@ -163,7 +163,7 @@ def create_initial_admin(email: str, password: str) -> User:
         connection.close()
 
 
-def authenticate_user(email: str, password: str) -> AuthenticatedSession:
+def authenticate_user(email: str, password: str, *, remember: bool = False) -> AuthenticatedSession:
     """Verify credentials and issue a new database-backed session token."""
 
     normalized_email = _normalize_email(email)
@@ -188,7 +188,7 @@ def authenticate_user(email: str, password: str) -> AuthenticatedSession:
 
         token = generate_session_token()
         expires_at = _utc_timestamp(
-            datetime.now(timezone.utc) + DEFAULT_SESSION_LIFETIME
+            datetime.now(timezone.utc) + (timedelta(days=30) if remember else DEFAULT_SESSION_LIFETIME)
         )
         now = _utc_timestamp()
         connection.execute("""

@@ -1,3 +1,4 @@
 fastapi
 uvicorn
 keyring>=25.7,<26
+pywebview>=6.2,<7

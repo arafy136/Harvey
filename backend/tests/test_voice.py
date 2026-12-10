@@ -25,7 +25,10 @@ from app.services.voice_service import (
     configure_voice_ai,
     get_voice_status,
     stream_local_voice_reply,
+    _iter_local_reply_deltas,
+    _direct_system_request,
 )
+from app.services.assistant_tools import run_read_tool
 
 
 class VoiceServiceTests(unittest.TestCase):
@@ -213,6 +216,80 @@ class VoiceServiceTests(unittest.TestCase):
         self.assertEqual(action["type"], "create_mission")
         self.assertIn("real estate", action["outcome"].lower())
         self.assertEqual(action["priority"], "high")
+
+    def test_read_tools_return_real_records_and_reject_other_actions(self):
+        connection = database.get_connection()
+        try:
+            with connection:
+                connection.execute("INSERT INTO companies (name) VALUES ('Nova Tek')")
+        finally:
+            connection.close()
+        result = run_read_tool("search_companies", {"query": "Nova"})
+        self.assertEqual(result["matches"][0]["name"], "Nova Tek")
+        self.assertEqual(result["scope"], "local pipeline only")
+        self.assertIn("error", run_read_tool("send_email", {"recipient": "test@example.com"}))
+        self.assertIn("error", run_read_tool("search_companies", {"query": "", "extra": 1}))
+
+    def test_local_model_tool_loop_sends_actual_result_back(self):
+        class Response:
+            def __init__(self, messages):
+                self.messages = messages
+            def __enter__(self):
+                return iter(json.dumps(message).encode() + b"\n" for message in self.messages)
+            def __exit__(self, *_args):
+                return False
+
+        requests = []
+        def fake_urlopen(request, **_kwargs):
+            body = json.loads(request.data)
+            requests.append(body)
+            if len(requests) == 1:
+                return Response([{"message": {"tool_calls": [{"function": {
+                    "name": "search_companies", "arguments": {"query": "Nova"}}}]}, "done": True}])
+            return Response([{"message": {"content": "No matches in the local pipeline."}, "done": True}])
+
+        with patch("app.services.voice_service.urllib.request.urlopen", side_effect=fake_urlopen):
+            reply = "".join(_iter_local_reply_deltas("Look up Nova", "test-model"))
+        self.assertEqual(reply, "No matches in the local pipeline.")
+        self.assertEqual(len(requests), 2)
+        tool_message = requests[1]["messages"][-1]
+        self.assertEqual(tool_message["role"], "tool")
+        self.assertEqual(json.loads(tool_message["content"])["matches"], [])
+
+    def test_interrupted_model_response_is_not_reported_as_complete(self):
+        class Response:
+            def __enter__(self):
+                return iter([b'{"message":{"content":"partial"},"done":false}\n'])
+            def __exit__(self, *_args):
+                return False
+        with patch("app.services.voice_service.urllib.request.urlopen", return_value=Response()):
+            with self.assertRaises(VoiceServiceError):
+                list(_iter_local_reply_deltas("Hello", "test-model"))
+
+    def test_model_length_limit_does_not_report_complete(self):
+        class Response:
+            def __enter__(self):
+                return iter([b'{"message":{"content":"partial"},"done":true,"done_reason":"length"}\n'])
+            def __exit__(self, *_args):
+                return False
+        with patch("app.services.voice_service.urllib.request.urlopen", return_value=Response()):
+            with self.assertRaises(VoiceServiceError):
+                list(_iter_local_reply_deltas("Hello", "test-model"))
+
+    def test_explicit_system_commands_only_prepare_an_approval(self):
+        cases = {
+            "Open Notepad": {"kind": "open_app", "app_name": "notepad"},
+            "Calculator kholo": {"kind": "open_app", "app_name": "calculator"},
+            "List files in Documents/Harvey": {"kind": "list_folder", "relative_path": "Harvey"},
+            "Harvey folder ki files dikhao": {"kind": "list_folder", "relative_path": "Harvey"},
+            "Open https://example.com": {"kind": "open_website", "url": "https://example.com"},
+        }
+        for text, expected in cases.items():
+            with self.subTest(text=text):
+                action = _direct_system_request(text)["action"]
+                self.assertEqual(action, {"type": "prepare_system_action", **expected})
+        for text in ("Don't open Notepad", "open notepad and delete files", "send an email"):
+            self.assertIsNone(_direct_system_request(text))
 
 
 if __name__ == "__main__":
