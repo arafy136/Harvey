@@ -26,6 +26,7 @@ def create_lead_hunter_tables(cursor):
             id INTEGER PRIMARY KEY AUTOINCREMENT,
             job_url TEXT NOT NULL DEFAULT '',
             job_text TEXT NOT NULL,
+            client_info TEXT NOT NULL DEFAULT '',
             status TEXT NOT NULL DEFAULT 'queued'
                 CHECK(status IN ('queued', 'researching', 'ready', 'failed', 'emailed', 'replied', 'skipped')),
             stage TEXT NOT NULL DEFAULT '',
@@ -51,3 +52,7 @@ def create_lead_hunter_tables(cursor):
         )
     """)
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_lead_hunts_created ON lead_hunts(created_at)")
+    # Added 2026-12: the "About the client" box from the job page (country, city, company size, history).
+    columns = {row[1] for row in cursor.execute("PRAGMA table_info(lead_hunts)").fetchall()}
+    if "client_info" not in columns:
+        cursor.execute("ALTER TABLE lead_hunts ADD COLUMN client_info TEXT NOT NULL DEFAULT ''")

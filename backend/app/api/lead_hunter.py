@@ -21,6 +21,7 @@ class HuntIn(Strict):
     job_url: str = Field(default="", max_length=2000)
     job_text: str = Field(default="", max_length=20000)
     company_hint: str = Field(default="", max_length=200)
+    client_info: str = Field(default="", max_length=4000)
 
 
 class HuntPatch(Strict):
@@ -32,6 +33,7 @@ class HuntPatch(Strict):
     chosen_person: int | None = Field(default=None, ge=0, le=10)
     company_name: str | None = Field(default=None, max_length=200)
     website: str | None = Field(default=None, max_length=500)
+    client_info: str | None = Field(default=None, max_length=4000)
 
 
 class SettingsIn(Strict):
@@ -65,7 +67,8 @@ def settings(payload: SettingsIn, _: SessionPrincipal = OPERATE) -> dict:
 
 @router.post("/hunts", status_code=status.HTTP_201_CREATED)
 def create(payload: HuntIn, principal: SessionPrincipal = OPERATE) -> dict:
-    return _run(hunter.create_hunt, payload.job_url, payload.job_text, payload.company_hint, principal.user.id)
+    return _run(hunter.create_hunt, payload.job_url, payload.job_text, payload.company_hint, principal.user.id,
+                client_info=payload.client_info)
 
 
 @router.get("/hunts/{hunt_id}")

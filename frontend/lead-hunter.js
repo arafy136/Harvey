@@ -90,8 +90,10 @@ function renderCompany(hunt) {
     <p class="lh-lead"><strong>${escapeHtml(c.company_name || hunt.company_name || "")}</strong>${c.location ? ` · ${escapeHtml(c.location)}` : ""}${c.size ? ` · ${escapeHtml(c.size)}` : ""}</p>
     ${c.what_they_do ? `<p>${escapeHtml(c.what_they_do)}</p>` : ""}
     <dl class="lh-facts">
-      <dt>Website</dt><dd>${lhLink(hunt.website || c.website) || '<span class="muted">none found</span>'}</dd>
-      ${Object.keys(socials).length ? `<dt>Social</dt><dd>${Object.entries(socials).map(([k, v]) => lhLink(v, k)).filter(Boolean).join(" · ")}</dd>` : ""}
+      <dt>Website</dt><dd>${hunt.website ? `${lhLink(hunt.website)} <span class="os-chip ok">CONFIRMED</span>`
+        : checks.unconfirmed_site ? `<span class="muted">none found</span> <small class="muted">(${escapeHtml(lhHost(checks.unconfirmed_site.url))} exists but does not mention the brand, so it is someone else's)</small>`
+        : '<span class="muted">none found</span>'}</dd>
+      ${Object.entries(socials).some(([, v]) => lhUrl(v)) ? `<dt>Social</dt><dd>${Object.entries(socials).map(([k, v]) => lhLink(v, k)).filter(Boolean).join(" · ")}</dd>` : ""}
       ${reg.jurisdiction || reg.number ? `<dt>Registry</dt><dd>${escapeHtml([reg.jurisdiction, reg.number && `No. ${reg.number}`, reg.registered_on && `registered ${reg.registered_on}`, reg.status].filter(Boolean).join(" · "))} ${lhLink(reg.source, "source")}</dd>` : ""}
       ${officers ? `<dt>Officers</dt><dd>${officers}</dd>` : ""}
       ${site.phones?.length ? `<dt>Phones on site</dt><dd>${escapeHtml(site.phones.slice(0, 3).join(", "))}</dd>` : ""}
@@ -99,16 +101,43 @@ function renderCompany(hunt) {
       ${checks.verified_pattern ? `<dt>Email format</dt><dd>${escapeHtml(checks.verified_pattern.pattern)} <small class="muted">(proven from ${checks.verified_pattern.proofs} published address${checks.verified_pattern.proofs > 1 ? "es" : ""})</small></dd>` : ""}
     </dl>
     ${domains ? `<table class="lh-domains"><thead><tr><th>Domain</th><th>Registered</th><th>Email</th></tr></thead><tbody>${domains}</tbody></table><small class="muted">Checked by Harvey itself (DNS and RDAP), not by the AI.</small>` : ""}
+    ${lhBrandDomains(checks)}
+    ${lhDeep(checks)}
     ${(c.facts || []).length ? `<details class="lh-more"><summary>What the search found (${c.facts.length})</summary><ul>${c.facts.map((f) => `<li>${escapeHtml(f.fact || "")} ${lhLink(f.source, "source")}</li>`).join("")}</ul></details>` : ""}
     ${c.notes ? `<p class="muted"><small>${escapeHtml(c.notes)}</small></p>` : ""}
   </section>`;
 }
 
+function lhBrandDomains(checks) {
+  const list = checks.brand_domains || [];
+  if (!list.length) return "";
+  const rows = list.map((d) => `<tr><td><strong>${escapeHtml(d.domain)}</strong></td>
+    <td>${escapeHtml(d.title || "")}</td>
+    <td>${d.match ? '<span class="os-chip ok">FITS THE JOB</span>' : d.parked ? '<small class="muted">parked / for sale</small>'
+      : d.brand_on_page ? '<small class="muted">has the name, different business</small>' : '<small class="muted">not this brand</small>'}</td></tr>`).join("");
+  return `<details class="lh-more"><summary>Brand domains Harvey tried (${list.length} exist)</summary>
+    <table class="lh-domains"><thead><tr><th>Domain</th><th>Page title</th><th>Verdict</th></tr></thead><tbody>${rows}</tbody></table></details>`;
+}
+
+function lhDeep(checks) {
+  const deep = checks.deep;
+  if (!deep) return "";
+  const list = (items) => items.map((x) => `<li>${escapeHtml(String(x))}</li>`).join("");
+  return `<details class="lh-more" open><summary>Deep search</summary>
+    ${deep.notes ? `<p><small>${escapeHtml(deep.notes)}</small></p>` : ""}
+    ${(deep.similar_but_different || []).length ? `<p class="muted"><small>Similar names that are <strong>not</strong> this business:</small></p><ul>${list(deep.similar_but_different)}</ul>` : ""}
+    ${(deep.owner_can_check || []).length ? `<p class="muted"><small>You could check by hand:</small></p><ul>${list(deep.owner_can_check)}</ul>` : ""}
+    <p class="muted"><small>Every search it ran is listed under Progress.</small></p></details>`;
+}
+
 function renderPeople(hunt) {
   const people = hunt.people || [];
   if (!people.length) {
-    return hunt.status === "ready" || hunt.status === "failed"
-      ? `<section class="os-card"><header class="os-card-head"><h3>Who to contact</h3></header><p class="empty-state">No person could be confirmed with a source. Use the company inbox, or add a name in the company field and research again.</p></section>` : "";
+    if (hunt.status !== "ready" && hunt.status !== "failed") return "";
+    const none = (hunt.checks || {}).no_public_contact;
+    return `<section class="os-card"><header class="os-card-head"><h3>Who to contact</h3></header><p class="empty-state">${none
+      ? "This business has no public contact yet: no website, no named owner and no inbox were found, even after the deep search. The draft is written as a proposal: send it on the job platform."
+      : "No person could be confirmed with a source. Use the company inbox, or add a name in the company field and research again."}</p></section>`;
   }
   return `<section class="os-card"><header class="os-card-head"><h3>Who to contact</h3><small class="muted">Best first</small></header>
     <div class="lh-people">${people.map((p, i) => `
@@ -217,7 +246,7 @@ document.querySelector("#lh-form").addEventListener("submit", (event) => {
   const form = event.target;
   lhAct(async () => {
     const hunt = await request("/api/lead-hunter/hunts", { method: "POST", body: JSON.stringify({
-      job_url: form.elements.job_url.value.trim(), job_text: form.elements.job_text.value, company_hint: form.elements.company_hint.value.trim() }) });
+      job_url: form.elements.job_url.value.trim(), job_text: form.elements.job_text.value, company_hint: form.elements.company_hint.value.trim(), client_info: form.elements.client_info.value.trim() }) });
     hunter.id = hunt.id;
     hunter.dirty = false;
     form.reset();

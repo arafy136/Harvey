@@ -19,7 +19,7 @@ LinkedIn carousels and practice-area brochures. Please send a portfolio and your
 
 SITE = {
     "domain": "mcleod-law.com",
-    "pages": [{"url": "https://www.mcleod-law.com/professionals", "title": "Professionals", "text": "Tammy Rousseau Director"}],
+    "pages": [{"url": "https://www.mcleod-law.com/professionals", "title": "Professionals | McLeod Law LLP", "text": "Tammy Rousseau Director"}],
     "emails": ["trousseau@mcleod-law.com", "ahutton@mcleod-law.com", "bcooper@mcleod-law.com", "info@mcleod-law.com"],
     "phones": ["403.225.6401"], "socials": {"LinkedIn": "https://www.linkedin.com/company/mcleod-law-llp/"},
 }
@@ -66,6 +66,7 @@ class LeadHunterTests(unittest.TestCase):
         mock.patch.object(web_checks, "crawl_site", return_value=json.loads(json.dumps(SITE))).start()
         mock.patch.object(web_checks, "mail_setup", return_value=DOMAIN_OK["mail"]).start()
         mock.patch.object(web_checks, "read_page", side_effect=web_checks.CheckError("offline in tests")).start()
+        mock.patch.object(web_checks, "dns", return_value=None).start()   # no real DNS in tests
         self.addCleanup(mock.patch.stopall)
 
     def tearDown(self):
@@ -83,6 +84,60 @@ class LeadHunterTests(unittest.TestCase):
         with self.assertRaises(hunter.LeadHunterError):
             hunter.create_hunt("javascript:alert(1)", JOB, "", 1)
         self.assertEqual(hunter.create_hunt("", "", "Riva Stays", 1)["status"], "queued")
+
+    def test_deep_search_for_a_brand_with_no_public_footprint(self):
+        prompts = []
+
+        def brand_ask(prompt, *, search, model=None, on_note=lambda text: None):
+            prompts.append(prompt)
+            on_note("Searched: test query")
+            if "pull out what identifies" in prompt:
+                return {"company_names": [], "brand_names": ["UNCURRENT", "Elevated State"], "industry": "premium apparel",
+                        "need": "Prepare artwork for garment printing", "location_clues": []}, [], "codex"
+            if "Find the business that posted" in prompt:
+                return {"company_name": "UNCURRENT", "website": "https://uncurrent.com", "confidence": "low"}, [], "codex"
+            if "Search much harder" in prompt:
+                return {"company": {"facts": [{"fact": "No brand page", "source": ""}]}, "people": [],
+                        "similar_but_different": ["Uncurated (clothing trademark)"],
+                        "owner_can_check": ["Ask the client for their Instagram in the job chat"],
+                        "notes": "Searched handles, trademarks and Canadian registries."}, [], "codex"
+            if "who decides on this kind of work" in prompt:
+                return {"people": [], "email_format": {}}, [], "codex"
+            return {"subject": "Print-ready artwork for Elevated State", "body": "Hello,\n\nProposal text."}, [], "codex"
+
+        unrelated = {"pages": [{"url": "https://uncurrent.com/", "title": "Electric current tools", "text": "Voltage meters"}],
+                     "emails": ["sales@uncurrent.com"], "phones": [], "socials": {}}
+        live = {"uncurrent.ca", "wearuncurrent.com"}
+        pages = {"https://uncurrent.ca": {"title": "uncurrent.ca is for sale", "text": "Buy this domain today"},
+                 "https://wearuncurrent.com": {"title": "UNCURRENT", "text": "UNCURRENT apparel. Elevated State collection, heavyweight t-shirt."}}
+        mock.patch.object(hunter, "ask", side_effect=brand_ask).start()
+        brand_site = {"pages": [{"url": "https://wearuncurrent.com/", "title": "UNCURRENT", "text": "UNCURRENT apparel"}],
+                      "emails": [], "phones": [], "socials": {}}
+        mock.patch.object(web_checks, "crawl_site",
+                          side_effect=lambda url, **k: brand_site if "wearuncurrent" in url else unrelated).start()
+        mock.patch.object(web_checks, "dns", side_effect=lambda d, r="MX": ["1.2.3.4"] if d in live else None).start()
+        mock.patch.object(web_checks, "read_page", side_effect=lambda url: pages[url]).start()
+        hunt = hunter.create_hunt("", "I'm the founder of UNCURRENT, an independent premium apparel brand " * 2, "", 1,
+                                  client_info="Canada · Member since Dec 11, 2026")
+        hunter.research(hunt["id"])
+        hunt = hunter.get_hunt(hunt["id"])
+        self.assertEqual(hunt["status"], "ready", hunt["error"])
+        checks = hunt["checks"]
+        # the AI's uncurrent.com belongs to someone else: ignored, and its inbox is not offered
+        self.assertEqual(checks["unconfirmed_site"]["url"], "https://uncurrent.com/")
+        self.assertNotIn("sales@uncurrent.com", json.dumps(checks.get("company_emails")))
+        verdicts = {d["domain"]: d for d in checks["brand_domains"]}
+        self.assertTrue(verdicts["uncurrent.ca"]["parked"])
+        self.assertTrue(verdicts["wearuncurrent.com"]["match"])
+        self.assertEqual(hunt["website"], "https://wearuncurrent.com/")
+        # no person found: the deep search ran with Canadian registries, and the draft is a proposal
+        deep = next(p for p in prompts if "Search much harder" in p)
+        self.assertIn("Corporations Canada", deep)
+        self.assertIn('"founder of UNCURRENT"', deep)
+        self.assertEqual(checks["deep"]["owner_can_check"], ["Ask the client for their Instagram in the job chat"])
+        self.assertIn("Searched: test query", json.dumps(hunt["log"]))
+        self.assertIn("send on the job platform", prompts[-1])
+        self.assertNotIn("If this isn't relevant", prompts[-1])
 
     def test_full_research_finds_person_email_and_draft(self):
         hunt = self.researched()
@@ -173,7 +228,7 @@ class LeadHunterTests(unittest.TestCase):
         self.addCleanup(hunter._OUT_OF_QUOTA.clear)
         free = urllib.error.HTTPError("u", 429, "quota", {}, None)
         free.read = lambda *a: b'{"quotaId": "GenerateRequestsPerDayPerProjectPerModel-FreeTier"}'
-        codex = mock.Mock(return_value=('Here: {"site": "x"}', [{"title": "X", "url": "https://x.test"}]))
+        codex = mock.Mock(return_value=('Here: {"site": "x"}', [{"title": "X", "url": "https://x.test"}], ["x site"]))
         with mock.patch.object(hunter, "_call_model", side_effect=free), mock.patch.object(hunter, "_call_codex", codex):
             data, sources, model = hunter.ask("q", search=True, model="gemini-pro-latest")
         self.assertEqual((data, model, sources[0]["url"]), ({"site": "x"}, "codex", "https://x.test"))
@@ -187,14 +242,15 @@ class LeadHunterTests(unittest.TestCase):
         for feature in ("shell_tool", "unified_exec", "computer_use", "browser_use", "plugins", "apps"):
             self.assertIn(feature, command)
         events = "\n".join(json.dumps(e) for e in (
-            {"type": "item.completed", "item": {"type": "web_search", "results": [
+            {"type": "item.completed", "item": {"type": "web_search", "query": "uncurrent founder", "results": [
                 {"url": "https://a.test/about", "title": "A"}, {"url": "javascript:x", "title": "bad"}]}},
             {"type": "item.completed", "item": {"type": "agent_message", "text": '{"ok": 3}'}}))
         done = mock.Mock(stdout=events, stderr="", returncode=0)
         with mock.patch.object(hunter.shutil, "which", return_value="codex"), \
                 mock.patch.object(hunter.subprocess, "run", return_value=done):
-            text, sources = hunter._call_codex("q", True)
+            text, sources, queries = hunter._call_codex("q", True)
         self.assertEqual((text, sources), ('{"ok": 3}', [{"title": "A", "url": "https://a.test/about"}]))
+        self.assertEqual(queries, ["uncurrent founder"])
         limit = mock.Mock(stdout=json.dumps({"type": "turn.failed", "error": {"message": "You've hit your usage limit"}}),
                           stderr="", returncode=1)
         with mock.patch.object(hunter.shutil, "which", return_value="codex"), \
