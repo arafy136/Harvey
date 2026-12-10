@@ -25,7 +25,7 @@ class DesktopSessionTests(unittest.TestCase):
         session = authenticate_user("test@example.test", "temporary sample password", remember=True)
         self.assertGreater((datetime.fromisoformat(session.expires_at.replace("Z", "+00:00")) - datetime.now(timezone.utc)).days, 28)
         bridge = DesktopSession(1234)
-        bridge.window = type("Window", (), {"get_current_url": lambda self: "http://127.0.0.1:1234/dashboard/"})()
+        bridge._attach_window(type("Window", (), {"get_current_url": lambda self: "http://127.0.0.1:1234/dashboard/"})())
         with patch("app.services.desktop_session.keyring.set_password") as store, patch("app.services.desktop_session.keyring.get_password", return_value=session.token), patch("app.services.desktop_session.keyring.delete_password") as delete:
             self.assertTrue(bridge.remember_session(session.token))
             store.assert_called_once()
@@ -34,22 +34,32 @@ class DesktopSessionTests(unittest.TestCase):
             self.assertIsNone(bridge.restore_session())
             delete.assert_called_once()
 
+    def test_bridge_exposes_only_methods_to_pywebview(self):
+        # pywebview walks every public attribute of the js_api object. A public
+        # Window reference made it traverse native WinForms/WebView2 objects
+        # and froze desktop startup, so only the bridge methods may be public.
+        bridge = DesktopSession(1234)
+        bridge._attach_window(object())
+        public = {name for name in dir(bridge) if not name.startswith("_")}
+        self.assertEqual(public, {"choose_folder", "choose_program", "clear_session", "get_theme", "remember_session",
+                                  "restore_session", "set_theme"})
+
     def test_untrusted_page_cannot_retrieve_session(self):
         bridge = DesktopSession(1234)
-        bridge.window = type("Window", (), {"get_current_url": lambda self: "https://example.com/"})()
+        bridge._attach_window(type("Window", (), {"get_current_url": lambda self: "https://example.com/"})())
         with patch("app.services.desktop_session.keyring.get_password") as load:
             self.assertIsNone(bridge.restore_session())
             load.assert_not_called()
 
     def test_desktop_theme_is_saved_only_for_trusted_dashboard(self):
         bridge = DesktopSession(1234)
-        bridge.window = type("Window", (), {"get_current_url": lambda self: "http://127.0.0.1:1234/dashboard/"})()
+        bridge._attach_window(type("Window", (), {"get_current_url": lambda self: "http://127.0.0.1:1234/dashboard/"})())
         with patch("app.services.desktop_session.keyring.set_password") as store, patch("app.services.desktop_session.keyring.get_password", return_value="dark"):
             self.assertTrue(bridge.set_theme("dark"))
             store.assert_called_once_with("Harvey Desktop Appearance", "theme", "dark")
             self.assertEqual(bridge.get_theme(), "dark")
             self.assertFalse(bridge.set_theme("invalid"))
-        bridge.window = type("Window", (), {"get_current_url": lambda self: "https://example.com/"})()
+        bridge._attach_window(type("Window", (), {"get_current_url": lambda self: "https://example.com/"})())
         with patch("app.services.desktop_session.keyring.get_password") as load, patch("app.services.desktop_session.keyring.set_password") as store:
             self.assertIsNone(bridge.get_theme())
             self.assertFalse(bridge.set_theme("dark"))

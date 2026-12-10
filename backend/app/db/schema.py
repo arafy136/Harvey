@@ -1,5 +1,7 @@
 
+from app.db.agent_schema import create_agent_tables
 from app.db.database import get_connection
+from app.db.desktop_schema import create_desktop_tables
 
 
 def _ensure_column(cursor, table_name, column_definition):
@@ -985,6 +987,8 @@ def initialize_database():
                 provider TEXT NOT NULL CHECK(provider IN ('local', 'gemini'))
             )
         """)
+        create_agent_tables(cursor)
+        create_desktop_tables(cursor)
         connection.commit()
         print("Harvey database tables initialized successfully.")
 

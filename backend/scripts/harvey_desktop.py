@@ -49,7 +49,7 @@ def main():
             width=1440, height=900, min_size=(960, 650), background_color="#f2f8fc",
             js_api=bridge,
         )
-        bridge.window = window
+        bridge._attach_window(window)
         icon = BACKEND_DIR.parent / "frontend" / "harvey.ico"
         webview.start(gui="edgechromium", debug=False, icon=str(icon))
     finally:

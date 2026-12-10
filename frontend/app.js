@@ -102,7 +102,7 @@ const pageViews = {
 
 function setPage(page) {
   let activePage = page === "company" && !selectedCompany ? "pipeline" : page;
-  if (["integrations", "accounts"].includes(activePage) && currentUser?.role !== "admin") {
+  if (["integrations", "accounts", "computer"].includes(activePage) && currentUser?.role !== "admin") {
     activePage = "dashboard";
   }
 
@@ -117,7 +117,7 @@ function setPage(page) {
     if (button.dataset.pageNav === "company") {
       button.disabled = !selectedCompany;
     }
-    if (["integrations", "accounts"].includes(button.dataset.pageNav)) {
+    if (["integrations", "accounts", "computer"].includes(button.dataset.pageNav)) {
       button.disabled = currentUser?.role !== "admin";
     }
   }

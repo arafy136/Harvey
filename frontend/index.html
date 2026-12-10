@@ -8,6 +8,7 @@
     <link rel="stylesheet" href="styles.css?v=mission-control-20261119">
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
+    <link rel="stylesheet" href="agents.css?v=3">
     <script src="theme.js?v=1"></script>
   </head>
   <body>
@@ -63,6 +64,9 @@
             <p class="eyebrow sidebar-label">YOUR WORKSPACE</p>
             <nav class="sidebar-nav">
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
+              <button class="nav-item" type="button" data-page-nav="agents" title="AI workforce"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">AI workforce</span></button>
+              <button class="nav-item" type="button" data-page-nav="work" title="Goals &amp; tasks"><span class="nav-icon" aria-hidden="true">☑</span><span class="nav-label">Goals &amp; tasks</span></button>
+              <button class="nav-item" type="button" data-page-nav="computer" title="Computer"><span class="nav-icon" aria-hidden="true">⌨</span><span class="nav-label">Computer</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-engine" title="Lead engine"><span class="nav-icon" aria-hidden="true">⌕</span><span class="nav-label">Lead engine</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-details" title="Found leads"><span class="nav-icon" aria-hidden="true">☷</span><span class="nav-label">Found leads</span></button>
               <button class="nav-item" type="button" data-page-nav="voice" title="Voice command"><span class="nav-icon" aria-hidden="true">◉</span><span class="nav-label">Voice command</span></button>
@@ -1074,6 +1078,178 @@
           </section>
         </section>
 
+        <section id="agents-page" class="page-view" hidden aria-labelledby="agents-title">
+          <header class="page-header agents-header">
+            <div>
+              <p class="eyebrow">AI WORKFORCE</p>
+              <h2 id="agents-title">Your team of agents.</h2>
+              <p class="muted">Each agent has a title, a manager, a job description and the skills you allow. They wake on a schedule or when work is assigned, and every step is recorded here.</p>
+            </div>
+            <button id="agent-hire-button" type="button" class="button primary agents-hire" data-admin-only>+ Hire an agent</button>
+          </header>
+          <section id="agents-runtime" class="agents-runtime" aria-label="Agent runtime status"></section>
+          <section id="agents-approvals-panel" class="panel agents-approvals" hidden>
+            <div class="section-heading"><div><p class="eyebrow">NEEDS YOUR DECISION</p><h3>Approval requests</h3></div></div>
+            <div id="agents-approvals"></div>
+          </section>
+          <p id="agents-message" class="form-message" role="status" hidden></p>
+          <section class="panel">
+            <div class="section-heading"><div><p class="eyebrow">ORG CHART</p><h3>Who reports to whom</h3></div>
+              <button type="button" id="agents-refresh" class="button quiet">Refresh</button></div>
+            <div id="agents-org" class="agents-org"><p class="empty-state">Loading your team…</p></div>
+          </section>
+          <section id="agent-editor" class="panel agent-editor" hidden aria-labelledby="agent-editor-title">
+            <div class="section-heading"><div><p class="eyebrow" id="agent-editor-eyebrow">HIRE AN AGENT</p><h3 id="agent-editor-title">New agent</h3></div>
+              <button type="button" id="agent-editor-close" class="button quiet">Close</button></div>
+            <form id="agent-form" class="agent-form">
+              <div class="agent-form-grid">
+                <label>Name<input name="name" maxlength="80" required></label>
+                <label>Title<input name="title" maxlength="120" required placeholder="e.g. SEO Specialist"></label>
+                <label>Role<select name="role_key"></select></label>
+                <label>Reports to<select name="reports_to_agent_id"></select></label>
+                <label>Brain<select name="brain"></select></label>
+                <label>Heartbeat every (minutes)<input name="heartbeat_minutes" type="number" min="5" max="10080" required></label>
+                <label>Monthly run limit<input name="monthly_run_limit" type="number" min="1" max="100000" required></label>
+                <label>Steps per run<input name="max_steps_per_run" type="number" min="1" max="10" required></label>
+              </div>
+              <label>Job description<textarea name="instructions" rows="5" maxlength="6000" placeholder="What this agent is responsible for, how it should work, and what it must never do."></textarea></label>
+              <div class="agent-form-toggles">
+                <label class="checkbox-label"><input type="checkbox" name="heartbeat_enabled"> Wake on its schedule</label>
+                <label class="checkbox-label"><input type="checkbox" name="wake_on_assignment"> Wake when work is assigned</label>
+              </div>
+              <fieldset class="agent-skills"><legend>Skills — what this agent may do <span class="muted">(tick “Ask me first” to require your approval each time)</span></legend>
+                <div id="agent-skill-list"></div>
+              </fieldset>
+              <div class="agent-form-actions">
+                <button type="submit" class="button primary">Save agent</button>
+                <button type="button" id="agent-archive" class="button danger-button" hidden>Archive agent</button>
+              </div>
+              <p id="agent-form-message" class="form-message" role="status" hidden></p>
+            </form>
+          </section>
+          <section class="panel">
+            <div class="section-heading"><div><p class="eyebrow">HEARTBEATS</p><h3>Recent runs</h3></div></div>
+            <div id="agents-runs" class="agents-runs"><p class="empty-state">No runs yet.</p></div>
+          </section>
+        </section>
+
+        <section id="work-page" class="page-view" hidden aria-labelledby="work-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">GOALS &amp; TASKS</p>
+              <h2 id="work-title">Give Harvey an outcome. Watch the team deliver it.</h2>
+              <p class="muted">A goal goes to its owner (Harvey by default), who breaks it into tasks for the team. You can also assign tasks directly, comment on them, and change anything at any time.</p>
+            </div>
+          </header>
+          <p id="work-message" class="form-message" role="status" hidden></p>
+          <section class="work-forms">
+            <form id="goal-form" class="panel work-form" data-admin-only>
+              <p class="eyebrow">NEW GOAL</p>
+              <label>Outcome<input name="title" maxlength="300" required placeholder="Find 10 branding and SEO leads in the US before Christmas"></label>
+              <label>Details (optional)<textarea name="description" rows="2" maxlength="4000" placeholder="Budget range, countries, anything the team should know"></textarea></label>
+              <label>Owner<select name="owner_agent_id"></select></label>
+              <button type="submit" class="button primary">Start goal</button>
+            </form>
+            <form id="task-form" class="panel work-form">
+              <p class="eyebrow">NEW TASK</p>
+              <label>Task<input name="title" maxlength="300" required placeholder="Find 5 CMS development leads"></label>
+              <label>Details (optional)<textarea name="description" rows="2" maxlength="4000"></textarea></label>
+              <div class="work-form-row">
+                <label>Assign to<select name="assignee_agent_id"></select></label>
+                <label>Goal<select name="goal_id"></select></label>
+                <label>Priority<select name="priority"><option value="normal">Normal</option><option value="high">High</option><option value="urgent">Urgent</option><option value="low">Low</option></select></label>
+              </div>
+              <button type="submit" class="button primary">Create task</button>
+            </form>
+          </section>
+          <section class="panel">
+            <div class="section-heading"><div><p class="eyebrow">GOALS</p><h3>What the team is working towards</h3></div></div>
+            <div id="goals-list" class="goals-list"><p class="empty-state">No goals yet. Start one above.</p></div>
+          </section>
+          <section class="panel">
+            <div class="section-heading"><div><p class="eyebrow">TASK BOARD</p><h3>Work in motion</h3></div>
+              <div class="board-filters">
+                <label>Goal<select id="board-goal-filter"><option value="">All goals</option></select></label>
+                <label>Agent<select id="board-agent-filter"><option value="">All agents</option></select></label>
+              </div></div>
+            <div id="task-board" class="task-board"></div>
+          </section>
+          <section id="task-detail" class="panel task-detail" hidden aria-live="polite"></section>
+          <section class="panel">
+            <div class="section-heading"><div><p class="eyebrow">ACTIVITY</p><h3>Everything that happened</h3></div></div>
+            <div id="agents-activity" class="agents-activity"></div>
+          </section>
+        </section>
+
+        <section id="computer-page" class="page-view" hidden aria-labelledby="computer-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">COMPUTER</p>
+              <h2 id="computer-title">What Harvey can reach on this PC.</h2>
+              <p class="muted">Harvey sees only the folders and apps you add here. Agents get these powers only through the skills you tick on the AI workforce page, and every action is recorded below. Harvey never deletes files; changed files keep their previous version.</p>
+            </div>
+          </header>
+          <p id="computer-message" class="form-message" role="status" hidden></p>
+          <section class="computer-grid">
+            <section class="panel">
+              <div class="section-heading"><div><p class="eyebrow">FOLDERS</p><h3>Folders open to Harvey</h3></div></div>
+              <div id="computer-folders"></div>
+              <form id="computer-folder-form" class="work-form computer-add">
+                <label>Folder path
+                  <span class="computer-path"><input name="path" maxlength="500" required placeholder="C:\Users\you\Documents\Clients"><button type="button" class="button quiet" data-browse="folder" hidden>Browse…</button></span></label>
+                <div class="work-form-row">
+                  <label>Name<input name="label" maxlength="80" placeholder="Clients"></label>
+                  <label>Access<select name="access"><option value="read">Read only</option><option value="read_write">Read and write</option></select></label>
+                </div>
+                <button type="submit" class="button primary">Add folder</button>
+              </form>
+            </section>
+            <section class="panel">
+              <div class="section-heading"><div><p class="eyebrow">APPS</p><h3>Apps Harvey may launch</h3></div></div>
+              <div id="computer-apps"></div>
+              <form id="computer-app-form" class="work-form computer-add">
+                <label>Program (.exe)
+                  <span class="computer-path"><input name="path" maxlength="500" required placeholder="C:\Program Files\Google\Chrome\Application\chrome.exe"><button type="button" class="button quiet" data-browse="program" hidden>Browse…</button></span></label>
+                <label>Name<input name="label" maxlength="60" placeholder="Chrome"></label>
+                <button type="submit" class="button primary">Add app</button>
+              </form>
+              <form id="computer-web-form" class="work-form computer-add">
+                <label>Open a website<input name="url" type="url" maxlength="2048" required placeholder="https://www.freelancer.com"></label>
+                <button type="submit" class="button quiet">Open in browser</button>
+              </form>
+            </section>
+          </section>
+          <section class="panel">
+            <div class="section-heading"><div><p class="eyebrow">FILES</p><h3 id="computer-files-title">Browse files</h3></div>
+              <div class="board-filters"><label>Folder<select id="computer-folder-select"></select></label>
+                <label>Find<input id="computer-find" type="search" maxlength="100" placeholder="invoice or *.pdf"></label></div></div>
+            <nav id="computer-breadcrumb" class="computer-breadcrumb" aria-label="Current folder"></nav>
+            <div class="wf-actions" id="computer-file-actions">
+              <button type="button" class="button quiet" data-file-action="new-file">New text file</button>
+              <button type="button" class="button quiet" data-file-action="new-folder">New folder</button>
+              <button type="button" class="button quiet" data-file-action="explorer">Open in File Explorer</button>
+            </div>
+            <div id="computer-entries" class="computer-entries"><p class="empty-state">Add a folder above to start.</p></div>
+          </section>
+          <section id="computer-viewer" class="panel" hidden>
+            <div class="section-heading"><div><p class="eyebrow">FILE</p><h3 id="computer-viewer-title"></h3></div>
+              <button type="button" class="button quiet" id="computer-viewer-close">Close</button></div>
+            <p id="computer-viewer-note" class="muted"></p>
+            <textarea id="computer-viewer-text" class="computer-editor" rows="16" spellcheck="false"></textarea>
+            <div class="wf-actions">
+              <button type="button" class="button primary" id="computer-save">Save changes</button>
+              <button type="button" class="button quiet" id="computer-open">Open with its app</button>
+            </div>
+            <h4>Earlier versions</h4>
+            <div id="computer-versions"></div>
+          </section>
+          <section class="panel">
+            <div class="section-heading"><div><p class="eyebrow">HISTORY</p><h3>Everything done on this computer</h3></div>
+              <button type="button" id="computer-refresh" class="button quiet">Refresh</button></div>
+            <div id="computer-actions" class="agents-activity"></div>
+          </section>
+        </section>
+
         <section id="detail-view" class="detail-view page-view" hidden aria-live="polite">
           <button id="close-detail" class="back-button" type="button">← Back to pipeline</button>
           <header class="detail-header">
@@ -1276,5 +1452,7 @@
       </section>
     </main>
     <script src="app.js?v=glass-20261128-1" defer></script>
+    <script src="agents.js?v=5" defer></script>
+    <script src="computer.js?v=1" defer></script>
   </body>
 </html>

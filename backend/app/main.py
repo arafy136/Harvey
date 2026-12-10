@@ -8,10 +8,12 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.staticfiles import StaticFiles
 
+from app.api.agents import router as agents_router
 from app.api.auth import router as auth_router
 from app.api.browser_capture import router as browser_capture_router
 from app.api.business import router as business_router
 from app.api.dashboard import router as dashboard_router
+from app.api.desktop import router as desktop_router
 from app.api.integrations import router as integrations_router
 from app.api.leads import router as leads_router
 from app.api.missions import router as missions_router
@@ -20,6 +22,8 @@ from app.api.os_actions import router as os_actions_router
 from app.api.outreach import router as outreach_router
 from app.api.voice import router as voice_router
 from app.db.schema import initialize_database
+from app.services.agent_runtime import run_agent_scheduler
+from app.services.agent_service import ensure_builtin_team
 from app.services.prospecting_autopilot_service import run_due_autopilot_loop
 
 
@@ -28,13 +32,16 @@ async def lifespan(_: FastAPI):
     """Apply additive schema updates before Harvey begins serving requests."""
 
     initialize_database()
+    ensure_builtin_team()
     autopilot_task = asyncio.create_task(run_due_autopilot_loop())
+    agents_task = asyncio.create_task(run_agent_scheduler())
     try:
         yield
     finally:
-        autopilot_task.cancel()
-        with suppress(asyncio.CancelledError):
-            await autopilot_task
+        for task in (autopilot_task, agents_task):
+            task.cancel()
+            with suppress(asyncio.CancelledError):
+                await task
 
 app = FastAPI(
     title="Harvey",
@@ -54,10 +61,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 
+app.include_router(agents_router)
 app.include_router(auth_router)
 app.include_router(browser_capture_router)
 app.include_router(business_router)
 app.include_router(dashboard_router)
+app.include_router(desktop_router)
 app.include_router(integrations_router)
 app.include_router(leads_router)
 app.include_router(missions_router)

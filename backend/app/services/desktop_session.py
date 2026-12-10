@@ -10,14 +10,23 @@ THEME_SERVICE = "Harvey Desktop Appearance"
 
 class DesktopSession:
     def __init__(self, port):
-        self.port = port
-        self.window = None
+        # Keep every attribute private. pywebview exposes the js_api object by
+        # walking its public attributes; a public Window reference makes it
+        # traverse the native WinForms/WebView2 object graph from a background
+        # thread, which can freeze startup ("Not Responding") and leave
+        # window.pywebview.api without these methods.
+        self._port = port
+        self._window = None
+
+    def _attach_window(self, window):
+        """Called by the launcher only; private so the page cannot replace it."""
+        self._window = window
 
     def _trusted_window(self):
         try:
-            url = urlsplit(self.window.get_current_url())
+            url = urlsplit(self._window.get_current_url())
             return (url.scheme == "http" and url.hostname == "127.0.0.1"
-                    and url.port == self.port and url.path == "/dashboard/")
+                    and url.port == self._port and url.path == "/dashboard/")
         except Exception:
             return False
 
@@ -71,3 +80,25 @@ class DesktopSession:
             return True
         except Exception:
             return False
+
+    def _pick(self, dialog, **options):
+        if not self._trusted_window():
+            return None
+        try:
+            chosen = self._window.create_file_dialog(dialog, **options)
+        except Exception:
+            return None
+        if not chosen:
+            return None
+        path = chosen[0] if isinstance(chosen, (list, tuple)) else chosen
+        return str(path) if self._trusted_window() else None
+
+    def choose_folder(self):
+        """Native folder picker for the Computer page. Returns a path, nothing else."""
+        import webview
+        return self._pick(webview.FileDialog.FOLDER)
+
+    def choose_program(self):
+        """Native picker limited to .exe files for the app list."""
+        import webview
+        return self._pick(webview.FileDialog.OPEN, file_types=("Programs (*.exe)",))
