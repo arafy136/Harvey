@@ -251,12 +251,7 @@ document.querySelector("#lh-form").addEventListener("submit", (event) => {
     hunter.dirty = false;
     form.reset();
     return hunt;
-  }, "Harvey is opening the job and researching it. It usually takes two to four minutes.");
-});
-
-document.querySelector("#lh-signin").addEventListener("click", (event) => {
-  lhAct(() => request(`/api/lead-hunter/browser/open?site=${event.target.dataset.site}`, { method: "POST" }),
-    "Harvey's Chrome is open on the sign-in page. Sign in there once; it stays signed in for later links.");
+  }, "Harvey is researching this lead. It usually takes two to four minutes.");
 });
 
 document.querySelector("#lh-settings-form").addEventListener("submit", (event) => {

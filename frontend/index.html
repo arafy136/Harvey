@@ -1304,17 +1304,16 @@
           <section class="lh-grid">
             <div class="lh-left">
               <form id="lh-form" class="os-card lh-new">
-                <header class="os-card-head"><h3>New job</h3><span class="os-chip">CODEX / GEMINI + WEB SEARCH</span></header>
+                <header class="os-card-head"><h3>New job</h3><span class="os-chip">CODEX + WEB SEARCH</span></header>
                 <label>Job link<input name="job_url" type="url" maxlength="2000" placeholder="https://www.upwork.com/jobs/..."></label>
-                <p class="muted"><small>The link is enough: Harvey opens it in its own Chrome and reads the post and the
-                  client's details (country, member since) itself. For Upwork, sign in there once:
-                  <button type="button" class="button quiet" id="lh-signin" data-site="upwork">Open Harvey's Chrome for Upwork</button></small></p>
-                <details class="lh-more"><summary>Paste instead (optional)</summary>
+                <label>The whole job page <small>(Upwork: on the job page press Ctrl+A, then Ctrl+C, and paste here.
+                  Freelancer: the link alone is enough)</small>
+                  <textarea name="job_text" rows="8" maxlength="20000" placeholder="Paste the whole page here. Harvey keeps the job post and takes the client's country, member since and hire rate from it."></textarea></label>
+                <details class="lh-more"><summary>Extra details (optional)</summary>
                   <label>Company or brand name <small>(if you already see it)</small><input name="company_hint" maxlength="200" placeholder="e.g. Mcleod Law LLP"></label>
-                  <label>Job post text<textarea name="job_text" rows="6" maxlength="20000" placeholder="Only if the link can't be read: copy the whole job post and paste it here."></textarea></label>
-                  <label>About the client <small>(country, city, company size, member since)</small><textarea name="client_info" rows="3" maxlength="4000" placeholder="e.g. Canada · Member since Dec 2026 · 0% hire rate"></textarea></label>
+                  <label>About the client <small>(only if it was not in the pasted page)</small><textarea name="client_info" rows="3" maxlength="4000" placeholder="e.g. Canada · Member since Dec 2026 · 0% hire rate"></textarea></label>
                 </details>
-                <div class="lh-row"><small class="muted">Harvey opens only the link you give, one page, in its own Chrome window.</small>
+                <div class="lh-row"><small class="muted">Harvey never signs in to Upwork or Freelancer; it reads what you paste, or Freelancer's public data.</small>
                   <button type="submit" class="button primary">Research</button></div>
               </form>
 
@@ -1714,7 +1713,7 @@
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
-    <script src="lead-hunter.js?v=6" defer></script>
+    <script src="lead-hunter.js?v=7" defer></script>
     <script src="network-bg.js?v=3" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=2" defer></script>

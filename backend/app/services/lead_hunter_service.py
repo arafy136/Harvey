@@ -155,6 +155,12 @@ def create_hunt(job_url, job_text, company_hint, user_id, client_info=""):
         raise LeadHunterError("The job link must start with http:// or https://.")
     if len(job_text) < 40 and not company_hint and not job_url:
         raise LeadHunterError("Give the job link, or paste the job post text.")
+    if len(job_text) < 40 and "upwork." in (urllib.parse.urlparse(job_url).hostname or ""):
+        raise LeadHunterError(PASTE_UPWORK)
+    if any(heading in job_text.lower() for heading in CLIENT_HEADINGS):
+        # the owner pasted the whole job page: keep the post, and take the client box from it
+        job_text, client = split_job_page(job_text)
+        client_info = client_info or client
     hunt_id = _db("""INSERT INTO lead_hunts (job_url, job_text, client_info, company_name, created_by)
                      VALUES (?, ?, ?, ?, ?)""",
                   (job_url[:2000], job_text[:20000], client_info[:4000], company_hint[:200], user_id))
@@ -717,9 +723,9 @@ def _draft(hunt, settings):
 
 
 # ---------------------------------------------------------------- reading the job from its link
-# Upwork refuses plain downloads (a verification page), so the job page is opened in Harvey's own Chrome,
-# where the owner is signed in, one page per link the owner gives. Freelancer has a public API for the
-# job itself (it hides the client), used when Chrome cannot read the page.
+# Upwork blocks automated browsers, sign-in included, so for Upwork the owner pastes the whole job page
+# (Ctrl+A, Ctrl+C) and Harvey separates the post from the client box. Freelancer jobs are read from
+# Freelancer's public API (it hides the client). Other public job pages are opened in Harvey's Chrome.
 
 CLIENT_HEADINGS = ("about the client", "about the employer", "about the buyer")
 CLIENT_END = ("job link", "copy link", "explore similar", "other open jobs", "similar jobs", "client's recent history",
@@ -733,6 +739,11 @@ def split_job_page(text, title=""):
     name = re.sub(r"\s*[-|]\s*(upwork|freelancer).*$", "", title or "", flags=re.I).strip()
     if name and name.lower() in lowered:
         start = lowered.index(name.lower())
+    else:
+        # a pasted page: the job title is the line just above "Posted ..." (skips the site's menus)
+        posted = re.search(r"(?:^|\n)([^\n]{8,200})\n\s*(?:posted|renewed)\b", text, re.I)
+        if posted:
+            start = posted.start(1)
     client = ""
     found = [lowered.find(h, start) for h in CLIENT_HEADINGS]
     found = [i for i in found if i >= 0]
@@ -774,8 +785,8 @@ def _open_in_harvey_chrome(url):
 
 
 SIGNED_OUT = ("this job is a private listing", "log in to view", "sign up to see", "join upwork to see")
-SIGN_IN_MESSAGE = ("Harvey's Chrome is not signed in to {site}, so the job (or the client's details) is hidden. "
-                   "Press \"Open Harvey's Chrome for Upwork\", sign in once, then press Research again.")
+SIGN_IN_MESSAGE = ("The {site} job page is hidden from visitors who are not signed in. Open it in your own "
+                   "browser, press Ctrl+A, then Ctrl+C, and paste the whole page into the box.")
 
 
 def _signed_out(host, text):
@@ -785,9 +796,17 @@ def _signed_out(host, text):
     return "upwork." in host and "\nlog in\n" in f"\n{head}\n" and "\nsign up\n" in f"\n{head}\n"
 
 
+PASTE_UPWORK = ("Upwork does not let Harvey read job pages (it blocks automated browsers, sign-in included). "
+                "On the job page press Ctrl+A, then Ctrl+C, and paste the whole page into the box.")
+
+
 def fetch_job(url):
     """Read the job post (and the client box) from its link. Returns (job_text, client_info)."""
     host = urllib.parse.urlparse(url).hostname or ""
+    if "upwork." in host:
+        raise LeadHunterError(PASTE_UPWORK)
+    if "freelancer." in host:
+        return _freelancer_job(url)      # Freelancer's own public API; no browser needed
     try:
         page = _open_in_harvey_chrome(url)
         if _signed_out(host, page["text"]):
@@ -798,20 +817,7 @@ def fetch_job(url):
         problem = LeadHunterError("The job page opened but had almost no text.")
     except LeadHunterError as error:
         problem = error
-    if "freelancer." in host:
-        return _freelancer_job(url)
     raise problem
-
-
-def open_browser_for_sign_in(site="upwork"):
-    """Open Harvey's Chrome on the site's sign-in page so the owner can sign in once."""
-    from app.services import operator_agent
-    pages = {"upwork": "https://www.upwork.com/ab/account-security/login",
-             "freelancer": "https://www.freelancer.com/login"}
-    try:
-        return operator_agent.open_harvey_browser(pages.get(site, pages["upwork"]))
-    except Exception as error:
-        raise LeadHunterError(str(error) or "Harvey's Chrome could not be opened.") from None
 
 
 # ---------------------------------------------------------------- deep search
