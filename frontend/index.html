@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=16">
+    <link rel="stylesheet" href="harvey-os.css?v=19">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -81,6 +81,7 @@
               <button class="nav-item" type="button" data-page-nav="pipeline" title="Pipeline"><span class="nav-icon" aria-hidden="true">▥</span><span class="nav-label">Pipeline</span></button>
               <button class="nav-item" type="button" data-page-nav="outreach" title="Outreach"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">Outreach</span></button>
               <button class="nav-item" type="button" data-page-nav="integrations" title="Integrations"><span class="nav-icon" aria-hidden="true">⌘</span><span class="nav-label">Integrations</span></button>
+              <button class="nav-item" type="button" id="nav-voice" title="Voice commands (hold Space to talk)"><span class="nav-icon" aria-hidden="true">🎙</span><span class="nav-label">Voice commands</span></button>
               <button class="nav-item" type="button" data-page-nav="accounts" title="Accounts"><span class="nav-icon" aria-hidden="true">♙</span><span class="nav-label">Accounts</span></button>
               <button class="nav-item" type="button" data-page-nav="onboarding" title="Onboarding"><span class="nav-icon" aria-hidden="true">◇</span><span class="nav-label">Onboarding</span></button>
               <button class="nav-item" type="button" data-page-nav="company" title="Company workspace" disabled><span class="nav-icon" aria-hidden="true">▦</span><span class="nav-label">Company workspace</span></button>
@@ -1304,7 +1305,7 @@
           <section class="lh-grid">
             <div class="lh-left">
               <form id="lh-form" class="os-card lh-new">
-                <header class="os-card-head"><h3>New job</h3><span class="os-chip">CODEX + WEB SEARCH</span></header>
+                <header class="os-card-head"><h3>New job</h3><span class="os-chip">LOCAL AI + WEB SEARCH</span></header>
                 <label>Job link<input name="job_url" type="url" maxlength="2000" placeholder="https://www.upwork.com/jobs/..."></label>
                 <label>The whole job page <small>(Upwork: on the job page press Ctrl+A, then Ctrl+C, and paste here.
                   Freelancer: the link alone is enough)</small>
@@ -1323,6 +1324,26 @@
                   <button type="button" class="button quiet" id="lh-csv">CSV</button></div></header>
                 <div id="lh-list" class="lh-list"><p class="empty-state">No leads yet. Paste a job post above.</p></div>
               </section>
+
+              <details class="os-card lh-settings" id="lh-auto">
+                <summary><h3>Agents autopilot</h3><small id="lh-auto-state">Agents find Freelancer jobs on their own.</small></summary>
+                <form id="lh-auto-form" class="lh-settings-form">
+                  <label class="lh-check"><input type="checkbox" name="enabled"> Let Scout search Freelancer on its own and send the best jobs here</label>
+                  <label>Search for <small>(comma separated)</small><textarea name="keywords" rows="2" maxlength="600"></textarea></label>
+                  <div class="lh-row">
+                    <label>Every (hours)<input name="every_hours" type="number" min="1" max="48"></label>
+                    <label>Jobs per search<input name="max_per_run" type="number" min="1" max="10"></label>
+                  </div>
+                  <div class="lh-row">
+                    <label>Minimum budget (USD)<input name="min_budget_usd" type="number" min="0" max="100000"></label>
+                    <label>Posted within (hours)<input name="max_age_hours" type="number" min="1" max="168"></label>
+                  </div>
+                  <small class="muted">Read-only through Freelancer's official API: Harvey never bids or messages. Upwork is never automated (it blocks bots); paste Upwork jobs above.</small>
+                  <div class="lh-row"><button type="button" class="button quiet" id="lh-auto-run">Search now</button>
+                    <button type="submit" class="button primary">Save</button></div>
+                </form>
+                <div id="lh-auto-log" class="lh-auto-log"></div>
+              </details>
 
               <details class="os-card lh-settings">
                 <summary><h3>Your pitch details</h3><small>Used in every draft. Fill these once.</small></summary>
@@ -1717,10 +1738,10 @@
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
-    <script src="lead-hunter.js?v=8" defer></script>
+    <script src="lead-hunter.js?v=10" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
-    <script src="brain3d.js?v=4" defer></script>
-    <script src="voice-os.js?v=2" defer></script>
+    <script src="brain3d.js?v=5" defer></script>
+    <script src="voice-os.js?v=4" defer></script>
   </body>
 </html>

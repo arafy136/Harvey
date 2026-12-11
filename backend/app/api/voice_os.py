@@ -91,6 +91,7 @@ def voice_command(payload: CommandIn, principal: SessionPrincipal = OPERATE):
 async def voice_listen(request: Request, wake: bool = Query(default=False),
                        principal: SessionPrincipal = OPERATE):
     """Body: 16 kHz mono float32 little-endian samples. Transcribed here on this PC, then handled."""
+    voice_commands.mark_active()          # background agents hold their AI calls while the owner talks
     audio = await request.body()
     if not audio or len(audio) > MAX_AUDIO_BYTES:
         raise HTTPException(status_code=422, detail="Send between a fraction of a second and 30 seconds of audio.")

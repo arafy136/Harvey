@@ -48,7 +48,9 @@ class FocusTests(unittest.TestCase):
 
     def test_lead_hunter_uses_only_codex_while_gemini_is_off(self):
         focus.update(switched_off=["gemini"])
-        self.assertEqual(hunter.model_choices(), ["codex"])
+        self.assertEqual(hunter.model_choices(), ["local", "codex"])
+        self.assertEqual(hunter.get_settings()["model"], "local")
+        hunter.update_settings(model="codex")
         self.assertEqual(hunter.get_settings()["model"], "codex")
         gemini = mock.patch.object(hunter, "_call_model").start()
         codex = mock.patch.object(hunter, "_call_codex", return_value=('{"ok": 1}', [], [])).start()

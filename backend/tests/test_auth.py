@@ -110,7 +110,7 @@ class AuthenticationTests(unittest.TestCase):
                 "os_action_grant_events",
                 "freelancer_lead_imports",
                 "voice_provider_selection",
-            } | set(AGENT_TABLES) | set(DESKTOP_TABLES) | set(OPERATOR_TABLES) | set(LEAD_HUNTER_TABLES) | {"harvey_focus", "harvey_voice"},
+            } | set(AGENT_TABLES) | set(DESKTOP_TABLES) | set(OPERATOR_TABLES) | set(LEAD_HUNTER_TABLES) | {"harvey_focus", "harvey_voice", "lead_autopilot", "lead_autopilot_seen"},
         )
 
     def test_password_hashes_are_salted_and_verifiable(self):

@@ -33,7 +33,7 @@ BUILTIN_TEAM = [
                       "delegate them to the right direct report, and keep the owner informed with short, "
                       "evidence-based reports. Never invent leads, contacts or results.")},
     {"builtin_key": "researcher", "name": "Scout", "title": "Market Researcher", "role_key": "researcher",
-     "reports_to": "chief", "skills": ["freelancer_search", "found_leads"], "heartbeat_minutes": 240,
+     "reports_to": "chief", "skills": ["freelancer_search", "found_leads", "hunt_freelancer_jobs"], "heartbeat_minutes": 240,
      "instructions": ("Find warm opportunities that match Nova Tek services (branding, design, CMS and web "
                       "development, SEO, marketing, automation). Prefer posts where the client's own business "
                       "is identified. Skip INR-priced work. Never bid or message anyone.")},

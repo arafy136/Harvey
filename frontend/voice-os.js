@@ -45,6 +45,7 @@
       </details>
       <small class="hv-help">Click the orb or hold Space to talk. Ctrl+Space also works. Everything stays on this PC.</small>
     </div>
+    <span class="hv-hint">Hold <kbd>Space</kbd> to talk</span>
     <button type="button" class="hv-orb" aria-label="Talk to Harvey" title="Talk to Harvey (hold Space)">
       <span class="hv-ring"></span><span class="hv-core"></span></button>`;
   document.body.append(root);
@@ -229,6 +230,7 @@
 
   function onAudio(samples) {
     if (voice.mode === "off" || voice.busy) return;
+    if (voice.mode === "hands-free" && voice.speaking) return;   // don't listen to Harvey's own voice
     const block = resample(new Float32Array(samples), voice.context.sampleRate);
     const ms = (block.length / TARGET_RATE) * 1000;
     let energy = 0;
@@ -330,6 +332,13 @@
     startPush();
   });
   root.querySelector(".hv-close").addEventListener("click", () => { panel.hidden = true; });
+  // the sidebar's "Voice commands" item opens this panel; the hint hides once the owner has used voice
+  document.querySelector("#nav-voice")?.addEventListener("click", () => {
+    panel.hidden = false;
+    root.querySelector(".hv-type input")?.focus();
+  });
+  if (localStorage.getItem("harvey.voice.used")) root.classList.add("hv-used");
+  orb.addEventListener("click", () => { localStorage.setItem("harvey.voice.used", "1"); root.classList.add("hv-used"); });
   orb.addEventListener("contextmenu", (event) => { event.preventDefault(); panel.hidden = !panel.hidden; });
 
   const typing = (target) => target?.closest?.("input, textarea, select, [contenteditable='true']");

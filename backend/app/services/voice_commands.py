@@ -9,6 +9,7 @@ whole answer is written. No API key, no cloud.
 import json
 import re
 import threading
+import time
 import urllib.error
 import urllib.request
 from datetime import datetime
@@ -19,7 +20,7 @@ from app.services import local_stt
 
 OLLAMA_URL = "http://127.0.0.1:11434"
 # One context size for every local call (voice and agents): Ollama reloads the model whenever it changes.
-NUM_CTX = 4096
+NUM_CTX = 8192
 # On this PC's 4-core laptop CPU the 1.5B model speaks about 14 words-pieces a second (3B: about 4),
 # so it is the voice default; the bigger models stay available for slower, deeper answers.
 DEFAULT_BRAIN = "qwen2.5:1.5b"
@@ -41,6 +42,20 @@ OPEN_WORDS = r"(?:open|show|go to|goto|take me to|switch to|bring up|display|kho
 
 class VoiceError(RuntimeError):
     pass
+
+
+# The owner talking comes first: background agents wait while a conversation is going on, so the
+# local brain and the CPU answer the owner at once.
+_last_voice = {"at": 0.0}
+FOREGROUND_SECONDS = 20
+
+
+def mark_active():
+    _last_voice["at"] = time.monotonic()
+
+
+def recently_active():
+    return time.monotonic() - _last_voice["at"] < FOREGROUND_SECONDS
 
 
 def create_voice_table(cursor):
@@ -354,6 +369,8 @@ def handle(text, user_id=None, require_wake=False, transcript_meta=None):
     """Yields events for the dashboard: transcript, action, say (one per sentence), error, done."""
     yield {"type": "transcript", "text": text, **(transcript_meta or {})}
     command, woken = _strip_wake(text)
+    if woken or not require_wake:
+        mark_active()
     if require_wake and not woken:
         yield {"type": "ignored", "reason": "no wake word"}
         yield {"type": "done"}
@@ -372,7 +389,9 @@ def handle(text, user_id=None, require_wake=False, transcript_meta=None):
         return
     try:
         for sentence in ask_brain(command):
+            mark_active()
             yield {"type": "say", "text": sentence}
     except VoiceError as error:
         yield {"type": "error", "text": str(error)}
+    mark_active()
     yield {"type": "done"}

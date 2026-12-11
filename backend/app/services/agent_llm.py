@@ -6,6 +6,7 @@ Windows credential vault and are never returned to the browser.
 """
 
 import json
+import time
 import urllib.error
 import urllib.request
 
@@ -69,12 +70,22 @@ def _parse(text):
     return value
 
 
+def _wait_for_owner(limit=120):
+    """The owner's voice conversation goes first; a background agent waits (up to two minutes)."""
+    from app.services import voice_commands
+    waited = 0
+    while voice_commands.recently_active() and waited < limit:
+        time.sleep(1)
+        waited += 1
+
+
 def _ollama(system, messages):
     if focus.is_off("ollama"):
         raise BrainError("Ollama is switched off for now.")
+    _wait_for_owner()
     body = json.dumps({
         "model": _local_model(), "stream": False, "format": "json", "think": False, "keep_alive": "30m",
-        "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 600},
+        "options": {"temperature": 0.2, "num_ctx": 8192, "num_predict": 600},   # one size for every local call
         "messages": [{"role": "system", "content": system}, *messages],
     }).encode()
     request = urllib.request.Request(f"{OLLAMA_URL}/api/chat", data=body, method="POST",

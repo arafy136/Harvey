@@ -254,6 +254,22 @@ TOOLS = {
     },
 }
 
+def _hunt_freelancer_jobs(args, context):
+    from app.services import lead_autopilot
+    try:
+        return lead_autopilot.hunt_freelancer_jobs(context)
+    except lead_autopilot.AutopilotError as error:
+        raise ToolError(str(error)) from None
+
+
+TOOLS["hunt_freelancer_jobs"] = {
+    "label": "Find jobs for Lead Hunter", "kind": "external_read",
+    "description": ("Search Freelancer (read-only, official API) with the autopilot's keywords, skip old, cheap, "
+                    "unpaid or already-seen projects, and send the best fresh ones to Lead Hunter for research "
+                    "and a draft. Never bids or messages; Upwork is never searched."),
+    "args": {}, "required": [], "handler": _hunt_freelancer_jobs,
+}
+
 TOOLS.update({
     "computer_folders": {
         "label": "See open folders and apps", "kind": "read", "group": "computer",

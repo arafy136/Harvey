@@ -125,3 +125,40 @@ def export(fmt: str = Query(default="csv", pattern="^(csv|tsv)$"), ids: str = Qu
         return Response(body, media_type="text/plain; charset=utf-8")
     return Response("﻿" + body, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="harvey-leads.csv"'})
+
+
+# ---------------------------------------------------------------- autopilot: agents find jobs on their own
+
+class AutopilotIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    enabled: bool | None = None
+    every_hours: int | None = None
+    max_per_run: int | None = None
+    min_budget_usd: int | None = None
+    max_age_hours: int | None = None
+    keywords: str | None = Field(default=None, max_length=600)
+
+
+@router.get("/autopilot")
+def autopilot(_: SessionPrincipal = OPERATE) -> dict:
+    from app.services import lead_autopilot
+    return lead_autopilot.overview()
+
+
+@router.put("/autopilot")
+def autopilot_settings(payload: AutopilotIn, _: SessionPrincipal = OPERATE) -> dict:
+    from app.services import lead_autopilot
+    try:
+        lead_autopilot.update(payload.model_dump(exclude_none=True))
+    except lead_autopilot.AutopilotError as error:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, str(error)) from None
+    return lead_autopilot.overview()
+
+
+@router.post("/autopilot/run")
+def autopilot_run(principal: SessionPrincipal = OPERATE) -> dict:
+    from app.services import lead_autopilot
+    task_id = lead_autopilot.schedule(force=True, actor_id=principal.user.id)
+    if not task_id:
+        raise HTTPException(status.HTTP_400_BAD_REQUEST, "No active Market Researcher agent (Scout) to do the search.")
+    return {"task_id": task_id, **lead_autopilot.overview()}

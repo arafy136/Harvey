@@ -127,12 +127,14 @@
       canvas.height = Math.round(state.h * r);
       ctx.setTransform(r, 0, 0, r, 0, 0);
     }
+    state.tiny.width = Math.max(8, Math.round(state.glow.width / 3));
+    state.tiny.height = Math.max(8, Math.round(state.glow.height / 3));
     state.canvas.style.width = `${state.w}px`;
     state.canvas.style.height = `${state.h}px`;
   }
 
   const BUCKETS = 7;
-  const GLOW_SCALE = 0.16;          // the glow canvas is about a sixth of the size; scaling up blurs it
+  const GLOW_SCALE = 0.25;          // the glow canvas is about a sixth of the size; scaling up blurs it
   const buckets = Array.from({ length: BUCKETS }, () => []);
 
   function draw(now) {
@@ -177,11 +179,11 @@
       const k = (level + 1) / BUCKETS;
       const col = level >= BUCKETS - 2 ? c.hot : c.dot;
       ctx.fillStyle = `rgba(${col[0]},${col[1]},${col[2]},${(0.2 + k * 0.8).toFixed(3)})`;
-      gctx.fillStyle = `rgba(${c.glow[0]},${c.glow[1]},${c.glow[2]},${(k * 0.65).toFixed(3)})`;
+      gctx.fillStyle = `rgba(${c.glow[0]},${c.glow[1]},${c.glow[2]},${(k * 0.09).toFixed(3)})`;
       for (let i = 0; i < list.length; i += 3) {
         const s = list[i + 2];
         ctx.fillRect(list[i] - s / 2, list[i + 1] - s / 2, s, s);
-        if (level >= 2) gctx.fillRect(list[i] - s * 2, list[i + 1] - s * 2, s * 4, s * 4);
+        if (level >= 2 && (i / 3) % 2 === 0) gctx.fillRect(list[i] - s * 3, list[i + 1] - s * 3, s * 6, s * 6);
       }
     }
     // bloom: the glow layer is drawn at a small size and scaled up, which softens it like a blur
@@ -189,7 +191,16 @@
     ctx.globalCompositeOperation = "destination-over";
     ctx.imageSmoothingEnabled = true;
     ctx.imageSmoothingQuality = "high";
+    // soften once more: shrink the glow to a quarter, then scale both up (a cheap two-step blur)
+    const { tiny, tctx } = state;
+    tctx.clearRect(0, 0, tiny.width, tiny.height);
+    tctx.imageSmoothingEnabled = true;
+    tctx.imageSmoothingQuality = "high";
+    tctx.drawImage(state.glow, 0, 0, tiny.width, tiny.height);
+    ctx.drawImage(tiny, 0, 0, tiny.width, tiny.height, 0, 0, w, h);
+    ctx.globalAlpha = 0.7;
     ctx.drawImage(state.glow, 0, 0, state.glow.width, state.glow.height, 0, 0, w, h);
+    ctx.globalAlpha = 1;
     ctx.globalCompositeOperation = "source-over";
   }
 
@@ -215,6 +226,8 @@
     state.ctx = state.canvas.getContext("2d");
     state.glow = document.createElement("canvas");
     state.gctx = state.glow.getContext("2d");
+    state.tiny = document.createElement("canvas");
+    state.tctx = state.tiny.getContext("2d");
     core.append(state.canvas);
     state.points = buildBrain();
     state.colours = colours();

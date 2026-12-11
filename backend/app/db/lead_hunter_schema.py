@@ -2,7 +2,7 @@
 
 LEAD_HUNTER_TABLES = ("lead_hunter_settings", "lead_hunts")
 
-DEFAULT_MODEL = "codex"
+DEFAULT_MODEL = "local"   # Harvey's own web search plus the local AI; Codex and Gemini are optional
 
 
 def create_lead_hunter_tables(cursor):

@@ -733,3 +733,16 @@ html[data-theme="dark"] .hv-panel { background: rgba(9, 24, 48, .96); }
 .hv-settings label { display: grid; gap: 4px; margin-top: 8px; }
 .hv-settings .hv-check { display: flex; align-items: center; gap: 8px; }
 .hv-settings p.hv-note { margin: 8px 0 0; }
+
+.lh-auto-log ul{list-style:none;margin:.5rem 0 0;padding:0;display:grid;gap:.35rem;max-height:260px;overflow:auto}
+.lh-auto-log li{display:grid;gap:.1rem;font-size:.85rem;padding:.35rem .5rem;border-radius:8px;background:var(--os-soft,rgba(127,127,127,.08))}
+.lh-auto-log li.sent{border-left:3px solid var(--ok,#3fb27f)}
+.lh-auto-log .linkish{all:unset;cursor:pointer;text-decoration:underline;font-weight:600}
+#lh-auto-form .lh-row label{flex:1}
+#lh-auto-form .lh-check{display:flex;flex-direction:row;align-items:center;gap:.55rem}
+#lh-auto-form .lh-check input{width:auto;margin:0}
+.hv-hint{position:fixed;right:96px;bottom:40px;padding:.35rem .7rem;border-radius:999px;font-size:.8rem;
+  background:rgba(10,30,60,.85);color:#cfe8ff;border:1px solid rgba(90,170,255,.35);pointer-events:none;white-space:nowrap}
+.hv-hint kbd{font:inherit;font-weight:700;padding:0 .35rem;border-radius:4px;background:rgba(90,170,255,.25)}
+.hv-voice.hv-used .hv-hint{display:none}
+html.light .hv-hint,[data-theme="light"] .hv-hint{background:rgba(255,255,255,.92);color:#16406e}

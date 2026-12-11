@@ -45,7 +45,8 @@ CODEX = "codex"   # the owner's Codex CLI, signed in with their ChatGPT plan
 FALLBACK_MODELS = ("gemini-pro-latest", "gemini-3.1-pro-preview", CODEX)
 _OUT_OF_QUOTA = {}          # model -> time it ran out; skipped for a while so each step doesn't retry it
 _QUOTA_PAUSE = 15 * 60
-MODEL_CHOICES = (CODEX, "gemini-pro-latest", "gemini-3.1-pro-preview", "gemini-flash-latest", "gemini-3.8-flash")
+LOCAL = "local"   # Harvey's own web search plus the local AI (Ollama): no API, no cloud AI
+MODEL_CHOICES = (LOCAL, CODEX, "gemini-pro-latest", "gemini-3.1-pro-preview", "gemini-flash-latest", "gemini-3.8-flash")
 GENERIC_BOXES = {"info", "contact", "hello", "office", "admin", "reception", "enquiries", "inquiries", "mail",
                  "support", "sales", "team", "marketing", "help", "general", "careers", "jobs", "billing", "accounts"}
 WEBMAIL = {"gmail.com", "hotmail.com", "outlook.com", "yahoo.com", "icloud.com", "live.com", "aol.com",
@@ -92,13 +93,13 @@ def _db(sql, params=(), fetch=None):
 
 def model_choices():
     """The models the owner can pick; Gemini ones are left out while Gemini is switched off."""
-    return [m for m in MODEL_CHOICES if m == CODEX or not focus.is_off("gemini")]
+    return [m for m in MODEL_CHOICES if m in (LOCAL, CODEX) or not focus.is_off("gemini")]
 
 
 def get_settings():
     settings = _db("SELECT * FROM lead_hunter_settings WHERE id = 1", fetch="one")
     if settings and settings["model"] not in model_choices():
-        settings = {**settings, "model": CODEX}   # its model is switched off; Codex stands in
+        settings = {**settings, "model": LOCAL}   # its model is switched off; the local engine stands in
     return settings
 
 
@@ -373,6 +374,15 @@ def _note_queries(queries, on_note):
 def ask(prompt, *, search, model=None, on_note=lambda text: None):
     """Ask Gemini; returns (data, sources, model_used). Falls back to other models when one has no quota."""
     first = model or (get_settings() or {}).get("model") or DEFAULT_MODEL
+    if first == LOCAL:
+        # Fully local: Harvey's own web search and the local AI. Nothing falls back to a cloud service.
+        from app.services import local_research
+        on_note("Asking the local AI (on this PC)…")
+        try:
+            text, sources, queries = local_research.research(prompt, search=search, on_note=on_note)
+        except local_research.LocalResearchError as error:
+            raise LeadHunterError(str(error)) from None
+        return _parse_json(text), sources, LOCAL          # its searches were already shown as they ran
     chain = [first] + [m for m in FALLBACK_MODELS if m != first]
     if focus.is_off("gemini"):
         chain = [m for m in chain if m == CODEX]

@@ -27,10 +27,11 @@ function lhHost(url) { try { return new URL(url).hostname.replace(/^www\./, "");
 
 async function loadLeadHunter() {
   hunter.data = await request("/api/lead-hunter");
+  loadAutopilot().catch(() => {});
   const { hunts, settings, models } = hunter.data;
   const select = document.querySelector("#lh-model");
   if (!select.options.length) {
-    select.innerHTML = models.map((m) => `<option value="${escapeHtml(m)}">${m === "codex" ? "Codex (your ChatGPT plan)" : escapeHtml(m) + (m.includes("pro") ? " (needs Gemini billing)" : " (faster, weaker)")}</option>`).join("");
+    select.innerHTML = models.map((m) => `<option value="${escapeHtml(m)}">${m === "local" ? "Local AI on this PC (no API, no cloud)" : m === "codex" ? "Codex (your ChatGPT plan)" : escapeHtml(m) + (m.includes("pro") ? " (needs Gemini billing)" : " (faster, weaker)")}</option>`).join("");
     const form = document.querySelector("#lh-settings-form");
     for (const [key, value] of Object.entries(settings)) {
       const field = form.elements[key];
@@ -364,4 +365,48 @@ lhDetail.addEventListener("click", async (event) => {
       }
     } catch (error) { lhMessage(error.message, true); }
   }
+});
+
+
+/* Agents autopilot: Scout searches Freelancer on its own and sends the best jobs to Lead Hunter. */
+async function loadAutopilot(data) {
+  data = data || await request("/api/lead-hunter/autopilot");
+  const form = document.querySelector("#lh-auto-form");
+  const s = data.settings;
+  if (!form.contains(document.activeElement)) {
+    form.elements.enabled.checked = s.enabled;
+    for (const key of ["keywords", "every_hours", "max_per_run", "min_budget_usd", "max_age_hours"]) form.elements[key].value = s[key];
+  }
+  const state = !data.freelancer_connected ? "Connect Freelancer on the Accounts page first."
+    : !data.scout ? "No active Market Researcher agent."
+    : s.enabled ? `On · every ${s.every_hours} h${s.last_run_at ? " · last " + when(s.last_run_at) : ""}` : "Off";
+  document.querySelector("#lh-auto-state").textContent = state;
+  const rows = data.recent.slice(0, 15).map((r) => `<li class="${r.hunt_id ? "sent" : ""}">
+      ${r.hunt_id ? `<button type="button" class="linkish" data-lh="${r.hunt_id}">${escapeHtml(r.title)}</button>` : lhLink(r.url, r.title)}
+      <small>${escapeHtml(r.budget)} · ${escapeHtml(r.decision)}</small></li>`).join("");
+  view("#lh-auto-log").html = (s.last_summary ? `<p class="muted">${escapeHtml(s.last_summary)}</p>` : "")
+    + (rows ? `<ul>${rows}</ul>` : "");
+}
+
+document.querySelector("#lh-auto-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const f = event.target.elements;
+  const body = { enabled: f.enabled.checked, keywords: f.keywords.value };
+  for (const key of ["every_hours", "max_per_run", "min_budget_usd", "max_age_hours"]) body[key] = Number(f[key].value);
+  request("/api/lead-hunter/autopilot", { method: "PUT", body: JSON.stringify(body) })
+    .then((data) => { loadAutopilot(data); lhMessage(body.enabled ? "Autopilot is on. Scout will search Freelancer on its own." : "Autopilot saved (off)."); })
+    .catch((error) => lhMessage(error.message, true));
+});
+
+document.querySelector("#lh-auto-run").addEventListener("click", () => {
+  request("/api/lead-hunter/autopilot/run", { method: "POST" })
+    .then((data) => { loadAutopilot(data); lhMessage("Scout is searching Freelancer now. New jobs appear in Leads when found."); })
+    .catch((error) => lhMessage(error.message, true));
+});
+
+document.querySelector("#lh-auto-log").addEventListener("click", (event) => {
+  const item = event.target.closest("[data-lh]");
+  if (!item) return;
+  hunter.id = Number(item.dataset.lh);
+  loadLeadHunter().catch((error) => lhMessage(error.message, true));
 });
