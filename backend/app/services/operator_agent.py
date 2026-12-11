@@ -236,7 +236,8 @@ def _gemini(prompt, jpeg, should_stop=lambda: False):
     except Exception:
         key = None
     if not key:
-        raise OperatorError("Gemini is not configured. Add its API key on the Voice page.")
+        raise OperatorError("Gemini is switched off for now (focus mode). Its key is still saved." if focus.is_off("gemini")
+                            else "Gemini is not configured. Add its API key on the Voice page.")
     parts = [{"text": prompt}]
     if jpeg:
         parts.append({"inlineData": {"mimeType": "image/jpeg", "data": base64.b64encode(jpeg).decode()}})

@@ -46,7 +46,8 @@ def brain_status():
                   "note": None if reachable and model in models else
                   ("Ollama is switched off for now." if focus.is_off("ollama") else "Ollama is not running." if not reachable else f"Model {model} is not installed in Ollama.")},
         "gemini": {"available": gemini_service.has_key(), "model": GEMINI_MODEL,
-                   "note": None if gemini_service.has_key() else "Add a Gemini API key on the Voice page."},
+                   "note": None if gemini_service.has_key() else "Gemini is switched off for now (focus mode). Its key is still saved." if focus.is_off("gemini")
+                   else "Add a Gemini API key on the Voice page."},
         "rules": {"available": True, "model": None, "note": None},
     }
 
@@ -95,7 +96,8 @@ def _gemini(system, messages):
     except Exception:
         key = None
     if not key:
-        raise BrainError("Gemini is not configured. Add its API key on the Voice page.")
+        raise BrainError("Gemini is switched off for now (focus mode). Its key is still saved." if focus.is_off("gemini")
+                         else "Gemini is not configured. Add its API key on the Voice page.")
     contents = [{"role": "model" if m["role"] == "assistant" else "user", "parts": [{"text": m["content"]}]}
                 for m in messages]
     body = json.dumps({
