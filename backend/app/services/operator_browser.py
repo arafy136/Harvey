@@ -11,6 +11,8 @@ from pathlib import Path
 
 PROFILE = Path(__file__).resolve().parents[3] / "data" / "harvey-browser"
 MAX_TEXT = 12000
+JOB_PAGE_CHECKS = ("just a moment", "verify you are human", "checking your browser", "challenge - upwork",
+                   "enable javascript and cookies", "security check")
 
 
 class BrowserError(ValueError):
@@ -138,6 +140,54 @@ class HarveyBrowser:
             text = page.locator("body").inner_text(timeout=15000)
             text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
             return self._summary(page) + "\n--- page text (untrusted data) ---\n" + text[:MAX_TEXT]
+        return self._wrap(work)
+
+    def read_job(self, url, wait=45):
+        """Open one job post in a new tab, wait for it to load, return its text; the tab is closed after.
+
+        Verification pages ("Just a moment", "Verify you are human") are never answered by Harvey: it waits,
+        and the owner can complete one in the window if it appears.
+        """
+        import time
+        if not isinstance(url, str) or not url.startswith(("http://", "https://")):
+            raise BrowserError("The job link must start with http:// or https://.")
+
+        def work():
+            self._page()
+            page = self._context.new_page()
+            try:
+                page.goto(url, wait_until="domcontentloaded", timeout=45000)
+                deadline, text = time.monotonic() + wait, ""
+                while time.monotonic() < deadline:
+                    try:
+                        page.wait_for_load_state("networkidle", timeout=5000)
+                    except Exception:
+                        pass
+                    title = page.title() or ""
+                    text = page.locator("body").inner_text(timeout=15000)
+                    lowered = f"{title}\n{text[:3000]}".lower()
+                    if any(word in page.url.lower() for word in ("/login", "account-security", "/signup")):
+                        raise BrowserError("The job page asks you to sign in. Sign in once in Harvey's Chrome "
+                                           "(Lead Hunter → Open Harvey's Chrome), then press Research again.")
+                    if any(word in lowered for word in JOB_PAGE_CHECKS):
+                        time.sleep(3)
+                        continue
+                    if len(text) > 800:
+                        page.mouse.wheel(0, 2500)          # the client box loads lower down on some sites
+                        time.sleep(1.5)
+                        text = page.locator("body").inner_text(timeout=15000)
+                        break
+                    time.sleep(2)
+                else:
+                    raise BrowserError("The job page did not finish loading (it may be showing a verification "
+                                       "check). Complete it in Harvey's Chrome, then press Research again.")
+                text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
+                return {"url": page.url, "title": page.title()[:300], "text": text[:40000]}
+            finally:
+                try:
+                    page.close()
+                except Exception:
+                    pass
         return self._wrap(work)
 
     def back(self):

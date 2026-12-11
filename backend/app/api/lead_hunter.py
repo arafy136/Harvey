@@ -121,3 +121,9 @@ def export(fmt: str = Query(default="csv", pattern="^(csv|tsv)$"), ids: str = Qu
         return Response(body, media_type="text/plain; charset=utf-8")
     return Response("﻿" + body, media_type="text/csv; charset=utf-8",
                     headers={"Content-Disposition": 'attachment; filename="harvey-leads.csv"'})
+
+
+@router.post("/browser/open")
+def open_browser(site: str = Query(default="upwork", pattern="^(upwork|freelancer)$"), _: SessionPrincipal = OPERATE) -> dict:
+    """Open Harvey's Chrome on Upwork's or Freelancer's sign-in page, so job links can be read there."""
+    return {"message": _run(hunter.open_browser_for_sign_in, site)}

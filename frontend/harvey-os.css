@@ -620,9 +620,11 @@ html[data-theme="dark"] {
 }
 
 /* drifting colour fields */
-.os-aurora { position: fixed; inset: -10vmax; z-index: 0; overflow: hidden; pointer-events: none; filter: blur(70px); }
+/* No filter on this layer: a blurred full-screen layer is drawn in tiles by the desktop WebView, and the
+   tile edges showed as glowing blue stripes. The radial gradients are soft enough on their own. */
+.os-aurora { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
 .os-aurora span { position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; opacity: .55; animation: os-aurora 38s ease-in-out infinite alternate; }
-.os-aurora span:nth-child(1) { top: 2%; left: 4%; background: radial-gradient(circle, #7cc4ff 0%, transparent 68%); }
+.os-aurora span:nth-child(1) { top: 2%; left: 4%; background: radial-gradient(circle, #7cc4ff 0%, transparent 70%); }
 .os-aurora span:nth-child(2) { top: 30%; right: 0; background: radial-gradient(circle, #a8f0e6 0%, transparent 68%); animation-duration: 46s; animation-delay: -12s; }
 .os-aurora span:nth-child(3) { bottom: -6%; left: 26%; background: radial-gradient(circle, #ffd6b8 0%, transparent 66%); opacity: .45; animation-duration: 52s; animation-delay: -20s; }
 .os-aurora span:nth-child(4) { top: -8%; right: 24%; background: radial-gradient(circle, #c9c2ff 0%, transparent 66%); opacity: .4; animation-duration: 44s; animation-delay: -6s; }
@@ -687,4 +689,3 @@ html[data-theme="dark"] .os-core {
 .os-core .os-ring { z-index: 1; }
 
 @media (prefers-reduced-motion: reduce) { .os-aurora span { animation: none; } }
-@media (max-width: 760px) { .os-aurora { filter: blur(50px); } }

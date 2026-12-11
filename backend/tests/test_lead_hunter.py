@@ -85,6 +85,53 @@ class LeadHunterTests(unittest.TestCase):
             hunter.create_hunt("javascript:alert(1)", JOB, "", 1)
         self.assertEqual(hunter.create_hunt("", "", "Riva Stays", 1)["status"], "queued")
 
+    def test_a_link_alone_is_enough_and_harvey_reads_the_page(self):
+        page = {"url": "https://www.upwork.com/jobs/~01", "title": "Law firm banners - Upwork",
+                "text": "Find work\nMessages\nLaw firm banners\nPosted yesterday\n" + JOB + "\nAbout the client\n"
+                        "Payment method verified\nCanada\nCalgary 3:44 PM\nMember since Dec 11, 2026\nJob link\nCopy link"}
+        reader = mock.patch.object(hunter, "_open_in_harvey_chrome", return_value=page).start()
+        hunt = hunter.create_hunt("https://www.upwork.com/jobs/~01", "", "", 1)
+        hunter.research(hunt["id"])
+        hunt = hunter.get_hunt(hunt["id"])
+        reader.assert_called_once_with("https://www.upwork.com/jobs/~01")
+        self.assertEqual(hunt["status"], "ready", hunt["error"])
+        self.assertTrue(hunt["job_text"].startswith("Law firm banners"))
+        self.assertNotIn("Find work", hunt["job_text"])
+        self.assertNotIn("Member since", hunt["job_text"])
+        self.assertIn("Canada", hunt["client_info"])
+        self.assertNotIn("Copy link", hunt["client_info"])
+
+    def test_page_that_cannot_be_read_stops_with_the_reason(self):
+        mock.patch.object(hunter, "_open_in_harvey_chrome",
+                          side_effect=hunter.LeadHunterError("The job page asks you to sign in.")).start()
+        hunt = hunter.create_hunt("https://www.upwork.com/jobs/~02", "", "", 1)
+        hunter.research(hunt["id"])
+        hunt = hunter.get_hunt(hunt["id"])
+        self.assertEqual((hunt["status"], hunt["error"]), ("failed", "The job page asks you to sign in."))
+
+    def test_signed_out_upwork_page_asks_to_sign_in(self):
+        page = {"url": "https://www.upwork.com/jobs/~03", "title": "Upwork",
+                "text": "Upwork home\nFind work\nLog in\nSign up\nThis job is a private listing.\n" + JOB}
+        mock.patch.object(hunter, "_open_in_harvey_chrome", return_value=page).start()
+        with self.assertRaises(hunter.LeadHunterError) as caught:
+            hunter.fetch_job("https://www.upwork.com/jobs/~03")
+        self.assertIn("not signed in to Upwork", str(caught.exception))
+
+    def test_freelancer_falls_back_to_its_public_api(self):
+        mock.patch.object(hunter, "_open_in_harvey_chrome",
+                          side_effect=hunter.LeadHunterError("Chrome could not be started.")).start()
+        api = {"result": {"projects": [{"title": "Logo for bakery", "description": "We need a logo " * 20,
+                                        "jobs": [{"name": "Logo Design"}], "budget": {"minimum": 30, "maximum": 250},
+                                        "currency": {"code": "USD"}}]}}
+        response = mock.MagicMock()
+        response.__enter__.return_value.read.return_value = json.dumps(api).encode()
+        with mock.patch.object(hunter.urllib.request, "urlopen", return_value=response) as opened:
+            text, client = hunter.fetch_job("https://www.freelancer.com/projects/logo-design/Logo-for-bakery/details")
+        self.assertIn("seo_urls%5B%5D=logo-design%2FLogo-for-bakery", opened.call_args[0][0].full_url)
+        self.assertTrue(text.startswith("Logo for bakery"))
+        self.assertIn("Skills: Logo Design", text)
+        self.assertEqual(client, "")
+
     def test_deep_search_for_a_brand_with_no_public_footprint(self):
         prompts = []
 

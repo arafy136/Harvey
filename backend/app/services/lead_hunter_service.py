@@ -144,9 +144,8 @@ def create_hunt(job_url, job_text, company_hint, user_id, client_info=""):
     client_info = (client_info or "").strip()
     if job_url and not re.match(r"^https?://", job_url, re.I):
         raise LeadHunterError("The job link must start with http:// or https://.")
-    if len(job_text) < 40 and not company_hint:
-        raise LeadHunterError("Paste the full job post text (Harvey does not open Upwork itself), "
-                              "or at least give the company name.")
+    if len(job_text) < 40 and not company_hint and not job_url:
+        raise LeadHunterError("Give the job link, or paste the job post text.")
     hunt_id = _db("""INSERT INTO lead_hunts (job_url, job_text, client_info, company_name, created_by)
                      VALUES (?, ?, ?, ?, ?)""",
                   (job_url[:2000], job_text[:20000], client_info[:4000], company_hint[:200], user_id))
@@ -706,6 +705,104 @@ def _draft(hunt, settings):
     return model, subject, body
 
 
+# ---------------------------------------------------------------- reading the job from its link
+# Upwork refuses plain downloads (a verification page), so the job page is opened in Harvey's own Chrome,
+# where the owner is signed in, one page per link the owner gives. Freelancer has a public API for the
+# job itself (it hides the client), used when Chrome cannot read the page.
+
+CLIENT_HEADINGS = ("about the client", "about the employer", "about the buyer")
+CLIENT_END = ("job link", "copy link", "explore similar", "other open jobs", "similar jobs", "client's recent history",
+              "how it works", "related searches", "about upwork")
+
+
+def split_job_page(text, title=""):
+    """Separate the job post from the client box in a job page's text."""
+    lowered = text.lower()
+    start = 0
+    name = re.sub(r"\s*[-|]\s*(upwork|freelancer).*$", "", title or "", flags=re.I).strip()
+    if name and name.lower() in lowered:
+        start = lowered.index(name.lower())
+    client = ""
+    found = [lowered.find(h, start) for h in CLIENT_HEADINGS]
+    found = [i for i in found if i >= 0]
+    end = min(found) if found else len(text)
+    if found:
+        tail = text[end:end + 2500]
+        stops = [tail.lower().find(w) for w in CLIENT_END]
+        stops = [i for i in stops if i > 20]
+        client = tail[:min(stops) if stops else 900].strip()
+    return text[start:end].strip()[:15000], client[:2000]
+
+
+def _freelancer_job(url):
+    match = re.search(r"freelancer\.[a-z.]+/projects/([^/?#]+/[^/?#]+)", url, re.I)
+    if not match:
+        raise LeadHunterError("That Freelancer link does not point to a project.")
+    query = urllib.parse.urlencode({"seo_urls[]": match.group(1), "full_description": "true",
+                                    "job_details": "true", "compact": "true"})
+    request = urllib.request.Request(f"https://www.freelancer.com/api/projects/0.1/projects/?{query}",
+                                     headers={"User-Agent": web_checks.USER_AGENT})
+    with urllib.request.urlopen(request, timeout=30) as response:
+        projects = (json.loads(response.read(3_000_000)).get("result") or {}).get("projects") or []
+    if not projects:
+        raise LeadHunterError("Freelancer did not return that project (it may be closed or private).")
+    project = projects[0]
+    budget = project.get("budget") or {}
+    skills = ", ".join(j.get("name", "") for j in project.get("jobs") or [])
+    text = (f"{project.get('title', '')}\n\n{project.get('description', '')}\n\nSkills: {skills}\n"
+            f"Budget: {budget.get('minimum')} - {budget.get('maximum')} {(project.get('currency') or {}).get('code', '')}")
+    return text.strip(), ""
+
+
+def _open_in_harvey_chrome(url):
+    from app.services import operator_agent
+    try:
+        return operator_agent.WORKER.call(lambda executor: executor.browser.read_job(url), timeout=180)
+    except Exception as error:
+        raise LeadHunterError(str(error) or "Harvey's Chrome could not open the job page.") from None
+
+
+SIGNED_OUT = ("this job is a private listing", "log in to view", "sign up to see", "join upwork to see")
+SIGN_IN_MESSAGE = ("Harvey's Chrome is not signed in to {site}, so the job (or the client's details) is hidden. "
+                   "Press \"Open Harvey's Chrome for Upwork\", sign in once, then press Research again.")
+
+
+def _signed_out(host, text):
+    head = "\n".join(text.splitlines()[:40]).lower()
+    if any(word in text.lower()[:6000] for word in SIGNED_OUT):
+        return True
+    return "upwork." in host and "\nlog in\n" in f"\n{head}\n" and "\nsign up\n" in f"\n{head}\n"
+
+
+def fetch_job(url):
+    """Read the job post (and the client box) from its link. Returns (job_text, client_info)."""
+    host = urllib.parse.urlparse(url).hostname or ""
+    try:
+        page = _open_in_harvey_chrome(url)
+        if _signed_out(host, page["text"]):
+            raise LeadHunterError(SIGN_IN_MESSAGE.format(site="Freelancer" if "freelancer." in host else "Upwork"))
+        job_text, client = split_job_page(page["text"], page.get("title", ""))
+        if len(job_text) >= 200:
+            return job_text, client
+        problem = LeadHunterError("The job page opened but had almost no text.")
+    except LeadHunterError as error:
+        problem = error
+    if "freelancer." in host:
+        return _freelancer_job(url)
+    raise problem
+
+
+def open_browser_for_sign_in(site="upwork"):
+    """Open Harvey's Chrome on the site's sign-in page so the owner can sign in once."""
+    from app.services import operator_agent
+    pages = {"upwork": "https://www.upwork.com/ab/account-security/login",
+             "freelancer": "https://www.freelancer.com/login"}
+    try:
+        return operator_agent.open_harvey_browser(pages.get(site, pages["upwork"]))
+    except Exception as error:
+        raise LeadHunterError(str(error) or "Harvey's Chrome could not be opened.") from None
+
+
 # ---------------------------------------------------------------- deep search
 # Small and new brands often have no website and no named staff online. When the first pass finds nobody,
 # Harvey searches again the way the owner would by hand: many keyword variants (handles, founder, trademark
@@ -925,6 +1022,17 @@ def research(hunt_id):
     models = set()
     _save(hunt_id, status="researching", error="")
     try:
+        if len(hunt["job_text"].strip()) < 40 and hunt["job_url"]:
+            _log(hunt_id, "Opening the job link in Harvey's Chrome to read the post and the client's details.",
+                 "Reading the job page")
+            job_text, client = fetch_job(hunt["job_url"])
+            values = {"job_text": job_text[:20000]}
+            if client and not hunt.get("client_info"):
+                values["client_info"] = client
+            _save(hunt_id, **values)
+            hunt = get_hunt(hunt_id)
+            _log(hunt_id, f"Read the job post ({len(job_text)} characters)"
+                          + (f"; about the client: {client[:160]}" if client else "; no client details on the page."))
         _log(hunt_id, "Reading the job post.", "Reading the job post")
         job, _s, model = ask(_extract_prompt(hunt), search=False, on_note=note)
         models.add(model)
