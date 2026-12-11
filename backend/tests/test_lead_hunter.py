@@ -49,7 +49,7 @@ def fake_ask(prompt, *, search, model=None, on_note=lambda text: None):
                                                               {"name": "Bob Cooper", "email": "bcooper@mcleod-law.com"},
                                                               {"name": "Fake Person", "email": "fperson@mcleod-law.com"}]}}, \
             [{"title": "team", "url": "https://www.mcleod-law.com/professionals"}], "gemini-pro-latest"
-    if "Write a short cold email" in prompt:
+    if "Write a cold email" in prompt:
         return {"subject": "Promotional designs for McLeod Law", "body": "Hi Tammy,\n\nShort pitch.\n\nIf this isn't relevant, just reply and I won't follow up."}, [], "gemini-pro-latest"
     raise AssertionError("unexpected prompt")
 
@@ -136,6 +136,30 @@ class LeadHunterTests(unittest.TestCase):
         self.assertFalse(hunt["checks"]["no_public_contact"])
         # the brand is the store's domain, not the "Home Fragrance" collection
         self.assertNotIn("homefragrance", json.dumps(hunt["checks"].get("brand_domains", [])))
+
+    def test_drafts_follow_the_owner_style_and_settings(self):
+        hunter.update_settings(sender_name="Ray Reid", company_name="The Nova Tek", company_url="https://thenovatek.test/",
+                               always_include="30 days of free support", rates="About 75% of the client's budget",
+                               portfolio="https://example.test/work", opt_out=False)
+        settings = hunter.get_settings()
+        self.assertEqual((settings["company_name"], settings["opt_out"]), ("The Nova Tek", 0))
+        hunt = {"id": 0, "people": [], "chosen_person": 0, "company": {"company_name": "Elixir Manuka"},
+                "job": {"need": "Shopify setup", "budget": "$500"}, "job_text": "Shopify setup",
+                "job_url": "https://www.upwork.com/jobs/~1", "to_email": "sheida1358@gmail.test"}
+        self.assertEqual(hunter.greeting_name(hunt), ("Sheida", "a guess from their email address"))
+        prompt = hunter._draft_prompt(hunt, settings)
+        for text in ('"Greetings Sheida,"', "on Upwork", "Here's what I'd accommodate", "Fixed Price",
+                     "Estimated Turnaround", "30 days of free support", "The Nova Tek", "https://thenovatek.test/"):
+            self.assertIn(text, prompt)
+        self.assertNotIn("If this isn't relevant", prompt)
+        hunter.update_settings(opt_out=True)
+        self.assertIn("If this isn't relevant", hunter._draft_prompt(hunt, hunter.get_settings()))
+        # generic inboxes are never used as a name; a known person's name wins
+        self.assertEqual(hunter.greeting_name({**hunt, "to_email": "info2024@shop.test"}), ("", ""))
+        known = {**hunt, "people": [{"name": "Tammy Rousseau"}]}
+        self.assertEqual(hunter.greeting_name(known), ("Tammy", "their name"))
+        with self.assertRaises(hunter.LeadHunterError):
+            hunter.update_settings(company_url="javascript:alert(1)")
 
     def test_client_box_stops_before_job_activity(self):
         _job, client = hunter.split_job_page("Shop setup\nPosted 2 hours ago\nText\nAbout the client\nAustralia\n"

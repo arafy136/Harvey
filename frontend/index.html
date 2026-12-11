@@ -1328,11 +1328,15 @@
                 <summary><h3>Your pitch details</h3><small>Used in every draft. Fill these once.</small></summary>
                 <form id="lh-settings-form" class="lh-settings-form">
                   <label>AI model<select name="model" id="lh-model"></select></label>
-                  <label>Your name<input name="sender_name" maxlength="120" placeholder="Abdul Rafay"></label>
+                  <label>Your name<input name="sender_name" maxlength="120" placeholder="Ray Reid"></label>
+                  <label>Your company<input name="company_name" maxlength="120" placeholder="The Nova Tek"></label>
+                  <label>Company link<input name="company_url" type="url" maxlength="300" placeholder="https://thenovatek.com/"></label>
                   <label>Send from (Outlook account)<input name="sender_email" type="email" maxlength="254" placeholder="harvey@thenovatek.com"></label>
                   <label>Portfolio links<textarea name="portfolio" rows="2" maxlength="1000" placeholder="Behance, Dribbble, website…"></textarea></label>
                   <label>Services you offer<textarea name="services" rows="2" maxlength="1000" placeholder="Branding, logo design, websites, social media design…"></textarea></label>
-                  <label>Rates and availability<textarea name="rates" rows="2" maxlength="1000" placeholder="e.g. Logo from $150, websites from $600; 20 hrs/week"></textarea></label>
+                  <label>Price and turnaround <small>(a rule is fine)</small><textarea name="rates" rows="2" maxlength="1000" placeholder="e.g. Quote about 75% of the client's budget, in their currency. Shopify setups: 4–7 business days."></textarea></label>
+                  <label>Always include <small>(extras you add to every offer, when they fit)</small><textarea name="always_include" rows="3" maxlength="1500" placeholder="Mobile responsiveness and performance optimisation; basic on-page SEO; 30 days of free post-launch support"></textarea></label>
+                  <label class="lh-check"><input type="checkbox" name="opt_out" checked> Add a one-line opt-out at the end <small>(“If this isn't relevant, just reply and I won't follow up.”)</small></label>
                   <label>Signature<textarea name="signature" rows="3" maxlength="1000" placeholder="Abdul Rafay&#10;The Nova Tek | thenovatek.com"></textarea></label>
                   <label>One of your own emails that worked <small>(Harvey copies its tone and length)</small><textarea name="style_sample" rows="6" maxlength="6000"></textarea></label>
                   <button type="submit" class="button primary">Save</button>
@@ -1713,7 +1717,7 @@
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
-    <script src="lead-hunter.js?v=7" defer></script>
+    <script src="lead-hunter.js?v=8" defer></script>
     <script src="network-bg.js?v=3" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=2" defer></script>

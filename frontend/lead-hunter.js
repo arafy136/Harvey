@@ -32,7 +32,12 @@ async function loadLeadHunter() {
   if (!select.options.length) {
     select.innerHTML = models.map((m) => `<option value="${escapeHtml(m)}">${m === "codex" ? "Codex (your ChatGPT plan)" : escapeHtml(m) + (m.includes("pro") ? " (needs Gemini billing)" : " (faster, weaker)")}</option>`).join("");
     const form = document.querySelector("#lh-settings-form");
-    for (const [key, value] of Object.entries(settings)) if (form.elements[key]) form.elements[key].value = value || "";
+    for (const [key, value] of Object.entries(settings)) {
+      const field = form.elements[key];
+      if (!field) continue;
+      if (field.type === "checkbox") field.checked = Boolean(value);
+      else field.value = value || "";
+    }
     if (!settings.sender_name && !settings.portfolio) document.querySelector(".lh-settings").open = true;
   }
   view("#lh-list").html = hunts.length ? hunts.map((h) => `
@@ -161,6 +166,8 @@ function renderEmail(hunt, keepEdits) {
     : { to: hunt.to_email, subject: hunt.email_subject, body: hunt.email_body };
   return `<section class="os-card lh-email"><header class="os-card-head"><h3>Email draft</h3><small class="muted">${escapeHtml(hunt.model_used || "")}</small></header>
     <form id="lh-email-form">
+      ${hunt.checks?.greeting_name?.from === "a guess from their email address"
+        ? `<p class="lh-warn"><small>The greeting name "${escapeHtml(hunt.checks.greeting_name.name)}" is a guess from their email address. Check it before sending.</small></p>` : ""}
       <label>To<input name="to_email" type="email" maxlength="254" value="${escapeHtml(values.to || "")}"></label>
       <label>Subject<input name="email_subject" maxlength="200" value="${escapeHtml(values.subject || "")}"></label>
       <label>Message<textarea name="email_body" rows="14" maxlength="8000">${escapeHtml(values.body || "")}</textarea></label>
@@ -257,6 +264,7 @@ document.querySelector("#lh-form").addEventListener("submit", (event) => {
 document.querySelector("#lh-settings-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const values = Object.fromEntries(new FormData(event.target).entries());
+  values.opt_out = event.target.elements.opt_out.checked;
   lhAct(() => request("/api/lead-hunter/settings", { method: "PUT", body: JSON.stringify(values) }), "Saved. New drafts will use these details.");
 });
 

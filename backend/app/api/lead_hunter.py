@@ -45,6 +45,10 @@ class SettingsIn(Strict):
     services: str | None = Field(default=None, max_length=1000)
     rates: str | None = Field(default=None, max_length=1000)
     style_sample: str | None = Field(default=None, max_length=6000)
+    company_name: str | None = Field(default=None, max_length=120)
+    company_url: str | None = Field(default=None, max_length=300)
+    always_include: str | None = Field(default=None, max_length=1500)
+    opt_out: bool | None = None
 
 
 def _run(function, *args, **kwargs):
