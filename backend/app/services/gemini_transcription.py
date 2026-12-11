@@ -7,6 +7,7 @@ import keyring
 
 from app.services.gemini_service import ACCOUNT, MODEL, SERVICE
 from app.services.voice_service import VoiceServiceError
+from app.core import focus
 
 MAX_AUDIO_BYTES = 4 * 1024 * 1024
 SUPPORTED = {"audio/webm", "audio/ogg", "audio/wav", "audio/mp4", "audio/mpeg"}
@@ -17,7 +18,7 @@ def transcribe(audio, content_type):
     if content_type not in SUPPORTED or not audio or len(audio) > MAX_AUDIO_BYTES:
         raise VoiceServiceError("This recording is empty, too large, or in an unsupported format.")
     try:
-        key = keyring.get_password(SERVICE, ACCOUNT)
+        key = focus.secret(SERVICE, ACCOUNT)
     except Exception:
         key = None
     if not key:

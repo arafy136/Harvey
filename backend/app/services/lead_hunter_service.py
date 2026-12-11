@@ -35,6 +35,7 @@ import keyring
 from app.db.database import get_connection
 from app.db.lead_hunter_schema import DEFAULT_MODEL
 from app.services import web_checks
+from app.core import focus
 
 OUTBOX = Path(__file__).resolve().parents[3] / "data" / "outbox"
 CODEX_WORKDIR = Path(__file__).resolve().parents[3] / "data" / "codex-work"
@@ -89,14 +90,22 @@ def _db(sql, params=(), fetch=None):
         connection.close()
 
 
+def model_choices():
+    """The models the owner can pick; Gemini ones are left out while Gemini is switched off."""
+    return [m for m in MODEL_CHOICES if m == CODEX or not focus.is_off("gemini")]
+
+
 def get_settings():
-    return _db("SELECT * FROM lead_hunter_settings WHERE id = 1", fetch="one")
+    settings = _db("SELECT * FROM lead_hunter_settings WHERE id = 1", fetch="one")
+    if settings and settings["model"] not in model_choices():
+        settings = {**settings, "model": CODEX}   # its model is switched off; Codex stands in
+    return settings
 
 
 def update_settings(**values):
     allowed = {"model", "sender_name", "sender_email", "signature", "portfolio", "services", "rates", "style_sample"}
     values = {k: v for k, v in values.items() if k in allowed and v is not None}
-    if "model" in values and values["model"] not in MODEL_CHOICES:
+    if "model" in values and values["model"] not in model_choices():
         raise LeadHunterError("Choose one of the listed Gemini models.")
     if values:
         assignments = ", ".join(f"{k} = ?" for k in values)
@@ -229,7 +238,7 @@ def recover_interrupted():
 def _key():
     from app.services import gemini_service
     try:
-        key = keyring.get_password(gemini_service.SERVICE, gemini_service.ACCOUNT)
+        key = focus.secret(gemini_service.SERVICE, gemini_service.ACCOUNT)
     except Exception:
         key = None
     if not key:
@@ -354,6 +363,8 @@ def ask(prompt, *, search, model=None, on_note=lambda text: None):
     """Ask Gemini; returns (data, sources, model_used). Falls back to other models when one has no quota."""
     first = model or (get_settings() or {}).get("model") or DEFAULT_MODEL
     chain = [first] + [m for m in FALLBACK_MODELS if m != first]
+    if focus.is_off("gemini"):
+        chain = [m for m in chain if m == CODEX]
     now = time.monotonic()
     fresh = [m for m in chain if now - _OUT_OF_QUOTA.get(m, -_QUOTA_PAUSE) >= _QUOTA_PAUSE]
     chain = fresh or chain

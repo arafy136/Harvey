@@ -100,8 +100,22 @@ const pageViews = {
   company: document.querySelector("#detail-view"),
 };
 
+// Focus mode: pages the owner is not working on now are hidden (the list comes from /api/focus; empty = all).
+let focusPages = [];
+
+function pageAllowed(page) {
+  return !focusPages.length || focusPages.includes(page);
+}
+
+function applyFocus() {
+  for (const button of document.querySelectorAll("[data-page-nav]")) {
+    button.hidden = !pageAllowed(button.dataset.pageNav);
+  }
+}
+
 function setPage(page) {
   let activePage = page === "company" && !selectedCompany ? "pipeline" : page;
+  if (!pageAllowed(activePage)) activePage = "dashboard";
   if (["integrations", "accounts", "computer", "operator"].includes(activePage) && currentUser?.role !== "admin") {
     activePage = "dashboard";
   }
@@ -2026,6 +2040,12 @@ async function loadDashboard() {
   try {
     const user = await request("/auth/me");
     currentUser = user;
+    try {
+      focusPages = (await request("/api/focus")).visible_pages || [];
+    } catch {
+      focusPages = [];
+    }
+    applyFocus();
     document.querySelector("#user-email").textContent = user.email;
     document.querySelector("#user-role").textContent = user.role;
     setPage("dashboard");

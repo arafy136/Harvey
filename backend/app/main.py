@@ -23,6 +23,7 @@ from app.api.onboarding import router as onboarding_router
 from app.api.os_actions import router as os_actions_router
 from app.api.outreach import router as outreach_router
 from app.api.voice import router as voice_router
+from app.api.focus import router as focus_router
 from app.db.schema import initialize_database
 from app.services.agent_runtime import run_agent_scheduler
 from app.services.agent_service import ensure_builtin_team
@@ -84,6 +85,7 @@ app.include_router(onboarding_router)
 app.include_router(os_actions_router)
 app.include_router(outreach_router)
 app.include_router(voice_router)
+app.include_router(focus_router)
 
 
 @app.get("/")

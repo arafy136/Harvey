@@ -15,6 +15,7 @@ from email.utils import make_msgid
 import keyring
 
 from app.db.database import get_connection
+from app.core import focus
 
 
 KEYRING_SERVICE = "Harvey cPanel Mail"
@@ -228,7 +229,7 @@ def _connection_payload(row):
         "secret_configured": bool(
             row["provider"] == "cpanel_mail"
             and row["account_email"]
-            and keyring.get_password(KEYRING_SERVICE, row["account_email"])
+            and focus.secret(KEYRING_SERVICE, row["account_email"])
         ),
     }
 
@@ -315,7 +316,7 @@ def _get_live_cpanel_configuration(connection):
     """).fetchone()
     if not row or row["status"] != "connected":
         raise ValueError("Connect the cPanel mailbox before delivering approved outreach.")
-    password = keyring.get_password(KEYRING_SERVICE, row["account_email"])
+    password = focus.secret(KEYRING_SERVICE, row["account_email"])
     if not password:
         raise ValueError("The secure mailbox credential is unavailable. Reconnect the cPanel mailbox.")
     return json.loads(row["configuration_json"]), password

@@ -21,6 +21,7 @@ from app.db.database import get_connection
 from app.services.assistant_tools import LOCAL_ASSISTANT_TOOLS, run_read_tool
 from app.services.dashboard_service import get_dashboard_summary
 from app.services.prospect_service import list_companies
+from app.core import focus
 
 
 VOICE_KEYRING_SERVICE = "Harvey OpenAI Voice"
@@ -173,6 +174,8 @@ def _local_voice_preferences(connection):
 def _ollama_models():
     """Check the local-only runtime without sending any data off this PC."""
 
+    if focus.is_off("ollama"):
+        return False, set()
     request = urllib.request.Request(f"{LOCAL_OLLAMA_URL}/api/tags", method="GET")
     try:
         with urllib.request.urlopen(request, timeout=2) as response:
@@ -242,7 +245,7 @@ def get_voice_status():
 
     try:
         configured = bool(
-            keyring.get_password(VOICE_KEYRING_SERVICE, VOICE_KEYRING_ACCOUNT)
+            focus.secret(VOICE_KEYRING_SERVICE, VOICE_KEYRING_ACCOUNT)
         )
     except Exception:
         configured = False
@@ -602,6 +605,8 @@ def _local_chat_request_body(message, model, *, stream, messages=None, use_tools
 
 
 def _local_chat_request(message, model, *, stream, messages=None, use_tools=False):
+    if focus.is_off("ollama"):
+        raise VoiceServiceError("Ollama is switched off for now.")
     return urllib.request.Request(
         f"{LOCAL_OLLAMA_URL}/api/chat",
         data=_local_chat_request_body(message, model, stream=stream, messages=messages, use_tools=use_tools),
@@ -835,7 +840,7 @@ async def create_realtime_sdp_answer(sdp_offer, user_id):
     if not status["configured"]:
         raise VoiceServiceError("AI voice is not configured yet.")
     try:
-        api_key = keyring.get_password(VOICE_KEYRING_SERVICE, VOICE_KEYRING_ACCOUNT)
+        api_key = focus.secret(VOICE_KEYRING_SERVICE, VOICE_KEYRING_ACCOUNT)
     except Exception as error:
         raise VoiceServiceError("Harvey could not access the local AI credential vault.") from error
     if not api_key:

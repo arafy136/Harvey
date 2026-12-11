@@ -56,7 +56,7 @@ def _run(function, *args, **kwargs):
 
 @router.get("")
 def overview(_: SessionPrincipal = OPERATE) -> dict:
-    return {"settings": hunter.get_settings(), "models": list(hunter.MODEL_CHOICES), "hunts": hunter.list_hunts(),
+    return {"settings": hunter.get_settings(), "models": hunter.model_choices(), "hunts": hunter.list_hunts(),
             "columns": list(hunter.COLUMNS)}
 
 

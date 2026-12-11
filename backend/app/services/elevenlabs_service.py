@@ -4,6 +4,7 @@ import urllib.error
 import urllib.request
 import keyring
 from app.services.voice_service import VoiceServiceError, _safe_api_key
+from app.core import focus
 
 SERVICE = "Harvey ElevenLabs Voice"
 ACCOUNT = "api-key"
@@ -23,7 +24,7 @@ def save_key(key):
 
 def configured():
     try:
-        return bool(keyring.get_password(SERVICE, ACCOUNT))
+        return bool(focus.secret(SERVICE, ACCOUNT))
     except Exception:
         return False
 
@@ -34,7 +35,7 @@ def speak(text, voice_id=VOICE_ID):
     if not isinstance(text, str) or not text.strip() or len(text) > 1500:
         raise VoiceServiceError("Speech text must contain between 1 and 1500 characters.")
     try:
-        key = keyring.get_password(SERVICE, ACCOUNT)
+        key = focus.secret(SERVICE, ACCOUNT)
     except Exception:
         key = None
     if not key:

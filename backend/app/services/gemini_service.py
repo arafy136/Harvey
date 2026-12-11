@@ -6,6 +6,7 @@ import urllib.request
 import keyring
 
 from app.services.voice_service import VoiceServiceError, _safe_api_key, _local_instructions
+from app.core import focus
 
 SERVICE = "Harvey Gemini Voice"
 ACCOUNT = "api-key"
@@ -23,14 +24,14 @@ def save_key(key):
 
 def has_key():
     try:
-        return bool(keyring.get_password(SERVICE, ACCOUNT))
+        return bool(focus.secret(SERVICE, ACCOUNT))
     except Exception:
         return False
 
 
 def generate(message):
     try:
-        key = keyring.get_password(SERVICE, ACCOUNT)
+        key = focus.secret(SERVICE, ACCOUNT)
     except Exception:
         key = None
     if not key:

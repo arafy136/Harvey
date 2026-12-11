@@ -9,6 +9,7 @@ from app.services import operator_agent as op
 from app.services import operator_pc as pc
 from app.services import tunnel_service as tunnel
 from app.services.auth_service import SessionPrincipal
+from app.core import focus
 
 router = APIRouter(prefix="/api/operator", tags=["operator"])
 ADMIN = Depends(require_permission(Permission.APPROVE_SYSTEM_ACTIONS))
@@ -63,7 +64,7 @@ def _gemini_ready():
     import keyring
     from app.services import gemini_service
     try:
-        return bool(keyring.get_password(gemini_service.SERVICE, gemini_service.ACCOUNT))
+        return bool(focus.secret(gemini_service.SERVICE, gemini_service.ACCOUNT))
     except Exception:
         return False
 

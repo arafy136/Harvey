@@ -22,6 +22,7 @@ import keyring
 from app.db.database import get_connection
 from app.services import operator_pc as pc
 from app.services.operator_browser import BrowserError, HarveyBrowser
+from app.core import focus
 
 GEMINI_MODEL = "gemini-3-flash-preview"
 FALLBACK_MODEL = "gemini-2.5-flash"
@@ -231,7 +232,7 @@ class Executor:
 def _gemini(prompt, jpeg, should_stop=lambda: False):
     from app.services import gemini_service
     try:
-        key = keyring.get_password(gemini_service.SERVICE, gemini_service.ACCOUNT)
+        key = focus.secret(gemini_service.SERVICE, gemini_service.ACCOUNT)
     except Exception:
         key = None
     if not key:

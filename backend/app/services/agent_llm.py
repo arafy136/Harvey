@@ -12,6 +12,7 @@ import urllib.request
 import keyring
 
 from app.db.database import get_connection
+from app.core import focus
 
 OLLAMA_URL = "http://127.0.0.1:11434"
 GEMINI_MODEL = "gemini-3-flash-preview"
@@ -38,10 +39,12 @@ def brain_status():
     from app.services import gemini_service
     reachable, models = _ollama_models()
     model = _local_model()
+    if focus.is_off("ollama"):
+        reachable, models = False, set()
     return {
         "local": {"available": reachable and model in models, "model": model,
                   "note": None if reachable and model in models else
-                  ("Ollama is not running." if not reachable else f"Model {model} is not installed in Ollama.")},
+                  ("Ollama is switched off for now." if focus.is_off("ollama") else "Ollama is not running." if not reachable else f"Model {model} is not installed in Ollama.")},
         "gemini": {"available": gemini_service.has_key(), "model": GEMINI_MODEL,
                    "note": None if gemini_service.has_key() else "Add a Gemini API key on the Voice page."},
         "rules": {"available": True, "model": None, "note": None},
@@ -66,6 +69,8 @@ def _parse(text):
 
 
 def _ollama(system, messages):
+    if focus.is_off("ollama"):
+        raise BrainError("Ollama is switched off for now.")
     body = json.dumps({
         "model": _local_model(), "stream": False, "format": "json", "think": False, "keep_alive": "30m",
         "options": {"temperature": 0.2, "num_ctx": 4096, "num_predict": 600},
@@ -86,7 +91,7 @@ def _ollama(system, messages):
 def _gemini(system, messages):
     from app.services import gemini_service
     try:
-        key = keyring.get_password(gemini_service.SERVICE, gemini_service.ACCOUNT)
+        key = focus.secret(gemini_service.SERVICE, gemini_service.ACCOUNT)
     except Exception:
         key = None
     if not key:

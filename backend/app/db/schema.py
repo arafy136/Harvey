@@ -2,6 +2,7 @@
 from app.db.agent_schema import create_agent_tables
 from app.db.database import get_connection
 from app.db.desktop_schema import create_desktop_tables
+from app.core.focus import create_focus_table
 from app.db.lead_hunter_schema import create_lead_hunter_tables
 from app.db.operator_schema import create_operator_tables
 
@@ -993,6 +994,7 @@ def initialize_database():
         create_desktop_tables(cursor)
         create_operator_tables(cursor)
         create_lead_hunter_tables(cursor)
+        create_focus_table(cursor)
         connection.commit()
         print("Harvey database tables initialized successfully.")
 
