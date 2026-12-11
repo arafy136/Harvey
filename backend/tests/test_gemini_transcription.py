@@ -9,6 +9,12 @@ from app.services.voice_service import VoiceServiceError
 
 
 class GeminiTranscriptionTests(unittest.TestCase):
+    def setUp(self):
+        # Never read the owner's real database: treat every service as switched on.
+        everything_on = patch("app.core.focus.settings", return_value={"switched_off": [], "visible_pages": []})
+        everything_on.start()
+        self.addCleanup(everything_on.stop)
+
     def test_rejects_empty_invalid_and_oversized_audio(self):
         for audio, mime in [(b'', 'audio/webm'), (b'voice', 'text/plain'), (b'x' * (MAX_AUDIO_BYTES + 1), 'audio/webm')]:
             with self.assertRaises(VoiceServiceError):

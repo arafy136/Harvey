@@ -101,6 +101,48 @@ class LeadHunterTests(unittest.TestCase):
         self.assertEqual(hunter.get_hunt(hunt["id"])["status"], "ready")
         reader.assert_not_called()          # Harvey never opens Upwork itself
 
+    def test_a_store_named_in_the_post_is_trusted_and_its_policy_email_offered(self):
+        prompts = []
+
+        def store_ask(prompt, *, search, model=None, on_note=lambda text: None):
+            prompts.append(prompt)
+            if "pull out what identifies" in prompt:
+                return {"company_names": [], "brand_names": ["Home Fragrance"], "websites_mentioned": ["elixirmanuka.com"],
+                        "industry": "home fragrance", "need": "Shopify setup"}, [], "codex"
+            if "Find the business that posted" in prompt:
+                return {"company_name": None, "website": "https://elixirmanuka.com/", "confidence": "low"}, [], "codex"
+            if "who decides on this kind of work" in prompt or "Search much harder" in prompt:
+                return {"people": [], "email_format": {}}, [], "codex"
+            return {"subject": "Shopify setup", "body": "Hi,\n\nPitch."}, [], "codex"
+
+        store = {"pages": [{"url": "https://elixirmanuka.com/", "title": "My Store", "text": "Manuka honey AUD 70"},
+                           {"url": "https://elixirmanuka.com/policies/privacy-policy", "title": "Privacy policy",
+                            "text": "please email us at owner1358@gmail.test"}],
+                 "emails": ["owner1358@gmail.test"],
+                 "email_pages": {"owner1358@gmail.test": "https://elixirmanuka.com/policies/privacy-policy"},
+                 "phones": [], "socials": {}}
+        mock.patch.object(hunter, "ask", side_effect=store_ask).start()
+        mock.patch.object(web_checks, "crawl_site", return_value=store).start()
+        hunt = hunter.create_hunt("", "I have an existing Australian Shopify store (elixirmanuka.com) and need setup. " * 2, "", 1)
+        hunter.research(hunt["id"])
+        hunt = hunter.get_hunt(hunt["id"])
+        self.assertEqual(hunt["status"], "ready", hunt["error"])
+        self.assertEqual(hunt["website"], "https://elixirmanuka.com/")
+        self.assertEqual(hunt["checks"]["website_reason"], "named in the job post")
+        inbox = hunt["checks"]["company_emails"][0]
+        self.assertEqual(inbox["address"], "owner1358@gmail.test")
+        self.assertIn("privacy", inbox["note"])
+        self.assertEqual(hunt["to_email"], "owner1358@gmail.test")
+        self.assertFalse(hunt["checks"]["no_public_contact"])
+        # the brand is the store's domain, not the "Home Fragrance" collection
+        self.assertNotIn("homefragrance", json.dumps(hunt["checks"].get("brand_domains", [])))
+
+    def test_client_box_stops_before_job_activity(self):
+        _job, client = hunter.split_job_page("Shop setup\nPosted 2 hours ago\nText\nAbout the client\nAustralia\n"
+                                             "Member since Aug 8, 2023\nActivity on this job\nProposals (50+)")
+        self.assertIn("Member since Aug 8, 2023", client)
+        self.assertNotIn("Proposals", client)
+
     def test_an_upwork_link_alone_asks_for_the_pasted_page(self):
         with self.assertRaises(hunter.LeadHunterError) as caught:
             hunter.create_hunt("https://www.upwork.com/jobs/~02", "", "", 1)

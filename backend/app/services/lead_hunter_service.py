@@ -679,9 +679,22 @@ def _build_contacts(people, checks, company):
             "phone": (person.get("phone") or "").strip(), "sources": sources[:6], "verified": bool(sources),
             "emails": emails[:8],
         })
-    generic = [{"address": e, "kind": "company", "note": "General company inbox on the website."}
-               for e in site_emails if e.split("@")[0] in GENERIC_BOXES][:3]
-    return result, generic
+    taken = {e["address"] for person in result for e in person["emails"]}
+    where = {k.lower(): v for k, v in (site.get("email_pages") or {}).items()}
+    generic = []
+    for address in site_emails:
+        if address in taken:
+            continue
+        page = where.get(address, "")
+        published = any(word in page.lower() for word in ("/policies/", "contact", "about"))
+        if address.split("@")[0] in GENERIC_BOXES:
+            generic.append({"address": address, "kind": "company", "source": page,
+                            "note": "General company inbox on the website."})
+        elif published or len(site_emails) == 1:
+            generic.append({"address": address, "kind": "company", "source": page,
+                            "note": "The business's own contact email, published on its website"
+                                    + (" (privacy / contact policy)." if "/policies/" in page else ".")})
+    return result, generic[:3]
 
 
 def _read_person_pages(hunt_id, people, checks):
@@ -728,7 +741,7 @@ def _draft(hunt, settings):
 # Freelancer's public API (it hides the client). Other public job pages are opened in Harvey's Chrome.
 
 CLIENT_HEADINGS = ("about the client", "about the employer", "about the buyer")
-CLIENT_END = ("job link", "copy link", "explore similar", "other open jobs", "similar jobs", "client's recent history",
+CLIENT_END = ("activity on this job", "job link", "copy link", "explore similar", "other open jobs", "similar jobs", "client's recent history",
               "how it works", "related searches", "about upwork")
 
 
@@ -837,8 +850,10 @@ TRADE_WORDS = {
 
 def _brand_names(hunt, job, company):
     names = []
-    for value in [hunt.get("company_name"), company.get("company_name"), *(job.get("company_names") or []),
-                  *(job.get("brand_names") or [])[:1]]:
+    # A domain the client gave is the surest name; collection or product names are not the brand.
+    labels = [web_checks.domain_of(w).split(".")[0] for w in job.get("websites_mentioned") or [] if w]
+    extra = labels if labels else (job.get("brand_names") or [])[:1]
+    for value in [hunt.get("company_name"), company.get("company_name"), *(job.get("company_names") or []), *extra]:
         value = re.sub(r"\s+", " ", str(value or "")).strip()
         if value and len(value) > 2 and value.lower() not in {n.lower() for n in names}:
             names.append(value)
@@ -1016,12 +1031,26 @@ def _merge_company(company, extra):
     return merged
 
 
-def _confirm_website(hunt_id, checks, names):
-    """Keep the website only if its pages carry the brand name; otherwise it is someone else's domain."""
+def _named_in_post(domain, job, job_text):
+    """The client wrote this domain in the job post themselves (e.g. 'my store (example.com)')."""
+    if not domain:
+        return False
+    mentioned = {web_checks.domain_of(w) for w in job.get("websites_mentioned") or [] if w}
+    return domain in mentioned or re.search(rf"(?<![a-z0-9.-]){re.escape(domain)}\b", job_text or "", re.I) is not None
+
+
+def _confirm_website(hunt_id, checks, names, job=None, job_text=""):
+    """Keep the website if the client named it in the post, or if its pages carry the brand name;
+    otherwise it is someone else's domain."""
     site = checks.get("site") or {}
     if not site.get("pages"):
         checks["website_status"] = "none"
         return ""
+    domain = web_checks.domain_of(site["pages"][0]["url"])
+    if _named_in_post(domain, job or {}, job_text):
+        checks["website_status"] = "confirmed"
+        checks["website_reason"] = "named in the job post"
+        return site["pages"][0]["url"]
     if _site_matches(site, names):
         checks["website_status"] = "confirmed"
         return site["pages"][0]["url"]
@@ -1065,7 +1094,7 @@ def research(hunt_id):
 
         _save(hunt_id, stage="Checking domain and website")
         checks, website = _local_checks(hunt_id, company, job)
-        website = _confirm_website(hunt_id, checks, names)
+        website = _confirm_website(hunt_id, checks, names, job, hunt['job_text'])
         if not website:
             checks["brand_domains"] = _probe_brand_domains(
                 hunt_id, names, job, hunt.get("client_info") or "", skip={d["domain"] for d in checks["domains"]})
@@ -1075,7 +1104,7 @@ def research(hunt_id):
                 company = {**company, "website": f"https://{match['domain']}"}
                 checks2, _w = _local_checks(hunt_id, company, {"websites_mentioned": []})
                 checks.update(site=checks2.get("site") or {}, domains=checks["domains"] + checks2["domains"])
-                website = _confirm_website(hunt_id, checks, names)
+                website = _confirm_website(hunt_id, checks, names, job, hunt['job_text'])
         _save(hunt_id, checks=checks, website=website[:500])
 
         _log(hunt_id, "Searching for the person who decides on this work.", "Finding the decision maker")
@@ -1100,7 +1129,7 @@ def research(hunt_id):
             if company.get("website") and not website:
                 checks2, _w = _local_checks(hunt_id, company, {"websites_mentioned": []})
                 checks.update(site=checks2.get("site") or {}, domains=checks["domains"] + checks2["domains"])
-                website = _confirm_website(hunt_id, checks, names)
+                website = _confirm_website(hunt_id, checks, names, job, hunt['job_text'])
             _save(hunt_id, company=company, website=website[:500])
 
         _read_person_pages(hunt_id, people_found, checks)

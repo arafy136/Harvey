@@ -8,6 +8,12 @@ from app.services.voice_service import VoiceServiceError
 
 
 class ElevenLabsTests(unittest.TestCase):
+    def setUp(self):
+        # Never read the owner's real database: treat every service as switched on.
+        everything_on = patch("app.core.focus.settings", return_value={"switched_off": [], "visible_pages": []})
+        everything_on.start()
+        self.addCleanup(everything_on.stop)
+
     @patch('app.services.elevenlabs_service.keyring.set_password')
     def test_key_goes_to_vault(self, save):
         key = 'test-key-with-sufficient-length'

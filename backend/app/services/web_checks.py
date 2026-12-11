@@ -188,8 +188,14 @@ def read_page(url):
             "phones": sorted(phones)[:12], "socials": socials, "links": links}
 
 
-def crawl_site(website, max_pages=6):
-    """The homepage plus the pages most likely to name people: team, about, contact, leadership."""
+# Pages most sites and shop platforms keep at fixed addresses; a store's privacy policy and contact
+# information usually give the owner's contact email, business name and address (Shopify fills them in).
+STANDARD_PAGES = ("/policies/contact-information", "/policies/privacy-policy", "/pages/contact", "/contact",
+                  "/pages/about", "/about")
+
+
+def crawl_site(website, max_pages=8):
+    """The homepage plus the pages most likely to name people or the owner: team, about, contact, policies."""
     site_domain = domain_of(website)
     home = read_page(website if "://" in website else "https://" + website)
     pages = [home]
@@ -200,19 +206,31 @@ def crawl_site(website, max_pages=6):
         path = urllib.parse.urlsplit(link).path.lower()
         if any(word in path for word in PAGE_WORDS) and link.split("#")[0] not in wanted:
             wanted.append(link.split("#")[0])
-    for link in sorted(wanted, key=len)[: max_pages - 1]:
+    base = f"{urllib.parse.urlsplit(home['url']).scheme}://{urllib.parse.urlsplit(home['url']).netloc}"
+    standard = [base + path for path in STANDARD_PAGES]
+    picked = sorted(wanted, key=len)[: max(1, max_pages - 1 - 3)]
+    picked += [u for u in standard if u not in picked]
+    for link in picked:
+        if len(pages) >= max_pages:
+            break
         try:
-            pages.append(read_page(link))
+            page = read_page(link)
         except CheckError:
             continue
+        if domain_of(page["url"]) == site_domain and all(p["url"] != page["url"] for p in pages):
+            pages.append(page)
     emails = sorted({e for p in pages for e in p["emails"]})
+    email_pages = {}
+    for p in pages:
+        for e in p["emails"]:
+            email_pages.setdefault(e, p["url"])
     phones = sorted({ph for p in pages for ph in p["phones"]})
     socials = {}
     for p in pages:
         for name, url in p["socials"].items():
             socials.setdefault(name, url)
     return {"pages": [{"url": p["url"], "title": p["title"], "text": p["text"][:8000]} for p in pages],
-            "emails": emails, "phones": phones, "socials": socials}
+            "emails": emails, "email_pages": email_pages, "phones": phones, "socials": socials}
 
 
 def check_domain(domain):
