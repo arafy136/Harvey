@@ -623,7 +623,9 @@ html[data-theme="dark"] {
 /* No filter on this layer: a blurred full-screen layer is drawn in tiles by the desktop WebView, and the
    tile edges showed as glowing blue stripes. The radial gradients are soft enough on their own. */
 .os-aurora { position: fixed; inset: 0; z-index: 0; overflow: hidden; pointer-events: none; }
-.os-aurora span { position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; opacity: .55; animation: os-aurora 38s ease-in-out infinite alternate; }
+/* The fields stay still: when they moved, every glass panel above them had to re-blur its backdrop on every
+   frame, which kept more than a CPU core busy and slowed speech recognition and the local AI. */
+.os-aurora span { position: absolute; width: 46vmax; height: 46vmax; border-radius: 50%; opacity: .55; }
 .os-aurora span:nth-child(1) { top: 2%; left: 4%; background: radial-gradient(circle, #7cc4ff 0%, transparent 70%); }
 .os-aurora span:nth-child(2) { top: 30%; right: 0; background: radial-gradient(circle, #a8f0e6 0%, transparent 68%); animation-duration: 46s; animation-delay: -12s; }
 .os-aurora span:nth-child(3) { bottom: -6%; left: 26%; background: radial-gradient(circle, #ffd6b8 0%, transparent 66%); opacity: .45; animation-duration: 52s; animation-delay: -20s; }
@@ -633,6 +635,8 @@ html[data-theme="dark"] .os-aurora span:nth-child(1) { background: radial-gradie
 html[data-theme="dark"] .os-aurora span:nth-child(2) { background: radial-gradient(circle, #0f8f9a 0%, transparent 68%); }
 html[data-theme="dark"] .os-aurora span:nth-child(3) { background: radial-gradient(circle, #3b2a8f 0%, transparent 66%); }
 html[data-theme="dark"] .os-aurora span:nth-child(4) { background: radial-gradient(circle, #14508f 0%, transparent 66%); }
+/* Animations pause while Harvey's window is in the background or Harvey is listening or thinking. */
+html.motion-paused *, html.motion-paused *::before, html.motion-paused *::after { animation-play-state: paused !important; }
 @keyframes os-aurora {
   0% { transform: translate(0, 0) scale(1); }
   50% { transform: translate(8vmax, 5vmax) scale(1.12); }
@@ -689,3 +693,43 @@ html[data-theme="dark"] .os-core {
 .os-core .os-ring { z-index: 1; }
 
 @media (prefers-reduced-motion: reduce) { .os-aurora span { animation: none; } }
+
+/* ---------------------------------------------------------------- Harvey voice orb (voice-os.js) */
+.hv-voice { position: fixed; right: 22px; bottom: 22px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; --hv-level: 0; }
+.hv-orb { position: relative; width: 62px; height: 62px; border: 0; border-radius: 50%; cursor: pointer; padding: 0;
+  background: radial-gradient(circle at 35% 30%, #bfeaff 0%, var(--os-accent) 46%, #0a3f8f 100%);
+  box-shadow: 0 10px 30px rgba(var(--os-accent-rgb), .45), inset 0 1px 0 rgba(255,255,255,.6); transition: transform .15s ease; }
+.hv-orb:hover { transform: scale(1.05); }
+.hv-orb:focus-visible { outline: 3px solid rgba(var(--os-accent-rgb), .6); outline-offset: 4px; }
+.hv-core { position: absolute; inset: 21px; border-radius: 50%; background: rgba(255,255,255,.92);
+  box-shadow: 0 0 12px rgba(255,255,255,.8); transform: scale(calc(.7 + var(--hv-level) * .9)); transition: transform .08s linear; }
+.hv-ring { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid rgba(var(--os-accent-rgb), .0); }
+.hv-voice[data-state="listening"] .hv-ring { border-color: rgba(var(--os-accent-rgb), .7); transform: scale(calc(1 + var(--hv-level) * .35)); }
+.hv-voice[data-state="standby"] .hv-ring { border-color: rgba(var(--os-accent-rgb), .35); border-style: dashed; }
+.hv-voice[data-state="thinking"] .hv-ring { border-color: rgba(var(--os-accent-rgb), .8) transparent rgba(var(--os-accent-rgb), .8) transparent; animation: hv-spin .9s linear infinite; }
+html.motion-paused .hv-voice[data-state="thinking"] .hv-ring { animation-play-state: running !important; }
+.hv-voice[data-state="speaking"] .hv-core { animation: hv-talk .5s ease-in-out infinite alternate; }
+html.motion-paused .hv-voice[data-state="speaking"] .hv-core { animation-play-state: running !important; }
+@keyframes hv-spin { to { transform: rotate(360deg); } }
+@keyframes hv-talk { from { transform: scale(.65); } to { transform: scale(.95); } }
+.hv-panel { width: min(380px, calc(100vw - 44px)); max-height: min(560px, calc(100vh - 120px)); display: flex; flex-direction: column; gap: 10px;
+  padding: 14px 16px; border-radius: 18px; border: 1px solid var(--os-border); background: var(--os-surface, rgba(255,255,255,.92));
+  box-shadow: var(--os-shadow); color: inherit; }
+html[data-theme="dark"] .hv-panel { background: rgba(9, 24, 48, .96); }
+.hv-panel header { display: flex; align-items: center; gap: 10px; }
+.hv-panel header strong { font-size: 15px; }
+.hv-state { margin-left: auto; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--os-accent); }
+.hv-close { border: 0; background: none; color: inherit; font-size: 20px; line-height: 1; cursor: pointer; opacity: .7; }
+.hv-log { min-height: 60px; max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 6px; }
+.hv-log p { margin: 0; padding: 7px 10px; border-radius: 12px; font-size: 14px; line-height: 1.4; max-width: 92%; }
+.hv-you { align-self: flex-end; background: rgba(var(--os-accent-rgb), .14); }
+.hv-harvey { align-self: flex-start; background: rgba(127, 127, 127, .12); }
+.hv-note, .hv-help { font-size: 12px; opacity: .75; }
+.hv-error { align-self: flex-start; background: rgba(220, 60, 60, .14); }
+.hv-faded { opacity: .45; }
+.hv-type { display: flex; gap: 8px; }
+.hv-type input { flex: 1; min-width: 0; }
+.hv-settings { font-size: 13px; }
+.hv-settings label { display: grid; gap: 4px; margin-top: 8px; }
+.hv-settings .hv-check { display: flex; align-items: center; gap: 8px; }
+.hv-settings p.hv-note { margin: 8px 0 0; }

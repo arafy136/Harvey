@@ -119,19 +119,20 @@
 
   function size() {
     const box = state.canvas.parentElement.getBoundingClientRect();
-    state.ratio = Math.min(window.devicePixelRatio || 1, 2);
+    state.ratio = Math.min(window.devicePixelRatio || 1, 1.5);
     state.w = Math.max(160, box.width);
     state.h = Math.max(140, box.height);
-    for (const [canvas, ctx] of [[state.canvas, state.ctx], [state.glow, state.gctx]]) {
-      canvas.width = Math.round(state.w * state.ratio);
-      canvas.height = Math.round(state.h * state.ratio);
-      ctx.setTransform(state.ratio, 0, 0, state.ratio, 0, 0);
+    for (const [canvas, ctx, r] of [[state.canvas, state.ctx, state.ratio], [state.glow, state.gctx, GLOW_SCALE]]) {
+      canvas.width = Math.round(state.w * r);
+      canvas.height = Math.round(state.h * r);
+      ctx.setTransform(r, 0, 0, r, 0, 0);
     }
     state.canvas.style.width = `${state.w}px`;
     state.canvas.style.height = `${state.h}px`;
   }
 
   const BUCKETS = 7;
+  const GLOW_SCALE = 0.16;          // the glow canvas is about a sixth of the size; scaling up blurs it
   const buckets = Array.from({ length: BUCKETS }, () => []);
 
   function draw(now) {
@@ -180,24 +181,24 @@
       for (let i = 0; i < list.length; i += 3) {
         const s = list[i + 2];
         ctx.fillRect(list[i] - s / 2, list[i + 1] - s / 2, s, s);
-        if (level >= 2) gctx.fillRect(list[i] - s, list[i + 1] - s, s * 2, s * 2);
+        if (level >= 2) gctx.fillRect(list[i] - s * 2, list[i + 1] - s * 2, s * 4, s * 4);
       }
     }
-    // bloom: the glow layer, blurred, under the sharp points
+    // bloom: the glow layer is drawn at a small size and scaled up, which softens it like a blur
+    // at a fraction of the cost of a canvas blur filter (that filter alone used a whole CPU core).
     ctx.globalCompositeOperation = "destination-over";
-    ctx.filter = `blur(${Math.max(3, w / 110).toFixed(1)}px)`;
-    ctx.drawImage(state.glow, 0, 0, w, h);
-    ctx.filter = `blur(${Math.max(8, w / 40).toFixed(1)}px)`;
-    ctx.drawImage(state.glow, 0, 0, w, h);
-    ctx.filter = "none";
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(state.glow, 0, 0, state.glow.width, state.glow.height, 0, 0, w, h);
     ctx.globalCompositeOperation = "source-over";
   }
 
   function loop(now) {
     state.frame = 0;
     if (!state.canvas.isConnected) return;
-    const visible = state.canvas.offsetParent !== null && !document.hidden;
-    if (visible && now - state.last > 33) {               // about 30 frames a second is plenty
+    if (!window.harveyMotion.active()) return;            // resumes from harveyMotion.onChange
+    const visible = state.canvas.offsetParent !== null;
+    if (visible && now - state.last > 50) {               // 20 frames a second keeps the CPU free for speech and AI
       state.last = now;
       draw(now);
     }
@@ -221,8 +222,8 @@
     new ResizeObserver(() => { size(); draw(performance.now()); }).observe(core);
     new MutationObserver(() => { state.colours = colours(); draw(performance.now()); })
       .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
-    document.addEventListener("visibilitychange", () => {
-      if (!document.hidden && !state.frame && !still.matches) state.frame = requestAnimationFrame(loop);
+    window.harveyMotion.onChange(() => {
+      if (window.harveyMotion.active() && !state.frame && !still.matches) state.frame = requestAnimationFrame(loop);
     });
     draw(performance.now());
     if (!still.matches) state.frame = requestAnimationFrame(loop);

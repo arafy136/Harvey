@@ -587,7 +587,7 @@ def _local_chat_request_body(message, model, *, stream, messages=None, use_tools
         "think": False,
         "options": {
             "temperature": 0.25,
-            "num_ctx": 2048,
+            "num_ctx": 4096,   # same as every other local call: Ollama reloads the model when it changes
             "num_predict": LOCAL_REPLY_TOKEN_LIMIT,
         },
         "messages": messages or [

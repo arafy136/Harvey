@@ -1,7 +1,8 @@
-/* Harvey OS background: a slow, drifting network of nodes and links.
- * Pure decoration: drawn on one fixed canvas behind the app, reads its
- * colours from CSS variables so light and night mode both look right,
- * pauses when the window is hidden and stays still for reduced motion. */
+/* Harvey OS background: a network of nodes and links.
+ * Pure decoration: drawn on one fixed canvas behind the app, reading its colours from CSS variables so
+ * light and night mode both look right. It is drawn once (and again on resize or theme change), not
+ * animated: every frame it moved, each frosted-glass panel above it had to re-blur its backdrop, which
+ * cost more than a CPU core and slowed Harvey's speech recognition and local AI. */
 (() => {
   const canvas = document.createElement("canvas");
   canvas.className = "os-network";
@@ -114,9 +115,11 @@
   }
 
   function step(time) {
+    frame = 0;
+    if (!window.harveyMotion.active()) return;   // resumes from harveyMotion.onChange
     frame = requestAnimationFrame(step);
-    if (time - last < 33) return; // about 30 frames a second is plenty for a slow drift
-    const elapsed = Math.min(3, (time - last) / 33);
+    if (time - last < 50) return; // 20 frames a second is plenty for a slow drift
+    const elapsed = Math.min(3, (time - last) / 33);   // speed stays the same at any frame rate
     last = time;
     if (time - lastPacket > 420 && packets.length < 14) {
       lastPacket = time;
@@ -143,8 +146,8 @@
 
   function start() {
     cancelAnimationFrame(frame);
-    if (!still.matches && !document.hidden) frame = requestAnimationFrame(step);
-    else draw(performance.now());
+    frame = 0;
+    draw(performance.now());        // one still frame; see the note at the top
   }
 
   function mount() {
@@ -159,7 +162,7 @@
     resize();
     start();
     window.addEventListener("resize", resize);
-    document.addEventListener("visibilitychange", start);
+    window.harveyMotion.onChange(start);
     still.addEventListener?.("change", start);
     new MutationObserver(() => { readColours(); draw(performance.now()); })
       .observe(document.documentElement, { attributes: true, attributeFilter: ["data-theme"] });
