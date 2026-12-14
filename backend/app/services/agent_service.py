@@ -28,7 +28,7 @@ GOAL_STATUSES = ("active", "paused", "achieved", "cancelled")
 
 BUILTIN_TEAM = [
     {"builtin_key": "chief", "name": "Harvey", "title": "Chief of Staff", "role_key": "chief", "reports_to": None,
-     "skills": ["delegate", "business_summary", "found_leads"], "heartbeat_minutes": 60,
+     "skills": ["delegate", "business_summary", "found_leads", "lead_hunter_leads"], "heartbeat_minutes": 60,
      "instructions": ("You run The Nova Tek's business development team. Turn each goal into concrete tasks, "
                       "delegate them to the right direct report, and keep the owner informed with short, "
                       "evidence-based reports. Never invent leads, contacts or results.")},
@@ -38,12 +38,12 @@ BUILTIN_TEAM = [
                       "development, SEO, marketing, automation). Prefer posts where the client's own business "
                       "is identified. Skip INR-priced work. Never bid or message anyone.")},
     {"builtin_key": "qualifier", "name": "Vera", "title": "Lead Qualifier", "role_key": "qualifier",
-     "reports_to": "chief", "skills": ["found_leads", "website_audit", "mark_lead"], "heartbeat_minutes": 240,
+     "reports_to": "chief", "skills": ["found_leads", "lead_hunter_leads", "website_audit", "mark_lead"], "heartbeat_minutes": 240,
      "instructions": ("Review newly saved leads. Audit the client's own public website when one is known, "
                       "record the evidence and mark strong fits as qualified. Treat unclear identity as "
                       "uncertain, not as a negative.")},
     {"builtin_key": "writer", "name": "Quill", "title": "Outreach Writer", "role_key": "writer",
-     "reports_to": "chief", "skills": ["found_leads", "draft_message"], "heartbeat_minutes": 240,
+     "reports_to": "chief", "skills": ["found_leads", "lead_hunter_leads", "draft_message"], "heartbeat_minutes": 240,
      "instructions": ("Write short, specific, premium outreach drafts for qualified leads that reference the "
                       "client's actual need. Never disclose internal costs. Drafts are for owner review only.")},
     {"builtin_key": "desk", "name": "Desk", "title": "Desktop Operator", "role_key": "custom", "reports_to": "chief",

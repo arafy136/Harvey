@@ -56,6 +56,11 @@ def create_lead_hunter_tables(cursor):
     columns = {row[1] for row in cursor.execute("PRAGMA table_info(lead_hunts)").fetchall()}
     if "client_info" not in columns:
         cursor.execute("ALTER TABLE lead_hunts ADD COLUMN client_info TEXT NOT NULL DEFAULT ''")
+    # Added 2026-12-15: what came of the lead, so Harvey learns which leads pay and can show revenue.
+    for column, kind in (("outcome", "TEXT NOT NULL DEFAULT ''"), ("deal_value", "REAL"),
+                         ("deal_currency", "TEXT NOT NULL DEFAULT 'USD'"), ("outcome_at", "TEXT")):
+        if column not in columns:
+            cursor.execute(f"ALTER TABLE lead_hunts ADD COLUMN {column} {kind}")
     # Added 2026-12-12: the owner's company, standard extras and whether drafts carry an opt-out line.
     settings_columns = {row[1] for row in cursor.execute("PRAGMA table_info(lead_hunter_settings)").fetchall()}
     for column, kind in (("company_name", "TEXT NOT NULL DEFAULT ''"), ("company_url", "TEXT NOT NULL DEFAULT ''"),

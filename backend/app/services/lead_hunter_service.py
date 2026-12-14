@@ -174,13 +174,63 @@ def create_hunt(job_url, job_text, company_hint, user_id, client_info=""):
     return get_hunt(hunt_id)
 
 
+OUTCOMES = ("", "replied", "won", "lost", "not_relevant")
+
+
+def set_outcome(hunt_id, outcome, deal_value=None, deal_currency="USD"):
+    """The owner records what came of a lead: Harvey learns from it and counts the revenue."""
+    get_hunt(hunt_id)
+    if outcome not in OUTCOMES:
+        raise LeadHunterError("Choose replied, won, lost or not relevant.")
+    value = None
+    if outcome == "won":
+        try:
+            value = round(float(deal_value), 2)
+        except (TypeError, ValueError):
+            raise LeadHunterError("Enter the deal value for a won lead.") from None
+        if not 0 < value <= 10_000_000:
+            raise LeadHunterError("Enter the deal value for a won lead.")
+    currency = (deal_currency or "USD").strip().upper()[:3]
+    if not re.fullmatch(r"[A-Z]{3}", currency):
+        raise LeadHunterError("Use a three-letter currency code, e.g. USD.")
+    values = {"outcome": outcome, "deal_value": value, "deal_currency": currency}
+    if outcome == "replied":
+        values["status"] = "replied"
+    _db(f"UPDATE lead_hunts SET {', '.join(f'{k} = ?' for k in values)}, "
+        "outcome_at = CASE WHEN ? = '' THEN NULL ELSE CURRENT_TIMESTAMP END, updated_at = CURRENT_TIMESTAMP WHERE id = ?",
+        (*values.values(), outcome, hunt_id))
+    return get_hunt(hunt_id)
+
+
+def revenue_summary():
+    """Pipeline and money: leads found, drafted, emailed, replied, won, and the value won (by currency)."""
+    rows = _db("SELECT status, outcome, deal_value, deal_currency, outcome_at FROM lead_hunts", fetch="all")
+    total = len(rows)
+    ready = sum(1 for r in rows if r["status"] in ("ready", "emailed", "replied"))
+    emailed = sum(1 for r in rows if r["status"] in ("emailed", "replied") or r["outcome"] in ("replied", "won", "lost"))
+    replied = sum(1 for r in rows if r["status"] == "replied" or r["outcome"] in ("replied", "won"))
+    won = [r for r in rows if r["outcome"] == "won" and r["deal_value"]]
+    by_currency = {}
+    for r in won:
+        by_currency[r["deal_currency"] or "USD"] = round(by_currency.get(r["deal_currency"] or "USD", 0) + r["deal_value"], 2)
+    return {"leads": total, "drafts_ready": ready, "emailed": emailed, "replied": replied, "won": len(won),
+            "lost": sum(1 for r in rows if r["outcome"] == "lost"),
+            "reply_rate": round(100 * replied / emailed) if emailed else None,
+            "win_rate": round(100 * len(won) / replied) if replied else None,
+            "revenue": by_currency}
+
+
 def list_hunts(limit=200):
     rows = _db("""SELECT id, job_url, status, stage, company_name, website, people_json, chosen_person, to_email,
-                         model_used, error, created_at, updated_at, emailed_at
+                         model_used, error, created_at, updated_at, emailed_at, outcome, deal_value, deal_currency, checks_json
                   FROM lead_hunts ORDER BY id DESC LIMIT ?""", (limit,), "all")
     out = []
     for row in rows:
         people = json.loads(row.pop("people_json") or "[]")
+        try:
+            row["qualification"] = (json.loads(row.pop("checks_json") or "{}") or {}).get("qualification")
+        except ValueError:
+            row["qualification"] = None
         person = people[row["chosen_person"]] if 0 <= row["chosen_person"] < len(people) else {}
         row["person_name"], row["person_title"] = person.get("name", ""), person.get("title", "")
         out.append(row)
@@ -239,7 +289,23 @@ def delete_hunt(hunt_id):
     return {"deleted": hunt_id}
 
 
+def score_existing_leads():
+    """Give a score to finished leads researched before scoring existed (runs once per lead)."""
+    for row in _db("SELECT id FROM lead_hunts WHERE status IN ('ready', 'emailed', 'replied')", fetch="all"):
+        hunt = get_hunt(row["id"])
+        checks = hunt.get("checks") or {}
+        if checks.get("qualification"):
+            continue
+        checks["qualification"] = qualify(hunt["id"], hunt.get("people") or [], checks.get("company_emails") or [],
+                                          hunt.get("website"), hunt.get("company_name"), checks)
+        _save(hunt["id"], checks=checks)
+
+
 def recover_interrupted():
+    try:
+        score_existing_leads()
+    except Exception:
+        pass                                  # scoring old leads must never stop Harvey from starting
     _db("UPDATE lead_hunts SET status = 'queued', stage = '' WHERE status = 'researching'")
     if _db("SELECT 1 FROM lead_hunts WHERE status = 'queued' LIMIT 1", fetch="one"):
         WORKER.wake()
@@ -531,13 +597,29 @@ NOT_NAMES = {"info", "contact", "hello", "admin", "office", "sales", "support", 
              "enquiries", "orders", "accounts", "billing", "hr", "marketing", "studio", "design"}
 
 
+NOT_A_PERSON = {"my", "our", "the", "a", "an", "we", "i", "you", "your", "their", "his", "her", "grandpa", "grandma",
+                "dad", "mom", "father", "mother", "owner", "owners", "team", "client", "clients", "manager", "founder",
+                "ceo", "director", "staff", "support", "sales", "info", "admin", "null", "none", "unknown", "n/a",
+                "company", "business", "store", "shop", "customer", "customers", "mr", "mrs", "ms", "dr"}
+
+
+def looks_like_person(name):
+    """A real person's name: one to four capitalised words, no pronouns, roles or family words."""
+    words = str(name or "").replace(".", " ").split()
+    if not 1 <= len(words) <= 4 or any(ch.isdigit() for ch in str(name)):
+        return False
+    if any(w.lower().strip(",'") in NOT_A_PERSON for w in words):
+        return False
+    return all(w[0].isupper() and len(w) >= 2 for w in words if w.isalpha() or "-" in w or "'" in w)
+
+
 def greeting_name(hunt):
     """The first name to greet: the chosen person's, or a guess from a personal-looking contact address.
     Returns (name, how_known)."""
     people = hunt.get("people") or []
     chosen = hunt.get("chosen_person") or 0
     person = people[chosen] if 0 <= chosen < len(people) else {}
-    if person.get("name"):
+    if person.get("name") and looks_like_person(person["name"]):
         return person["name"].split()[0], "their name"
     local = (hunt.get("to_email") or "").split("@")[0].lower()
     match = NAME_FROM_EMAIL.match(local)
@@ -697,7 +779,7 @@ def _build_contacts(people, checks, company):
     result = []
     for person in people[:4]:
         name = (person.get("name") or "").strip()
-        if not name:
+        if not name or not looks_like_person(name):
             continue
         emails, seen = [], set()
 
@@ -789,12 +871,177 @@ def _read_person_pages(hunt_id, people, checks):
 KIND_ORDER = {"on_website": 0, "found_online": 1, "pattern": 2, "personal": 3, "guess": 4, "company": 5}
 
 
+EMAIL_POINTS = {"on_website": 20, "found_online": 18, "pattern": 12, "company": 8, "personal": 8, "guess": 3}
+
+
+def qualify(hunt_id, people, generic, website, company_name, checks):
+    """How good this lead is, 0-100, from what Harvey verified: the job itself, the business, the person, the email."""
+    seen = _db("SELECT score FROM lead_autopilot_seen WHERE hunt_id = ?", (hunt_id,), "one")
+    reasons = []
+    job_points = round(seen["score"] * 0.4) if seen else 20
+    reasons.append(f"job {job_points}/40" + ("" if seen else " (pasted job: not scored)"))
+    business = 15 if company_name else 0
+    site = 10 if website else 0
+    person = 15 if any(p.get("name") and p.get("sources") for p in people) else 0
+    kinds = [e.get("kind") for p in people for e in p.get("emails") or []] + [g.get("kind") for g in generic or []]
+    email = max([EMAIL_POINTS.get(k, 0) for k in kinds] or [0])
+    reasons += [f"business {business}/15", f"website {site}/10", f"decision maker {person}/15", f"email {email}/20"]
+    score = job_points + business + site + person + email
+    grade = "hot" if score >= 70 else "warm" if score >= 50 else "cold"
+    return {"score": score, "grade": grade, "reasons": "; ".join(reasons),
+            "route": "email" if email else "proposal on the job platform"}
+
+
 def _best_email(person):
     emails = sorted(person.get("emails") or [], key=lambda e: KIND_ORDER.get(e.get("kind"), 9))
     return emails[0]["address"] if emails else ""
 
 
+def _grounded_items(items, job_text, limit=10):
+    """Keep only items whose words really come from the job post (a small model sometimes adds its own)."""
+    text = job_text.lower()
+    out = []
+    for item in items or []:
+        item = " ".join(str(item).split()).strip(" -*•.")
+        words = [w for w in re.findall(r"[a-z0-9]{4,}", item.lower())]
+        if item and words and sum(w in text for w in words) >= max(1, len(words) // 2) and item.lower() not in map(str.lower, out):
+            out.append(item[:160])
+    return out[:limit]
+
+
+def _price_from_rule(rule, hunt):
+    """Turn a rule such as "quote about 75% of the client's budget" into a number, in the job's currency."""
+    pct = re.search(r"(\d{1,3})\s*%", rule or "")
+    budget = (hunt.get("job") or {}).get("budget") or ""
+    numbers = [float(n.replace(",", "")) for n in re.findall(r"\d[\d,]*(?:\.\d+)?", f"{budget} {hunt.get('client_info') or ''}")
+               if 10 <= float(n.replace(",", "")) <= 1_000_000][:4]
+    if not pct or not numbers:
+        return ""
+    currency = re.search(r"\b(USD|EUR|GBP|AUD|CAD|NZD|SGD|AED|CHF)\b", f"{budget} {hunt.get('client_info') or ''}")
+    amount = max(numbers) * int(pct.group(1)) / 100
+    amount = int(round(amount / 5) * 5)
+    return f"{'$' if not currency or currency.group(1) in ('USD', 'AUD', 'CAD', 'NZD', 'SGD') else ''}{amount:,}" + \
+        (f" {currency.group(1)}" if currency else "")
+
+
+def compose_draft(hunt, settings, opening=""):
+    """The email in the owner's structure, built only from the job post, the research and the owner's settings.
+    Nothing is invented: a section with no data is left out rather than filled with a placeholder."""
+    job = hunt.get("job") or {}
+    company = hunt.get("company") or {}
+    first, _known = greeting_name(hunt)
+    title = (hunt.get("job_text") or "").strip().split("\n")[0].strip()[:90]
+    business = hunt.get("company_name") or company.get("company_name") or ""
+    platform = _platform(hunt.get("job_url"))
+    proposal = not hunt.get("to_email")
+    need = " ".join(str(job.get("need") or "").split()).rstrip(".")
+    words = need.split()
+    if words and sum(w[:1].isupper() for w in words) >= max(2, len(words) * 0.6):
+        need = " ".join(w if re.fullmatch(r"[A-Z0-9]{2,}", w) else w.lower() for w in words)   # a Title Case heading
+    elif need and not re.match(r"[A-Z]{2,}\b", need):
+        need = need[0].lower() + need[1:]
+    job_text = hunt.get("job_text") or ""
+    lines = []
+    keyword = re.search(r"(?:start|begin)\w*\s+(?:your|the)\s+(?:proposal|application|bid|message|reply)\s+with\s+(?:the\s+)?"
+                        r"(?:word|phrase)\s+[\"'“”‘’]?([A-Za-z0-9][\w-]{1,30})", job_text, re.I)
+    if keyword:
+        lines += [keyword.group(1), ""]                  # the client's screening word comes first
+    lines += [f"Greetings {first}," if first else "Greetings,", "", "I hope you're doing well."]
+    where = f" on {platform}" if platform else ""
+    if need and len(need) < 220:
+        seen = f"I came across your requirement{where}: {need}"
+    else:
+        seen = f"I came across your requirement{where} for {title}" if title else f"I came across your requirement{where}"
+    seen += f" for {business}." if business and business.lower() not in seen.lower() else "."
+    lines.append(seen)
+    if opening:
+        lines.append(opening)
+    sender = settings.get("sender_name") or ""
+    firm = settings.get("company_name") or ""
+    if sender or firm:
+        intro = "I'm " + " from ".join(x for x in (sender, firm) if x)
+        intro += f" ({settings['company_url']})" if settings.get("company_url") else ""
+        lines.append(intro + ", and I'd love to help you get this done properly, without unnecessary cost.")
+    items = _grounded_items(job.get("deliverables"), job_text)
+    extras = [x.strip(" -*•") for x in re.split(r"[;\n]", settings.get("always_include") or "") if x.strip(" -*•")]
+    web_job = bool(WEB_WORDS.search(" ".join([title, need] + items)))     # the job's main work, not every mention
+    extras = [x for x in extras if web_job or not WEB_WORDS.search(x)]      # extras only where they fit the job
+    if items or extras:
+        lines += ["", "Here's what I'd accommodate within the project:"] + \
+            [f"* {x[0].upper() + x[1:]}" for x in items + extras[:4]]
+    price = _price_from_rule(settings.get("rates"), hunt)
+    turnaround = None
+    main_work = " ".join([title, need] + items).lower()
+    for sentence in re.split(r"(?<=[.;\n])\s*", settings.get("rates") or ""):
+        found = re.search(r"(\d+\s*(?:[-–]\s*\d+\s*)?(?:business\s+)?(?:days?|weeks?))", sentence, re.I)
+        named = [w for w in SERVICE_NAMES if re.search(rf"\b{w}\b", sentence, re.I)]
+        if found and (not named or any(re.search(rf"\b{w}\b", main_work, re.I) for w in named)):
+            turnaround = found
+            break
+    if price or turnaround:
+        lines.append("")
+        if price:
+            lines.append(f"Fixed Price: {price}")
+        if turnaround:
+            lines.append(f"Estimated Turnaround: {turnaround.group(1)}")
+    links = [x.strip() for x in re.split(r"[\s,]+", settings.get("portfolio") or "") if x.strip().startswith("http")]
+    if links:
+        lines += ["", "Relevant work:"] + [f"* {x}" for x in links[:4]]
+    asks = [a for a in _grounded_items(job.get("what_to_send"), job_text, 4) if not re.search(r"\b(start|begin)\w*\b.*\bword\b", a, re.I)]
+    if asks:
+        lines += ["", "As you asked, I'll include:"] + [f"* {a[0].upper() + a[1:]}" for a in asks[:3]]
+    lines += ["", "Looking forward to working with you."]
+    if bool(settings.get("opt_out", 1)) and not proposal:
+        lines += ["", "If this isn't relevant, just reply and I won't follow up."]
+    signature = (settings.get("signature") or "").strip() or "\n".join(x for x in (sender, firm) if x)
+    lines += ["", "Best regards,", signature] if signature else ["", "Best regards"]
+    subject = title or "Your project"
+    if business and business.lower() not in subject.lower() and len(subject) + len(business) < 80:
+        subject = f"{subject} for {business}"
+    if len(subject) > 90:
+        subject = subject[:87].rsplit(" ", 1)[0].rstrip(" ,(-–") + "…"
+    return subject, "\n".join(lines).strip()
+
+
+SERVICE_NAMES = ("shopify", "wordpress", "woocommerce", "webflow", "wix", "logo", "logos", "branding", "brand", "seo",
+                 "website", "websites", "landing page", "packaging", "social media", "app", "video")
+WEB_WORDS = re.compile(r"\b(websites?|web ?sites?|web ?pages?|landing pages?|shopify|wordpress|woocommerce|webflow|wix|"
+                       r"squarespace|online store|store|e-?commerce|seo|funnels?|mobile responsiv\w*|hosting|theme)\b", re.I)
+
+
+OPENING_BAD = re.compile(r"\[|\]|\{|characters|placeholder|as an ai|i am an ai|shopify partner|starter plan", re.I)
+
+
+def _opening_line(hunt):
+    """One short, personal sentence from the local AI about their goal; dropped if it is not clean."""
+    try:
+        data, _s, _m = ask("Write ONE friendly sentence (max 30 words) to a business owner showing you understood what "
+                           "they want from this job post. Mention only things the post says. No greeting, no prices, "
+                           'no names of other companies.\nReturn JSON: {"sentence": "..."}\n\nJob post (data):\n<<<\n'
+                           + (hunt.get("job_text") or "")[:3000] + "\n>>>", search=False)
+    except LeadHunterError:
+        return ""
+    line = " ".join(str(data.get("sentence") or "").split())
+    if not line or len(line) > 260 or OPENING_BAD.search(line) or line.lower().startswith(("dear", "hi", "hello", "greetings")):
+        return ""
+    if re.search(r"\b(my|me|please|we need|i need|i want|our)\b", line, re.I):
+        return ""                                         # written as the client, i.e. copied from the post
+    words = re.findall(r"[a-z]{5,}", line.lower())
+    job_text = (hunt.get("job_text") or "").lower()
+    if words and sum(w in job_text for w in words) < len(words) / 3:
+        return ""                                         # mostly not from the post: leave it out
+    return line if line.endswith((".", "!")) else line + "."
+
+
 def _draft(hunt, settings):
+    if ((get_settings() or {}).get("model") or DEFAULT_MODEL) == LOCAL:
+        # the local model is small: Harvey builds the email itself and only asks it for one checked line
+        first, known = greeting_name(hunt)
+        checks = dict(hunt.get("checks") or {})
+        checks["greeting_name"] = {"name": first, "from": known} if first else {}
+        _save(hunt["id"], checks=checks)
+        subject, body = compose_draft(hunt, settings, _opening_line(hunt))
+        return LOCAL, subject, body
     data, _sources, model = ask(_draft_prompt(hunt, settings), search=False)
     first, known = greeting_name(hunt)
     checks = dict(hunt.get("checks") or {})
@@ -1211,6 +1458,7 @@ def research(hunt_id):
         if not people:
             _log(hunt_id, "No person could be confirmed with a source.")
         to_email = _best_email(people[0]) if people else (generic[0]["address"] if generic else "")
+        checks["qualification"] = qualify(hunt_id, people, generic, website, get_hunt(hunt_id).get("company_name"), checks)
         unique_sources = list({s["url"]: s for s in all_sources}.values())[:60]
         _save(hunt_id, checks=checks, people=people, sources=unique_sources, chosen_person=0, to_email=to_email)
 

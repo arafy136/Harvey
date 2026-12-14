@@ -9,6 +9,7 @@ run limits pause an agent automatically.
 
 import asyncio
 import json
+import re
 import logging
 from datetime import datetime, timezone
 
@@ -38,6 +39,10 @@ class Outcome:
         self.status = status  # done | in_review | blocked | waiting_approval | todo
         self.summary = summary
         self.blocker = blocker
+
+
+COMPUTER_WORDS = re.compile(r"\b(files?|folders?|desktop|documents?|apps?|applications?|open|launch|pc|computer|"
+                            r"spreadsheet|excel|word|pdf|download)\b", re.I)
 
 
 def _now():
@@ -168,6 +173,18 @@ class RunContext:
             raise ToolError("A delegated task needs a title.")
         if tool_key and tool_key not in reports[assignee_id]["skills"]:
             tool_key, tool_input = None, None
+        assignee = reports[assignee_id]
+        text = f"{title} {description or ''}".lower()
+        computer_only = assignee["skills"] and all(ALL_SKILLS.get(k, {}).get("group") == "computer" for k in assignee["skills"])
+        if computer_only and not COMPUTER_WORDS.search(text):
+            others = ", ".join(f"{r['name']} (#{r['id']})" for r in reports.values() if r["id"] != assignee_id)
+            raise ToolError(f"{assignee['name']} only works with files, folders and apps on this PC. "
+                            f"Give this to someone else: {others}.")
+        if depends_on is None and assignee.get("role_key") == "writer":
+            # drafts wait for the qualifier's review given in this same plan
+            earlier = [step for step in self.steps if step.get("type") == "delegate" and step.get("role_key") == "qualifier"]
+            if earlier:
+                depends_on = earlier[-1]["task_id"]
         goal_id = (self.goal and self.goal["id"]) or (self.task and self.task.get("goal_id"))
         connection = get_connection()
         try:
@@ -183,6 +200,7 @@ class RunContext:
         finally:
             connection.close()
         self.steps.append({"type": "delegate", "task_id": task_id, "assignee": reports[assignee_id]["name"],
+                           "role_key": assignee.get("role_key"), "depends_on": depends_on,
                            "title": title.strip(), "at": _now()})
         self._save_steps()
         return task_id
@@ -229,7 +247,15 @@ def rules_plan_goal(ctx, goal):
 
 
 def _rules_researcher(ctx, task):
-    services = services_in_text(f"{task['title']} {task['description']}")
+    text = f"{task['title']} {task['description']}"
+    if "hunt_freelancer_jobs" in ctx.agent["skills"]:
+        # find fresh jobs and send the best to Lead Hunter, which finds the business, person and email itself
+        from app.services.mission_service import _mission_search
+        words, count = _mission_search(text)
+        args = {k: v for k, v in (("keywords", words), ("max", count)) if v}
+        result = ctx.use_tool("hunt_freelancer_jobs", args, "Find jobs for this task")
+        return Outcome("done", result.get("summary") or "Searched Freelancer.")
+    services = services_in_text(text)
     if not services:
         return Outcome("blocked", "I could not tell which service to search for.",
                        "Comment with the service to search (branding, design, CMS, website, SEO, marketing, automation).")
@@ -239,6 +265,37 @@ def _rules_researcher(ctx, task):
         summaries.append(ctx.use_tool("freelancer_search", {"query": service, "target": target},
                                       "Search requested by the task")["summary"])
     return Outcome("done", " ".join(summaries))
+
+
+def _has_new_signals():
+    connection = get_connection()
+    try:
+        return connection.execute("SELECT 1 FROM lead_signals WHERE status = 'new' LIMIT 1").fetchone() is not None
+    finally:
+        connection.close()
+
+
+def _review_lead_hunter(ctx, task):
+    """Rank Lead Hunter's researched leads by their verified score and say which to work on first."""
+    leads = ctx.use_tool("lead_hunter_leads", {"status": "ready", "limit": 25}, "Read the researched leads")["leads"]
+    if not leads:
+        return Outcome("done", "Lead Hunter has no researched leads ready yet.")
+    leads.sort(key=lambda l: l.get("score") or 0, reverse=True)
+    def line(l):
+        name = l.get("business") or l.get("job") or f"lead #{l['lead_hunter_id']}"
+        route = "email ready" if l.get("email_found") else "send as a proposal on the job platform"
+        who = f", {l['person']}" if l.get("person") else ""
+        return f"#{l['lead_hunter_id']} {name}{who} ({(l.get('grade') or 'unscored').upper()} {l.get('score') or 0}; {route})"
+    hot = [l for l in leads if l.get("grade") == "hot"]
+    warm = [l for l in leads if l.get("grade") == "warm"]
+    cold = [l for l in leads if l.get("grade") not in ("hot", "warm")]
+    parts = []
+    if hot or warm:
+        parts.append("Focus first: " + "; ".join(line(l) for l in (hot + warm)[:5]) + ".")
+    else:
+        parts.append("No hot or warm lead yet. Best of the rest: " + "; ".join(line(l) for l in cold[:3]) + ".")
+    parts.append(f"{len(hot)} hot, {len(warm)} warm, {len(cold)} cold out of {len(leads)} researched leads.")
+    return Outcome("done", " ".join(parts))
 
 
 def _rules_qualifier(ctx, task):
@@ -309,6 +366,13 @@ def _rules_chief(ctx, task):
 
 
 def rules_work_task(ctx, task):
+    if ctx.agent["role_key"] == "qualifier" and "lead_hunter_leads" in ctx.agent["skills"] and not task.get("tool_key"):
+        review = _review_lead_hunter(ctx, task)
+        if "found_leads" in ctx.agent["skills"] and _has_new_signals():
+            older = _rules_qualifier(ctx, task)            # also audit leads saved by the older Freelancer search
+            return Outcome(older.status if older.status != "done" else review.status, f"{older.summary} {review.summary}",
+                           getattr(older, "blocker", None))
+        return review
     if task.get("tool_key"):
         result = ctx.use_tool(task["tool_key"], task.get("tool_input") or {}, "Tool set on the task")
         return Outcome("done", result.get("summary") or "Done.")
@@ -367,12 +431,25 @@ def _work_brief(ctx):
 
 def ai_work(ctx):
     messages = [{"role": "user", "content": _work_brief(ctx)}]
+    nudged = False
     for _ in range(ctx.agent["max_steps_per_run"]):
         decision = agent_llm.decide(ctx.agent["brain"], _system_prompt(ctx), messages)
         messages.append({"role": "assistant", "content": json.dumps(decision)[:3000]})
         action = decision.get("action")
+        if action == "complete" and ctx.task and not any(st.get("type") in ("tool", "delegate") for st in ctx.steps) \
+                and not nudged:
+            nudged = True                    # a result needs evidence: check the data with a tool first
+            messages.append({"role": "user", "content": "You have not used any tool yet, so you cannot know the result. "
+                             "Use one of your tools to check the real data, then decide again."})
+            continue
         if action == "complete":
             summary = str(decision.get("summary") or "Done.")[:3000]
+            work = [step for step in ctx.steps if step.get("type") in ("tool", "delegate")]
+            if work and all(step["type"] == "delegate" for step in work):
+                # a plan is not a result: say what was assigned, never that the work is done
+                summary = (f"Planned the work: assigned {len(work)} task(s): "
+                           + "; ".join(f"#{st['task_id']} '{st['title']}' to {st['assignee']}"
+                                       + (f" (after #{st['depends_on']})" if st.get("depends_on") else "") for st in work) + ".")
             status = "in_review" if any(s.get("tool") == "draft_message" for s in ctx.steps) else "done"
             return Outcome(status, summary)
         if action == "block":
@@ -533,7 +610,10 @@ def run_heartbeat(agent_id, trigger="on_demand"):
     _state["current"] = {"agent_id": agent_id, "run_id": run_id}
     error = None
     try:
-        if agent["brain"] == "rules":
+        if agent["brain"] == "rules" or (task and (task.get("tool_key") or (
+                agent["role_key"] == "researcher" and "hunt_freelancer_jobs" in agent["skills"]) or (
+                agent["role_key"] == "qualifier" and "lead_hunter_leads" in agent["skills"]))):
+            # a task that names its tool runs that tool directly: no AI needed, nothing to get wrong
             outcome = rules_plan_goal(ctx, goal) if goal and not task else rules_work_task(ctx, task)
         else:
             try:

@@ -254,10 +254,58 @@ TOOLS = {
     },
 }
 
+def _lead_hunter_leads(args, context):
+    """The leads Lead Hunter researched: business, person, email found, draft ready, client details."""
+    import json as _json
+    limit = _int(args.get("limit", 10), "limit", 1, 25)
+    status = args.get("status", "ready")
+    if status not in ("ready", "all", "emailed", "replied", "failed", "queued"):
+        raise ToolError("status must be ready, all, emailed, replied, failed or queued.")
+    where, params = ("1=1", ()) if status == "all" else ("status = ?", (status,))
+    connection = get_connection()
+    try:
+        rows = connection.execute(f"""SELECT id, status, company_name, website, people_json, chosen_person, to_email,
+                   email_subject, job_url, job_text, client_info, checks_json, created_at
+            FROM lead_hunts WHERE {where} ORDER BY id DESC LIMIT ?""", (*params, limit)).fetchall()
+    finally:
+        connection.close()
+    leads = []
+    for r in rows:
+        checks = _json.loads(r["checks_json"] or "{}") if r["checks_json"] else {}
+        people = _json.loads(r["people_json"] or "[]") if r["people_json"] else []
+        person = people[r["chosen_person"]] if 0 <= (r["chosen_person"] or 0) < len(people) else {}
+        leads.append({
+            "lead_hunter_id": r["id"], "status": r["status"], "business": r["company_name"] or None,
+            "website": r["website"] or None, "person": person.get("name") or None, "person_title": person.get("title") or None,
+            "email_found": bool(r["to_email"]), "draft_ready": bool(r["email_subject"]),
+            "no_public_contact": bool(checks.get("no_public_contact")),
+            "grade": (checks.get("qualification") or {}).get("grade"),
+            "score": (checks.get("qualification") or {}).get("score"),
+            "job": (r["job_text"] or "").strip().split("\n")[0][:160], "job_url": r["job_url"],
+            "client": (r["client_info"] or "")[:200], "added": r["created_at"]})
+    return {"leads": leads, "count": len(leads),
+            "summary": f"{len(leads)} Lead Hunter leads read ({status})."}
+
+
+TOOLS["lead_hunter_leads"] = {
+    "label": "Read Lead Hunter leads", "kind": "read",
+    "description": ("Read the leads Lead Hunter researched from job posts: business, website, decision maker, whether "
+                    "an email was found and a draft is ready. Use this to review or prioritise leads."),
+    "args": {"status": "ready | all | emailed | replied | failed | queued", "limit": "1-25"},
+    "required": [], "handler": _lead_hunter_leads,
+}
+
+
 def _hunt_freelancer_jobs(args, context):
     from app.services import lead_autopilot
     try:
-        return lead_autopilot.hunt_freelancer_jobs(context)
+        keywords = args.get("keywords")
+        if isinstance(keywords, str):
+            keywords = [k.strip() for k in keywords.split(",")]
+        if keywords is not None and not isinstance(keywords, list):
+            raise ToolError("keywords must be a list of search words.")
+        wanted = _int(args["max"], "max", 1, 10) if args.get("max") not in (None, "") else None
+        return lead_autopilot.hunt_freelancer_jobs(context, {"keywords": keywords or [], "max": wanted})
     except lead_autopilot.AutopilotError as error:
         raise ToolError(str(error)) from None
 
@@ -267,7 +315,9 @@ TOOLS["hunt_freelancer_jobs"] = {
     "description": ("Search Freelancer (read-only, official API) with the autopilot's keywords, skip old, cheap, "
                     "unpaid or already-seen projects, and send the best fresh ones to Lead Hunter for research "
                     "and a draft. Never bids or messages; Upwork is never searched."),
-    "args": {}, "required": [], "handler": _hunt_freelancer_jobs,
+    "args": {"keywords": "optional list of search words, e.g. [\"shopify\", \"branding\"]; default: the autopilot's",
+             "max": "optional number of jobs to send, 1-10"},
+    "required": [], "handler": _hunt_freelancer_jobs,
 }
 
 TOOLS.update({

@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=19">
+    <link rel="stylesheet" href="harvey-os.css?v=21">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1301,6 +1301,7 @@
             </div>
           </header>
           <p id="lh-message" class="form-message" role="status" hidden></p>
+          <section class="os-card lh-revenue" id="lh-revenue" aria-label="Pipeline and revenue"></section>
 
           <section class="lh-grid">
             <div class="lh-left">
@@ -1338,6 +1339,11 @@
                     <label>Minimum budget (USD)<input name="min_budget_usd" type="number" min="0" max="100000"></label>
                     <label>Posted within (hours)<input name="max_age_hours" type="number" min="1" max="168"></label>
                   </div>
+                  <div class="lh-row">
+                    <label>Most bids already<input name="max_bids" type="number" min="5" max="2000"></label>
+                    <label>Lowest score sent (0-100)<input name="min_score" type="number" min="0" max="100"></label>
+                  </div>
+                  <label>Client countries <small>(two-letter codes; empty means every country. INR, PKR, BDT and similar budgets are always skipped)</small><textarea name="target_countries" rows="2" maxlength="400"></textarea></label>
                   <small class="muted">Read-only through Freelancer's official API: Harvey never bids or messages. Upwork is never automated (it blocks bots); paste Upwork jobs above.</small>
                   <div class="lh-row"><button type="button" class="button quiet" id="lh-auto-run">Search now</button>
                     <button type="submit" class="button primary">Save</button></div>
@@ -1738,7 +1744,7 @@
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
-    <script src="lead-hunter.js?v=10" defer></script>
+    <script src="lead-hunter.js?v=12" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

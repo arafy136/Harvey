@@ -58,9 +58,8 @@ def create_outcome_mission(
 ) -> dict:
     try:
         mission = create_mission(**payload.model_dump(), created_by_user_id=principal.user.id)
-        if freelancer_mission_request(mission["outcome"]):
-            return run_mission(mission["id"], actor_id=principal.user.id)
-        return mission
+        # every mission runs at once: a Freelancer search directly, anything else through the AI team
+        return run_mission(mission["id"], actor_id=principal.user.id)
     except ValueError as error:
         _mission_error(error)
 

@@ -61,7 +61,7 @@ def _run(function, *args, **kwargs):
 @router.get("")
 def overview(_: SessionPrincipal = OPERATE) -> dict:
     return {"settings": hunter.get_settings(), "models": hunter.model_choices(), "hunts": hunter.list_hunts(),
-            "columns": list(hunter.COLUMNS)}
+            "columns": list(hunter.COLUMNS), "revenue": hunter.revenue_summary()}
 
 
 @router.put("/settings")
@@ -129,8 +129,23 @@ def export(fmt: str = Query(default="csv", pattern="^(csv|tsv)$"), ids: str = Qu
 
 # ---------------------------------------------------------------- autopilot: agents find jobs on their own
 
+class OutcomeIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+    outcome: str = Field(max_length=20)
+    deal_value: float | None = None
+    deal_currency: str = Field(default="USD", max_length=3)
+
+
+@router.post("/hunts/{hunt_id}/outcome")
+def outcome(hunt_id: int, payload: OutcomeIn, _: SessionPrincipal = OPERATE) -> dict:
+    return _run(hunter.set_outcome, hunt_id, payload.outcome, payload.deal_value, payload.deal_currency)
+
+
 class AutopilotIn(BaseModel):
     model_config = ConfigDict(extra="forbid")
+    target_countries: str | None = Field(default=None, max_length=400)
+    max_bids: int | None = None
+    min_score: int | None = None
     enabled: bool | None = None
     every_hours: int | None = None
     max_per_run: int | None = None

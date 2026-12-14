@@ -51,6 +51,8 @@ def fake_ask(prompt, *, search, model=None, on_note=lambda text: None):
             [{"title": "team", "url": "https://www.mcleod-law.com/professionals"}], "gemini-pro-latest"
     if "Write a cold email" in prompt:
         return {"subject": "Promotional designs for McLeod Law", "body": "Hi Tammy,\n\nShort pitch.\n\nIf this isn't relevant, just reply and I won't follow up."}, [], "gemini-pro-latest"
+    if "Write ONE friendly sentence" in prompt:
+        return {"sentence": "You want promotional designs and event banners for your law firm."}, [], "local"
     raise AssertionError("unexpected prompt")
 
 
@@ -62,6 +64,7 @@ class LeadHunterTests(unittest.TestCase):
         initialize_database()
         mock.patch.object(hunter.WORKER, "wake").start()
         mock.patch.object(hunter, "ask", side_effect=fake_ask).start()
+        hunter.update_settings(model="codex")      # these tests cover the AI-written draft; local drafts: test_lead_drafts
         mock.patch.object(web_checks, "check_domain", return_value=DOMAIN_OK).start()
         mock.patch.object(web_checks, "crawl_site", return_value=json.loads(json.dumps(SITE))).start()
         mock.patch.object(web_checks, "mail_setup", return_value=DOMAIN_OK["mail"]).start()
@@ -254,6 +257,18 @@ class LeadHunterTests(unittest.TestCase):
         self.assertIn("Searched: test query", json.dumps(hunt["log"]))
         self.assertIn("send on the job platform", prompts[-1])
         self.assertNotIn("If this isn't relevant", prompts[-1])
+
+    def test_local_engine_builds_the_draft_and_grades_the_lead(self):
+        hunter.update_settings(model="local", sender_name="Ray Reid", company_name="The Nova Tek")
+        hunt = self.researched()
+        self.assertEqual(hunt["status"], "ready", hunt["error"])
+        self.assertIn("local", hunt["model_used"])
+        self.assertTrue(hunt["email_body"].startswith("Greetings Tammy,"))
+        self.assertIn("I'm Ray Reid from The Nova Tek", hunt["email_body"])
+        self.assertNotIn("[", hunt["email_body"])
+        grade = hunt["checks"]["qualification"]
+        self.assertEqual(grade["route"], "email")
+        self.assertIn(grade["grade"], ("hot", "warm"))
 
     def test_full_research_finds_person_email_and_draft(self):
         hunt = self.researched()

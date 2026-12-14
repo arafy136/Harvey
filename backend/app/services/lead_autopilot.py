@@ -15,9 +15,13 @@ from datetime import datetime, timedelta, timezone
 
 from app.db.database import get_connection
 
+# Markets where clients usually pay well; the owner can change the list on the Lead Hunter page.
+TARGET_COUNTRIES = ("us ca gb ie au nz de fr nl be lu ch at se no dk fi is it es pt "
+                    "ae sa qa kw bh om sg hk jp kr il")
 DEFAULTS = {
     "enabled": 0, "every_hours": 3, "max_per_run": 3, "min_budget_usd": 100, "max_age_hours": 24,
     "keywords": "shopify, wordpress, branding, logo design, website redesign, ecommerce website",
+    "target_countries": TARGET_COUNTRIES, "max_bids": 150, "min_score": 45,
 }
 # Rough rates, only to compare budgets against the minimum; never shown as money.
 USD_PER = {"USD": 1.0, "EUR": 1.08, "GBP": 1.27, "AUD": 0.66, "CAD": 0.73, "NZD": 0.6, "SGD": 0.74,
@@ -46,6 +50,11 @@ def create_autopilot_tables(cursor):
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
     cursor.execute("INSERT OR IGNORE INTO lead_autopilot (id, keywords) VALUES (1, ?)", (DEFAULTS["keywords"],))
+    have = {row[1] for row in cursor.execute("PRAGMA table_info(lead_autopilot)")}
+    for column, definition in (("target_countries", f"TEXT NOT NULL DEFAULT '{TARGET_COUNTRIES}'"),
+                               ("max_bids", "INTEGER NOT NULL DEFAULT 150"), ("min_score", "INTEGER NOT NULL DEFAULT 45")):
+        if column not in have:
+            cursor.execute(f"ALTER TABLE lead_autopilot ADD COLUMN {column} {definition}")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS lead_autopilot_seen (
             project_id INTEGER PRIMARY KEY,
@@ -57,6 +66,12 @@ def create_autopilot_tables(cursor):
             hunt_id INTEGER,
             seen_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
+    have = {row[1] for row in cursor.execute("PRAGMA table_info(lead_autopilot_seen)")}
+    for column, definition in (("country", "TEXT NOT NULL DEFAULT ''"), ("bids", "INTEGER"),
+                               ("keyword", "TEXT NOT NULL DEFAULT ''"), ("skills", "TEXT NOT NULL DEFAULT ''"),
+                               ("reasons", "TEXT NOT NULL DEFAULT ''")):
+        if column not in have:
+            cursor.execute(f"ALTER TABLE lead_autopilot_seen ADD COLUMN {column} {definition}")
 
 
 def _db(sql, args=(), fetch=None):
@@ -78,15 +93,22 @@ def settings():
     return data
 
 
-def keywords(current=None):
+def keywords_list(current=None):
     text = (current or settings())["keywords"]
     return [k.strip() for k in re.split(r"[,\n]", text) if 2 <= len(k.strip()) <= 60][:8]
 
 
+def countries(current=None):
+    text = (current or settings()).get("target_countries") or ""
+    return {c for c in re.split(r"[\s,]+", text.lower()) if re.fullmatch(r"[a-z]{2}", c)}
+
+
 def update(values):
-    allowed = {"enabled", "every_hours", "max_per_run", "min_budget_usd", "max_age_hours", "keywords"}
+    allowed = {"enabled", "every_hours", "max_per_run", "min_budget_usd", "max_age_hours", "keywords",
+               "target_countries", "max_bids", "min_score"}
     values = {k: v for k, v in (values or {}).items() if k in allowed and v is not None}
-    limits = {"every_hours": (1, 48), "max_per_run": (1, 10), "min_budget_usd": (0, 100000), "max_age_hours": (1, 168)}
+    limits = {"every_hours": (1, 48), "max_per_run": (1, 10), "min_budget_usd": (0, 100000), "max_age_hours": (1, 168),
+              "max_bids": (5, 2000), "min_score": (0, 100)}
     for key, (low, high) in limits.items():
         if key in values:
             try:
@@ -98,9 +120,12 @@ def update(values):
     if "enabled" in values:
         values["enabled"] = 1 if values["enabled"] in (True, 1, "1", "true", "on") else 0
     if "keywords" in values:
-        values["keywords"] = ", ".join(keywords({"keywords": str(values["keywords"])[:600]}))
+        values["keywords"] = ", ".join(keywords_list({"keywords": str(values["keywords"])[:600]}))
         if not values["keywords"]:
             raise AutopilotError("Give at least one keyword, e.g. shopify, branding.")
+    if "target_countries" in values:
+        codes = sorted(countries({"target_countries": str(values["target_countries"])[:400]}))
+        values["target_countries"] = " ".join(codes)   # empty means every country
     if values:
         _db(f"UPDATE lead_autopilot SET {', '.join(f'{k} = ?' for k in values)}, updated_at = CURRENT_TIMESTAMP "
             "WHERE id = 1", tuple(values.values()))
@@ -140,7 +165,7 @@ def _due(current):
     return datetime.now(timezone.utc).replace(tzinfo=None) - last >= timedelta(hours=current["every_hours"])
 
 
-def schedule(force=False, actor_id=None):
+def schedule(force=False, actor_id=None, keywords=None, count=None):
     """Give Scout the lead-finding task when it is due (or now, when forced). Returns the task id or None."""
     import json
     current = settings()
@@ -152,8 +177,11 @@ def schedule(force=False, actor_id=None):
     open_task = _db("""SELECT id FROM agent_tasks WHERE tool_key = 'hunt_freelancer_jobs'
                        AND status IN ('backlog', 'todo', 'in_progress') LIMIT 1""", fetch="one")
     _db("UPDATE lead_autopilot SET last_run_at = CURRENT_TIMESTAMP WHERE id = 1")
-    if open_task:
+    if open_task and not keywords:
         return open_task["id"]
+    words = [w for w in (keywords or []) if isinstance(w, str) and 2 <= len(w.strip()) <= 60][:8] or keywords_list(current)
+    wanted = max(1, min(10, int(count))) if count else current["max_per_run"]
+    tool_input = {"keywords": words, "max": wanted} if keywords or count else {}
     skills = json.loads(scout["skills_json"] or "[]")
     if "hunt_freelancer_jobs" not in skills:
         skills.append("hunt_freelancer_jobs")            # the autopilot needs this skill; add it once
@@ -164,9 +192,9 @@ def schedule(force=False, actor_id=None):
         with connection:
             task_id = agent_service.insert_task(
                 connection, title="Find new Freelancer jobs for Lead Hunter (autopilot)",
-                description=("Search Freelancer for fresh projects matching: " + ", ".join(keywords(current))
-                             + f". Send the best {current['max_per_run']} to Lead Hunter."),
-                assignee_agent_id=scout["id"], tool_key="hunt_freelancer_jobs", tool_input={},
+                description=("Search Freelancer for fresh projects matching: " + ", ".join(words)
+                             + f". Send the best {wanted} to Lead Hunter."),
+                assignee_agent_id=scout["id"], tool_key="hunt_freelancer_jobs", tool_input=tool_input,
                 created_by=f"user:{actor_id}" if actor_id else "autopilot")
             agent_service.request_wake(connection, scout["id"], "assignment")
             agent_service.record_activity(connection, "system", None, "task_created",
@@ -193,28 +221,97 @@ def _age_hours(posted):
         return None
 
 
-def _score(project, words):
+def learned_weights():
+    """What the owner's results taught Harvey: for each keyword, client country and skill, how often a lead it
+    found got a reply or was won, compared with how often it went nowhere. Needs at least two results."""
+    rows = _db("""SELECT s.keyword, s.country, s.skills, h.status, h.outcome FROM lead_autopilot_seen s
+                  JOIN lead_hunts h ON h.id = s.hunt_id
+                  WHERE h.outcome IN ('replied', 'won', 'lost', 'not_relevant') OR h.status IN ('replied')""", fetch="all")
+    tally = {}
+    for row in rows:
+        good = row["outcome"] in ("replied", "won") or row["status"] == "replied"
+        features = [f"keyword:{row['keyword']}", f"country:{row['country']}"] + \
+                   [f"skill:{x.strip().lower()}" for x in (row["skills"] or "").split(",") if x.strip()]
+        for feature in features:
+            if feature.endswith(":"):
+                continue
+            g, n = tally.get(feature, (0, 0))
+            tally[feature] = (g + (1 if good else 0), n + 1)
+    weights = {}
+    for feature, (good, total) in tally.items():
+        if total >= 2:
+            rate = (good + 1) / (total + 2)          # smoothed, so one result never swings it too far
+            weights[feature] = round((rate - 0.5) * 40)
+    return weights
+
+
+def score_project(project, words, current, weights=None):
+    """0-100 with the reasons, from what the job really says (never guessed)."""
     title = project["title"].lower()
     text = f"{title} {project['description'].lower()}"
-    score = 0
+    skills = [x.lower() for x in project.get("skills") or []]
+    reasons, score = [], 0
+    fit = 0
     for word in words:
         w = word.lower()
-        score += 30 if w in title else 0
-        score += min(3, text.count(w)) * 8
+        fit += 22 if w in title else 0
+        fit += min(2, text.count(w)) * 6
+        fit += 8 if any(w in skill or skill in w for skill in skills) else 0
+    fit = min(40, fit)
+    score += fit
+    reasons.append(f"fit {fit}/40")
     top = _usd(project.get("budget_maximum") or project.get("budget_minimum"), project.get("currency"))
-    if top:
-        score += min(30, int(top / 50))
-    if len(project["description"]) > 400:
-        score += 10                                     # a detailed brief usually means a serious client
-    return score
+    budget_points = 0 if top is None else min(25, int(top / 40))
+    score += budget_points
+    reasons.append(f"budget {budget_points}/25" + (f" (about ${int(top)})" if top else ""))
+    bids = project.get("bid_count")
+    if bids is None:
+        competition = 7
+    elif bids <= 20:
+        competition = 15
+    elif bids <= 60:
+        competition = 11
+    elif bids <= current.get("max_bids", 150):
+        competition = 6
+    else:
+        competition = -10
+    score += competition
+    reasons.append(f"competition {competition}/15" + (f" ({bids} bids)" if bids is not None else ""))
+    detail = 10 if len(project["description"]) > 600 else 5 if len(project["description"]) > 250 else 0
+    score += detail
+    reasons.append(f"brief {detail}/10")
+    age = _age_hours(project.get("posted_at"))
+    fresh = 10 if age is not None and age <= 6 else 6 if age is not None and age <= 24 else 2
+    score += fresh
+    reasons.append(f"fresh {fresh}/10")
+    if weights:
+        learned = sum(weights.get(f, 0) for f in [f"country:{project.get('client_country') or ''}"]
+                      + [f"keyword:{w.lower()}" for w in words if w.lower() in text]
+                      + [f"skill:{x}" for x in skills])
+        learned = max(-20, min(20, learned))
+        if learned:
+            score += learned
+            reasons.append(f"learned {learned:+d}")
+    return max(0, min(100, score)), "; ".join(reasons)
 
 
-def hunt_freelancer_jobs(context=None):
-    """Search, filter, score and send the best fresh Freelancer jobs to Lead Hunter."""
+def _matched_keyword(project, words):
+    text = f"{project['title']} {project['description']}".lower()
+    return next((w for w in words if w.lower() in project["title"].lower()), None) or \
+        next((w for w in words if w.lower() in text), words[0] if words else "")
+
+
+def hunt_freelancer_jobs(context=None, args=None):
+    """Search, filter, score and send the best fresh Freelancer jobs to Lead Hunter.
+    A mission may pass its own keywords and number of jobs; otherwise the autopilot settings apply."""
     from app.services import freelancer_search, lead_hunter_service as hunter
     from app.services.lead_engine_service import LeadEngineError
-    current = settings()
-    words = keywords(current)
+    current = dict(settings())
+    args = args or {}
+    words = [w.strip() for w in args.get("keywords") or [] if isinstance(w, str) and 2 <= len(w.strip()) <= 60][:8] \
+        or keywords_list(current)
+    if args.get("max"):
+        current["max_per_run"] = max(1, min(10, int(args["max"])))
     if not words:
         raise AutopilotError("No keywords are set for the autopilot.")
     try:
@@ -226,6 +323,8 @@ def hunt_freelancer_jobs(context=None):
     seen_ids = {r["project_id"] for r in _db("SELECT project_id FROM lead_autopilot_seen", fetch="all")}
     known_urls = {r["job_url"] for r in _db("SELECT job_url FROM lead_hunts WHERE job_url != ''", fetch="all")}
     candidates, skipped, errors = {}, [], []
+    markets = countries(current)
+    weights = learned_weights()
     for word in words:
         try:
             projects = freelancer_search._request(token, word, limit=20)
@@ -248,18 +347,29 @@ def hunt_freelancer_jobs(context=None):
                 reason = f"budget under ${current['min_budget_usd']}"
             elif LOW_VALUE.search(f"{project['title']} {project['description']}"):
                 reason = "looks like low-value or unpaid work"
+            elif markets and (project.get("client_country") or "") not in markets:
+                reason = (f"client in {project.get('client_country_name') or 'an unknown country'}, "
+                          "outside your target markets")
+            elif project.get("bid_count") is not None and project["bid_count"] > current.get("max_bids", 150) * 2:
+                reason = f"{project['bid_count']} bids already: too crowded"
+            project["keyword"] = word
             if reason:
                 skipped.append((project, budget, 0, f"skipped: {reason}"))
                 seen_ids.add(pid)
                 continue
-            candidates[pid] = (project, budget, _score(project, words))
+            score, why = score_project(project, words, current, weights)
+            project["reasons"] = why
+            candidates[pid] = (project, budget, score)
     ranked = sorted(candidates.values(), key=lambda item: item[2], reverse=True)
     sent = []
     owner = (context or {}).get("owner_user_id") or _owner_id()
     for project, budget, score in ranked:
-        if len(sent) < current["max_per_run"] and score >= 30:
+        if len(sent) < current["max_per_run"] and score >= current.get("min_score", 45):
             job_text = f"{project['title']}\n\n{project['description']}"
-            client = f"Freelancer project · budget {budget}"
+            where = ", ".join(x for x in (project.get("client_city"), project.get("client_country_name")) if x)
+            client = " · ".join(x for x in (f"Freelancer project · budget {budget}", f"Client in {where}" if where else "",
+                                            f"{project['bid_count']} bids so far" if project.get("bid_count") is not None else "",
+                                            f"Harvey score {score}/100") if x)
             try:
                 hunt = hunter.create_hunt(project["url"], job_text, "", owner, client_info=client)
                 sent.append((project, budget, score, hunt["id"]))
@@ -267,16 +377,22 @@ def hunt_freelancer_jobs(context=None):
             except hunter.LeadHunterError as error:
                 skipped.append((project, budget, score, f"skipped: {error}"[:200]))
                 continue
-        reason = "skipped: weaker match than the jobs sent" if score >= 30 else "skipped: does not match the services well"
+        reason = ("skipped: weaker than the jobs sent" if score >= current.get("min_score", 45)
+                  else f"skipped: score {score} is under {current.get('min_score', 45)}")
         skipped.append((project, budget, score, reason))
+    def extra(project):
+        return (project.get("client_country") or "", project.get("bid_count"), project.get("keyword") or "",
+                ", ".join(project.get("skills") or [])[:400], project.get("reasons") or "")
     for project, budget, score, hunt_id in sent:
-        _db("""INSERT OR REPLACE INTO lead_autopilot_seen (project_id, url, title, budget, score, decision, hunt_id)
-               VALUES (?, ?, ?, ?, ?, 'sent to Lead Hunter', ?)""",
-            (project["id"], project["url"], project["title"][:300], budget, score, hunt_id))
+        _db("""INSERT OR REPLACE INTO lead_autopilot_seen (project_id, url, title, budget, score, decision, hunt_id,
+                   country, bids, keyword, skills, reasons) VALUES (?, ?, ?, ?, ?, 'sent to Lead Hunter', ?, ?, ?, ?, ?, ?)""",
+            (project["id"], project["url"], project["title"][:300], budget, score, hunt_id, *extra(project)))
     for project, budget, score, decision in skipped:
-        _db("""INSERT OR IGNORE INTO lead_autopilot_seen (project_id, url, title, budget, score, decision)
-               VALUES (?, ?, ?, ?, ?, ?)""", (project["id"], project["url"] or "", project["title"][:300], budget, score, decision))
-    summary = (f"Searched Freelancer for {', '.join(words)}: {len(candidates) + len(skipped) - len([s for s in skipped if 'weaker' in s[3] or 'does not match' in s[3]])} "
+        _db("""INSERT OR IGNORE INTO lead_autopilot_seen (project_id, url, title, budget, score, decision,
+                   country, bids, keyword, skills, reasons) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+            (project["id"], project["url"] or "", project["title"][:300], budget, score, decision, *extra(project)))
+    looked = len({p["id"] for p, *_ in skipped} | {p["id"] for p, *_ in sent})
+    summary = (f"Searched Freelancer for {', '.join(words)}: {looked} "
                f"new projects looked at, {len(sent)} sent to Lead Hunter"
                + (f" ({'; '.join(p['title'][:60] for p, _b, _s, _h in sent)})" if sent else "")
                + f", {len(skipped)} skipped." + (f" Problems: {'; '.join(errors)}" if errors else ""))

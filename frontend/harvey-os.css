@@ -746,3 +746,9 @@ html[data-theme="dark"] .hv-panel { background: rgba(9, 24, 48, .96); }
 .hv-hint kbd{font:inherit;font-weight:700;padding:0 .35rem;border-radius:4px;background:rgba(90,170,255,.25)}
 .hv-voice.hv-used .hv-hint{display:none}
 html.light .hv-hint,[data-theme="light"] .hv-hint{background:rgba(255,255,255,.92);color:#16406e}
+.lh-revenue{display:grid;grid-template-columns:repeat(auto-fit,minmax(105px,1fr));gap:.5rem;padding:.8rem 1rem;margin-bottom:1rem}
+.lh-revenue div{display:grid;gap:.1rem}.lh-revenue small{opacity:.7;font-size:.72rem;text-transform:uppercase;letter-spacing:.04em}
+.lh-revenue strong{font-size:1.15rem}
+.lh-outcome .lh-row{flex-wrap:wrap;gap:.4rem}
+.lh-chips{display:flex;flex-direction:column;gap:.25rem;align-items:flex-end}
+.lh-score{display:flex;flex-wrap:wrap;align-items:center;gap:.4rem;margin:.35rem 0 0}

@@ -8,6 +8,7 @@ const lhStatus = {
   queued: ["Queued", ""], researching: ["Researching", "running"], ready: ["Ready to review", "ok"],
   failed: ["Failed", "bad"], emailed: ["Emailed", "ok"], replied: ["Replied", "ok"], skipped: ["Skipped", ""],
 };
+const lhGrades = { hot: ["Hot", "ok"], warm: ["Warm", "info"], cold: ["Cold", ""] };
 const lhKinds = {
   on_website: ["On their website", "ok"], found_online: ["Found online", "info"], pattern: ["Company format", "info"],
   personal: ["Personal inbox", "warn"], guess: ["Guess", "warn"], company: ["Company inbox", ""],
@@ -27,6 +28,7 @@ function lhHost(url) { try { return new URL(url).hostname.replace(/^www\./, "");
 
 async function loadLeadHunter() {
   hunter.data = await request("/api/lead-hunter");
+  renderRevenue(hunter.data.revenue);
   loadAutopilot().catch(() => {});
   const { hunts, settings, models } = hunter.data;
   const select = document.querySelector("#lh-model");
@@ -45,7 +47,8 @@ async function loadLeadHunter() {
     <button type="button" class="lh-item ${h.id === hunter.id ? "selected" : ""}" data-lh="${h.id}">
       <span><strong>${escapeHtml(h.company_name || "Unknown business")}</strong>
       <small>${escapeHtml([h.person_name, h.person_title].filter(Boolean).join(" · ") || h.stage || "")}</small>
-      <small>#${h.id} · ${when(h.created_at)}</small></span>${lhChip(lhStatus, h.status)}</button>`).join("")
+      <small>#${h.id} · ${when(h.created_at)}${h.qualification ? ` · score ${h.qualification.score}` : ""}${h.outcome === "won" && h.deal_value ? ` · won ${escapeHtml(h.deal_currency)} ${Number(h.deal_value).toLocaleString()}` : ""}</small></span>
+      <span class="lh-chips">${h.qualification ? lhChip(lhGrades, h.qualification.grade) : ""}${lhChip(lhStatus, h.status)}</span></button>`).join("")
     : `<p class="empty-state">No leads yet. Paste a job post above.</p>`;
   if (!hunter.id && hunts.length) hunter.id = hunts[0].id;
   if (hunter.id) await loadHunt();
@@ -196,11 +199,14 @@ function renderHunt(hunt, keepEdits = false) {
   view("#lh-detail").html = `
     <section class="os-card lh-head">
       <div><p class="eyebrow">LEAD #${hunt.id}</p><h3>${escapeHtml(hunt.company_name || (hunt.status === "failed" ? "Business not found yet" : "Researching…"))}</h3>
-        <p class="muted">${escapeHtml(busy ? hunt.stage || "Waiting to start" : hunt.status === "failed" ? "Research stopped" : hunt.stage || "")}</p></div>
+        <p class="muted">${escapeHtml(busy ? hunt.stage || "Waiting to start" : hunt.status === "failed" ? "Research stopped" : hunt.stage || "")}</p>
+        ${hunt.checks?.qualification ? `<p class="lh-score">${lhChip(lhGrades, hunt.checks.qualification.grade)} <strong>${hunt.checks.qualification.score}/100</strong>
+          <small class="muted">${escapeHtml(hunt.checks.qualification.reasons)} · contact by ${escapeHtml(hunt.checks.qualification.route)}</small></p>` : ""}</div>
       <div class="lh-row">${lhChip(lhStatus, hunt.status)}
         <button type="button" class="button quiet" data-lh-act="research" ${busy ? "disabled" : ""}>Research again</button>
         <button type="button" class="button quiet" data-lh-act="delete" ${busy ? "disabled" : ""}>Delete</button></div>
     </section>
+    ${["ready", "emailed", "replied"].includes(hunt.status) ? renderOutcome(hunt) : ""}
     ${hunt.error ? `<section class="os-card lh-error"><strong>Why it stopped</strong><p>${escapeHtml(hunt.error)}</p></section>` : ""}
     ${busy || hunt.status === "failed" ? `<section class="os-card"><header class="os-card-head"><h3>Progress</h3>${busy ? '<span class="lh-spinner" aria-hidden="true"></span>' : ""}</header><ol class="lh-log">${log || "<li>Starting…</li>"}</ol></section>` : ""}
     ${renderEmail(hunt, keepEdits)}
@@ -210,6 +216,25 @@ function renderHunt(hunt, keepEdits = false) {
     ${sources ? `<details class="os-card lh-more"><summary>All search sources (${hunt.sources.length})</summary><ul>${sources}</ul></details>` : ""}
     <details class="os-card lh-more"><summary>Notes</summary>
       <form id="lh-notes-form"><textarea name="notes" rows="3" maxlength="4000">${escapeHtml(hunt.notes || "")}</textarea><button class="button quiet" type="submit">Save notes</button></form></details>`;
+}
+
+const lhOutcomes = { replied: "Replied", won: "Won", lost: "Lost", not_relevant: "Not relevant" };
+function renderOutcome(hunt) {
+  const current = hunt.outcome || "";
+  const value = hunt.outcome === "won" && hunt.deal_value ? ` · ${escapeHtml(hunt.deal_currency || "USD")} ${Number(hunt.deal_value).toLocaleString()}` : "";
+  return `<section class="os-card lh-outcome"><header class="os-card-head"><h3>What came of it?</h3>
+      <small class="muted">${current ? `Marked: ${escapeHtml(lhOutcomes[current] || current)}${value}` : "Harvey learns which leads pay from this."}</small></header>
+    <div class="lh-row">${Object.entries(lhOutcomes).map(([key, label]) =>
+      `<button type="button" class="button ${current === key ? "primary" : "quiet"}" data-lh-outcome="${key}">${label}</button>`).join("")}</div></section>`;
+}
+
+function renderRevenue(r) {
+  if (!r) return;
+  const money = Object.entries(r.revenue || {}).map(([cur, v]) => `${escapeHtml(cur)} ${Number(v).toLocaleString()}`).join(" + ") || "0";
+  const pct = (v) => (v === null || v === undefined ? "–" : `${v}%`);
+  view("#lh-revenue").html = [["Leads", r.leads], ["Drafts ready", r.drafts_ready], ["Emailed", r.emailed], ["Replied", r.replied],
+    ["Reply rate", pct(r.reply_rate)], ["Won", r.won], ["Win rate", pct(r.win_rate)], ["Revenue", money]]
+    .map(([label, v]) => `<div><small>${label}</small><strong>${escapeHtml(String(v))}</strong></div>`).join("");
 }
 
 async function lhAct(work, success) {
@@ -325,6 +350,22 @@ lhDetail.addEventListener("click", async (event) => {
     lhPatch(values, `Sending to ${pick.dataset.email}.`);
     return;
   }
+  const outcome = event.target.closest("[data-lh-outcome]");
+  if (outcome) {
+    const key = outcome.dataset.lhOutcome;
+    const body = { outcome: key === hunter.hunt.outcome ? "" : key };
+    if (body.outcome === "won") {
+      const raw = window.prompt("Deal value (e.g. 450 or 450 AUD)?", "");
+      if (raw === null) return;
+      const m = raw.trim().match(/^([\d.,]+)\s*([A-Za-z]{3})?$/);
+      if (!m) { lhMessage("Enter the amount, e.g. 450 or 450 AUD.", true); return; }
+      body.deal_value = Number(m[1].replace(/,/g, ""));
+      body.deal_currency = (m[2] || "USD").toUpperCase();
+    }
+    lhAct(() => request(`/api/lead-hunter/hunts/${hunter.id}/outcome`, { method: "POST", body: JSON.stringify(body) }),
+      body.outcome ? "Saved. Harvey will use this to pick better leads." : "Cleared.");
+    return;
+  }
   const status = event.target.closest("[data-lh-status]");
   if (status) {
     try { await lhSaveEmail(); } catch (error) { lhMessage(error.message, true); return; }
@@ -375,7 +416,7 @@ async function loadAutopilot(data) {
   const s = data.settings;
   if (!form.contains(document.activeElement)) {
     form.elements.enabled.checked = s.enabled;
-    for (const key of ["keywords", "every_hours", "max_per_run", "min_budget_usd", "max_age_hours"]) form.elements[key].value = s[key];
+    for (const key of ["keywords", "every_hours", "max_per_run", "min_budget_usd", "max_age_hours", "target_countries", "max_bids", "min_score"]) form.elements[key].value = s[key] ?? "";
   }
   const state = !data.freelancer_connected ? "Connect Freelancer on the Accounts page first."
     : !data.scout ? "No active Market Researcher agent."
@@ -383,7 +424,8 @@ async function loadAutopilot(data) {
   document.querySelector("#lh-auto-state").textContent = state;
   const rows = data.recent.slice(0, 15).map((r) => `<li class="${r.hunt_id ? "sent" : ""}">
       ${r.hunt_id ? `<button type="button" class="linkish" data-lh="${r.hunt_id}">${escapeHtml(r.title)}</button>` : lhLink(r.url, r.title)}
-      <small>${escapeHtml(r.budget)} · ${escapeHtml(r.decision)}</small></li>`).join("");
+      <small>${[r.budget, r.country ? r.country.toUpperCase() : "", r.bids != null ? `${r.bids} bids` : "", r.score ? `score ${r.score}` : "", r.decision].filter(Boolean).map(escapeHtml).join(" · ")}</small>
+      ${r.reasons ? `<small class="muted">${escapeHtml(r.reasons)}</small>` : ""}</li>`).join("");
   view("#lh-auto-log").html = (s.last_summary ? `<p class="muted">${escapeHtml(s.last_summary)}</p>` : "")
     + (rows ? `<ul>${rows}</ul>` : "");
 }
@@ -392,7 +434,8 @@ document.querySelector("#lh-auto-form").addEventListener("submit", (event) => {
   event.preventDefault();
   const f = event.target.elements;
   const body = { enabled: f.enabled.checked, keywords: f.keywords.value };
-  for (const key of ["every_hours", "max_per_run", "min_budget_usd", "max_age_hours"]) body[key] = Number(f[key].value);
+  for (const key of ["every_hours", "max_per_run", "min_budget_usd", "max_age_hours", "max_bids", "min_score"]) body[key] = Number(f[key].value);
+  body.target_countries = f.target_countries.value;
   request("/api/lead-hunter/autopilot", { method: "PUT", body: JSON.stringify(body) })
     .then((data) => { loadAutopilot(data); lhMessage(body.enabled ? "Autopilot is on. Scout will search Freelancer on its own." : "Autopilot saved (off)."); })
     .catch((error) => lhMessage(error.message, true));

@@ -81,7 +81,8 @@ class AgentWorkforceTests(unittest.TestCase):
 
     def test_approval_gate_blocks_until_owner_approves(self):
         researcher = self.agents["researcher"]["id"]
-        svc.update_agent(researcher, {"approval_tools": ["freelancer_search"]}, actor_id=None)
+        svc.update_agent(researcher, {"skills": ["freelancer_search", "found_leads"],   # the older search path
+                                      "approval_tools": ["freelancer_search"]}, actor_id=None)
         task = svc.create_task({"title": "Find SEO leads", "assignee_agent_id": researcher}, actor_id=None)
         with patch("app.services.freelancer_ingestion.search_and_save", side_effect=fake_search) as search:
             self._drain()
@@ -136,7 +137,7 @@ class AgentWorkforceTests(unittest.TestCase):
 
     def test_ai_brain_actions_are_validated(self):
         researcher = self.agents["researcher"]["id"]
-        svc.update_agent(researcher, {"brain": "local"}, actor_id=None)
+        svc.update_agent(researcher, {"brain": "local", "skills": ["freelancer_search", "found_leads"]}, actor_id=None)
         task = svc.create_task({"title": "Find design work", "assignee_agent_id": researcher}, actor_id=None)
         decisions = iter([
             {"action": "use_tool", "tool": "mark_lead", "arguments": {"lead_id": 1, "status": "qualified", "note": "x"}},
