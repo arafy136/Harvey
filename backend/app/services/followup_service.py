@@ -996,6 +996,7 @@ def daily_brief(refresh=False):
                               (_iso(start_local - timedelta(days=1)), _iso(start_local)), "one")["n"]
     due_today = [l for l in leads() if l["state"] in ("waiting", "due") and l["next_at"] and _parse(l["next_at"]) < end_local]
     waiting_followups = _db("SELECT COUNT(*) AS n FROM followup_queue WHERE status = 'waiting_approval'", fetch="one")["n"]
+    approved_waiting = _db("SELECT COUNT(*) AS n FROM followup_queue WHERE status = 'approved'", fetch="one")["n"]
     try:
         waiting_agents = _db("SELECT COUNT(*) AS n FROM agent_approvals WHERE status = 'pending'", fetch="one")["n"]
     except Exception:
@@ -1006,7 +1007,8 @@ def daily_brief(refresh=False):
             "replied_yesterday": replied_yesterday, "due_today": len(due_today),
             "due_today_names": [l["name"] or l["company"] or l["email"] for l in due_today][:12],
             "waiting_followups": waiting_followups, "waiting_agents": waiting_agents,
-            "waiting_total": waiting_followups + waiting_agents}
+            "waiting_total": waiting_followups + waiting_agents, "approved_waiting": approved_waiting,
+            "agent_on": settings()["enabled"]}
 
 
 # ---------------------------------------------------------------- the agent

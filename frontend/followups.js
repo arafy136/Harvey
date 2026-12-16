@@ -27,7 +27,8 @@ function dailyTiles(d) {
   return tile("Emails sent yesterday", d.yesterday_sent, boxes) +
     tile("Follow-ups due today", d.due_today, (d.due_today_names || []).slice(0, 4).join(", ")) +
     tile("Waiting for your decision", d.waiting_total, `${d.waiting_followups} follow-ups · ${d.waiting_agents} agent requests`) +
-    tile("Replies yesterday", d.replied_yesterday);
+    tile("Replies yesterday", d.replied_yesterday) +
+    (d.approved_waiting ? tile("Approved, not sent yet", d.approved_waiting, d.agent_on ? "goes out in sending hours" : "turn the agent on to send") : "");
 }
 
 async function loadDaily() {
@@ -134,7 +135,10 @@ document.querySelector("#fu-queue").addEventListener("click", async (event) => {
     await request(`/api/followups/queue/${id}`, { method: "PATCH", body: JSON.stringify({
       subject: card.querySelector('[name="subject"]').value, body: card.querySelector('[name="body"]').value }) });
     const item = await request(`/api/followups/queue/${id}/approve`, { method: "POST" });
-    fuMessage(item.status === "sent" ? `Sent to ${item.to_email}.` : "Approved. It goes out in the sending hours.");
+    const s = fu.data.settings;
+    fuMessage(item.status === "sent" ? `Sent to ${item.to_email}.`
+      : s.enabled ? `Approved. It goes out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00.`
+      : `Approved, but the agent is off: tick "Agent on" so it goes out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00.`, !s.enabled && item.status !== "sent");
   });
 });
 
