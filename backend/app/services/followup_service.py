@@ -474,7 +474,8 @@ def _columns(headers):
                     return index
         return None
     return {"email": find("email", "e-mail", "mail"),
-            "name": find("contact name", "full name", "first name", "person", "name", "contact", avoid=("company", "business", "brand")),
+            "name": find("client name", "contact name", "full name", "first name", "person", "name", "contact",
+                         avoid=("company", "business", "brand", "contact no", "phone", "number", "website")),
             "company": find("company", "business", "brand", "organisation", "organization")}
 
 
@@ -485,12 +486,13 @@ def read_sheet():
     if columns["email"] is None:
         raise FollowupError("Harvey could not find an Email column in the sheet's first row.")
     leads = []
+    first_row = int(result.get("header_row") or 1) + 1           # the sheet row of rows[0]
     for index, row in enumerate(result.get("rows") or []):
         found = EMAIL_RE.search(str(row[columns["email"]]) if columns["email"] < len(row) else "")
         if not found:
             continue
         cell = lambda key: str(row[columns[key]]).strip() if columns[key] is not None and columns[key] < len(row) else ""
-        leads.append({"row": index + 2, "email": found.group(0).lower(), "name": cell("name"), "company": cell("company")})
+        leads.append({"row": index + first_row, "email": found.group(0).lower(), "name": cell("name"), "company": cell("company")})
     return {"sheet": result.get("sheet", ""), "headers": headers,
             "columns": {k: (headers[v] if v is not None else None) for k, v in columns.items()},
             "rows": len(result.get("rows") or []), "leads": leads}
@@ -921,7 +923,16 @@ function doGet(e) {
   if (e.parameter.key !== HARVEY_KEY) return reply({ error: "wrong key" });
   const sheet = pick(e.parameter.tab);
   const values = sheet.getDataRange().getDisplayValues();
-  return reply({ sheet: sheet.getName(), headers: values[0] || [], rows: values.slice(1) });
+  const top = headerRow(values);
+  return reply({ sheet: sheet.getName(), header_row: top, headers: values[top - 1] || [], rows: values.slice(top) });
+}
+
+// The row with the column names: the first of the top 10 rows that has an Email column (row 1 if none).
+function headerRow(values) {
+  for (let i = 0; i < Math.min(values.length, 10); i++) {
+    if (values[i].some(function (cell) { return /e-?mail/i.test(cell); })) return i + 1;
+  }
+  return 1;
 }
 
 function doPost(e) {
@@ -929,15 +940,16 @@ function doPost(e) {
   if (body.key !== HARVEY_KEY) return reply({ error: "wrong key" });
   const sheet = pick(body.tab);
   const width = Math.max(sheet.getLastColumn(), 1);
-  const headers = sheet.getRange(1, 1, 1, width).getDisplayValues()[0];
+  const top = headerRow(sheet.getRange(1, 1, Math.min(Math.max(sheet.getLastRow(), 1), 10), width).getDisplayValues());
+  const headers = sheet.getRange(top, 1, 1, width).getDisplayValues()[0];
   const allowed = ["Harvey status", "Follow-ups sent", "Last email", "Next follow-up"];
   let written = 0;
   (body.updates || []).forEach(function (u) {
-    if (allowed.indexOf(u.header) < 0 || !(u.row >= 2)) return;
+    if (allowed.indexOf(u.header) < 0 || !(u.row > top)) return;
     let column = headers.indexOf(u.header) + 1;
     if (column === 0) {
       column = sheet.getLastColumn() + 1;
-      sheet.getRange(1, column).setValue(u.header);
+      sheet.getRange(top, column).setValue(u.header);
       headers[column - 1] = u.header;
     }
     sheet.getRange(u.row, column).setValue(u.value);

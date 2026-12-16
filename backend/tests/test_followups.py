@@ -220,18 +220,21 @@ class FollowupTests(unittest.TestCase):
 
         def answer(payload=None):
             calls.append(payload)
-            if payload is None:
-                return {"sheet": "Leads", "headers": ["Date", "Company", "Contact Name", "Email", "Status"],
-                        "rows": [["12/1", "Bakery Co", "Anna Smith", "anna@bakery.co", "sent"], ["12/2", "X", "Y", "", ""]]}
+            if payload is None:                                  # the owner's sheet: names in row 2, row 1 empty
+                return {"sheet": "Leads", "header_row": 2,
+                        "headers": ["Date", "Company", "Client Name", "Job", "Contact No", "Email", "Status"],
+                        "rows": [["", "", "", "", "", "", ""],
+                                 ["12/1", "Bakery Co", "Anna Smith", "Website", "123", "anna@bakery.co / hi@bakery.co", "sent"],
+                                 ["12/2", "X", "Y", "", "", "", ""]]}
             return {"ok": True}
         with self.assertRaises(fu.FollowupError):
             fu.connect_sheet("https://example.com/not-a-script")
         with mock.patch.object(fu, "_sheet_call", side_effect=answer):
             result = fu.connect_sheet("https://script.google.com/macros/s/AKfy-123/exec")
-            self.assertEqual(result["columns"], {"email": "Email", "name": "Contact Name", "company": "Company"})
-            self.assertEqual(result["leads"], [{"row": 2, "email": "anna@bakery.co", "name": "Anna Smith", "company": "Bakery Co"}])
+            self.assertEqual(result["columns"], {"email": "Email", "name": "Client Name", "company": "Company"})
+            self.assertEqual(result["leads"], [{"row": 4, "email": "anna@bakery.co", "name": "Anna Smith", "company": "Bakery Co"}])
             fu.run_cycle()
-            updates = {u["header"]: u["value"] for u in calls[-1]["updates"] if u["row"] == 2}
+            updates = {u["header"]: u["value"] for u in calls[-1]["updates"] if u["row"] == 4}
             self.assertEqual(updates["Harvey status"], "Follow-up waiting for approval")
             self.assertEqual(updates["Follow-ups sent"], "0")
             writes = len([c for c in calls if c])
