@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=23">
+    <link rel="stylesheet" href="harvey-os.css?v=24">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1387,6 +1387,15 @@
             </div>
           </header>
           <p id="fu-message" class="form-message" role="status" hidden></p>
+          <section class="os-card fu-today" id="fu-today" aria-label="Today"></section>
+          <dialog id="fu-daily" class="fu-daily" aria-labelledby="fu-daily-title">
+            <form method="dialog">
+              <p class="eyebrow">GOOD MORNING</p>
+              <h3 id="fu-daily-title">Your day in follow-ups</h3>
+              <div id="fu-daily-body"></div>
+              <div class="lh-row"><button class="button primary" value="ok">Got it</button></div>
+            </form>
+          </dialog>
           <section class="os-card fu-status">
             <div><h3 id="fu-state">Follow-ups are off</h3><small id="fu-last" class="muted"></small></div>
             <div class="lh-row">
@@ -1832,7 +1841,7 @@
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
-    <script src="followups.js?v=1" defer></script>
+    <script src="followups.js?v=2" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

@@ -18,6 +18,28 @@ function fuChip(key) {
 async function loadFollowups() {
   fu.data = await request("/api/followups");
   renderFollowups();
+  loadDaily().catch(() => {});
+}
+
+function dailyTiles(d) {
+  const tile = (label, value, note = "") => `<div><small>${label}</small><strong>${escapeHtml(String(value))}</strong>${note ? `<small class="muted">${escapeHtml(note)}</small>` : ""}</div>`;
+  const boxes = Object.entries(d.yesterday_by_mailbox || {}).map(([a, n]) => `${a.split("@")[0]} ${n}`).join(" · ");
+  return tile("Emails sent yesterday", d.yesterday_sent, boxes) +
+    tile("Follow-ups due today", d.due_today, (d.due_today_names || []).slice(0, 4).join(", ")) +
+    tile("Waiting for your decision", d.waiting_total, `${d.waiting_followups} follow-ups · ${d.waiting_agents} agent requests`) +
+    tile("Replies yesterday", d.replied_yesterday);
+}
+
+async function loadDaily() {
+  const d = await request("/api/followups/daily");
+  view("#fu-today").html = dailyTiles(d) + (d.problems?.length ? `<p class="lh-warn">${escapeHtml(d.problems.join(" "))}</p>` : "");
+  const key = `harvey.daily.${d.date}`;
+  if (!localStorage.getItem(key)) {
+    localStorage.setItem(key, "1");
+    document.querySelector("#fu-daily-body").innerHTML = `<div class="fu-today">${dailyTiles(d)}</div>`;
+    const dialog = document.querySelector("#fu-daily");
+    if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal();
+  }
 }
 
 function renderFollowups() {

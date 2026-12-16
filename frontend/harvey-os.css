@@ -763,3 +763,8 @@ html.light .hv-hint,[data-theme="light"] .hv-hint{background:rgba(255,255,255,.9
 .fu-item{border:1px solid rgba(127,127,127,.2);border-radius:10px;padding:.8rem;margin-bottom:.7rem;display:grid;gap:.45rem}
 .fu-item textarea{width:100%;min-height:7rem}.fu-item input{width:100%}
 .fu-switch{white-space:nowrap}#fu-waiting-count:empty{display:none}
+.fu-today{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:.8rem;padding:.9rem 1rem;margin-bottom:1rem}
+.fu-today div{display:grid;gap:.15rem}.fu-today small{opacity:.75;font-size:.74rem}
+.fu-today strong{font-size:1.6rem;line-height:1.1}.fu-today .lh-warn{grid-column:1/-1;margin:0}
+.fu-daily{border:none;border-radius:16px;padding:1.4rem 1.6rem;max-width:620px;width:92vw;box-shadow:0 20px 60px rgba(0,0,0,.35)}
+.fu-daily::backdrop{background:rgba(5,10,30,.55)}.fu-daily h3{margin:.1rem 0 1rem}.fu-daily .fu-today{padding:0;margin-bottom:1rem}

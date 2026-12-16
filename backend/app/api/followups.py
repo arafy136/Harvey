@@ -63,6 +63,11 @@ def overview(principal: SessionPrincipal = OPERATE):
             "queue": followups.queue(limit=100), "leads": followups.leads()}
 
 
+@router.get("/daily")
+def daily(refresh: bool = False, principal: SessionPrincipal = OPERATE):
+    return followups.daily_brief(refresh=refresh)
+
+
 @router.post("/mailboxes")
 def add_mailbox(payload: MailboxIn, principal: SessionPrincipal = OUTREACH):
     try:

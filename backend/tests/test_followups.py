@@ -41,6 +41,12 @@ class FakeImap:
 
     def search(self, charset, *criteria):
         key, value = criteria[0], criteria[1].strip('"').lower()
+        if key == "SENTON":
+            from email.utils import parsedate_to_datetime
+            day = datetime.strptime(criteria[1], "%d-%b-%Y").date()
+            ids = [str(i).encode() for i, raw in enumerate(self.folders[self.current], 1)
+                   if parsedate_to_datetime(raw.decode().split("Date: ", 1)[1].split("\r\n", 1)[0]).astimezone().date() == day]
+            return "OK", [b" ".join(ids)]
         ids = []
         for index, raw in enumerate(self.folders[self.current], 1):
             text = raw.decode().lower()
@@ -59,6 +65,7 @@ class FakeImap:
 
     def append(self, folder, flags, when, message):
         FakeImap.appended.append((folder, message))
+        FakeImap.folders.setdefault(folder.strip('"'), []).append(message)     # the copy lands in Sent, like Dovecot
         return "OK", []
 
 
@@ -236,11 +243,15 @@ class FollowupTests(unittest.TestCase):
                                                "other_emails": ["hi@bakery.co"], "owner_note": "sent"}])
             fu.run_cycle()
             updates = {u["header"]: u["value"] for u in calls[-1]["updates"] if u["row"] == 4}
+            self.assertEqual(calls[-1]["highlight"], [{"row": 4, "colour": ""}])     # not followed up yet: no colour
+            item = fu.queue("waiting_approval")[0]
+            fu.approve(item["id"])
+            self.assertIn({"row": 4, "colour": fu.ROW_COLOURS["followed_up"]}, calls[-1]["highlight"] if calls[-1] else [])
             self.assertEqual(updates["Harvey status"], "Follow-up waiting for approval")
             self.assertEqual(updates["Follow-ups sent"], "0")
             writes = len([c for c in calls if c])
             fu.run_cycle()                                       # nothing changed: nothing written again
-            self.assertEqual(len([c for c in calls if c]), writes)
+            self.assertEqual(len([c for c in calls if c]), writes, calls[-1])
 
     def test_sheet_errors_say_what_to_fix(self):
         import io, urllib.error
@@ -287,6 +298,19 @@ class FollowupTests(unittest.TestCase):
         fu._db("UPDATE followup_leads SET owner_note = '' WHERE email = 'lamar@emblack.com'")
         fu.run_cycle()
         self.assertEqual(self.states()["lamar@emblack.com"], "due")   # the owner cleared the note: carry on
+
+    def test_daily_brief(self):
+        fu.run_cycle()
+        before = fu.daily_brief(refresh=True)["yesterday_sent"]
+        yesterday = (datetime.now() - timedelta(days=1)).replace(hour=12, minute=0).astimezone()
+        FakeImap.folders["INBOX.Sent"] += [header(yesterday, "Hello A", "ar@thenovatek.com", "a@x.com", "<y1@t>"),
+                                           header(yesterday, "Hello B", "ar@thenovatek.com", "b@x.com", "<y2@t>")]
+        brief = fu.daily_brief(refresh=True)
+        self.assertEqual(brief["yesterday_sent"], before + 2)
+        self.assertEqual(brief["waiting_followups"], 1)
+        self.assertGreaterEqual(brief["due_today"], 1)
+        FakeImap.folders["INBOX.Sent"].pop()
+        self.assertEqual(fu.daily_brief()["yesterday_sent"], before + 2)  # kept for the day
 
     def test_the_agent_gets_the_round(self):
         fu.update({"enabled": True})

@@ -115,7 +115,7 @@ function applyFocus() {
 
 function setPage(page) {
   let activePage = page === "company" && !selectedCompany ? "pipeline" : page;
-  if (!pageAllowed(activePage)) activePage = "dashboard";
+  if (!pageAllowed(activePage)) activePage = pageAllowed("dashboard") ? "dashboard" : (focusPages[0] || "dashboard");
   if (["integrations", "accounts", "computer", "operator"].includes(activePage) && currentUser?.role !== "admin") {
     activePage = "dashboard";
   }
@@ -2049,6 +2049,9 @@ async function loadDashboard() {
     document.querySelector("#user-email").textContent = user.email;
     document.querySelector("#user-role").textContent = user.role;
     setPage("dashboard");
+    if (!pageAllowed("dashboard") && focusPages[0]) {
+      document.querySelector(`.sidebar [data-page-nav="${focusPages[0]}"]`)?.click();   // open the page in focus
+    }
     const requests = [
       loadCompanies(),
       loadProspects(),

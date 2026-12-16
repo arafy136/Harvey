@@ -7,6 +7,7 @@ Passwords and the sheet link stay in keyring. In "approve" mode every follow-up 
 
 import email
 import email.header
+import email.policy
 import email.utils
 import imaplib
 import json
@@ -81,8 +82,12 @@ def create_followup_tables(cursor):
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
     cursor.execute("INSERT OR IGNORE INTO followup_settings (id, templates) VALUES (1, ?)", (DEFAULTS["templates"],))
-    if "waits" not in {row[1] for row in cursor.execute("PRAGMA table_info(followup_settings)")}:
+    have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_settings)")}
+    if "waits" not in have:
         cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN waits TEXT NOT NULL DEFAULT '{DEFAULT_WAITS}'")
+    for column in ("daily_date", "daily_json"):
+        if column not in have:
+            cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_mailboxes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -763,7 +768,11 @@ def approve(item_id):
     if item["status"] == "sent":
         raise FollowupError("This follow-up was already sent.")
     _db("UPDATE followup_queue SET status = 'approved', error = '' WHERE id = ?", (item_id,))
-    send_item(item_id, quiet=True)
+    if send_item(item_id, quiet=True):
+        try:
+            write_back()
+        except FollowupError:
+            pass
     return _item(item_id)
 
 
@@ -857,6 +866,11 @@ def send_item(item_id, current=None, quiet=False):
     _db("""UPDATE followup_leads SET last_message_id = ?, last_sent_at = ?, sent_count = sent_count + 1,
            state = 'waiting', updated_at = CURRENT_TIMESTAMP WHERE id = ?""", (message_id, _iso(_now()), item["lead_id"]))
     _file_in_sent(box, message)
+    if not quiet:
+        try:
+            write_back()                          # the sheet shows it at once (the agent's round does this itself)
+        except FollowupError:
+            pass
     return True
 
 
@@ -867,7 +881,8 @@ def _file_in_sent(box, message):
         try:
             sent, _inboxes = _folders(client)
             if sent:
-                client.append(_quote(sent[0]), "\\Seen", imaplib.Time2Internaldate(time.time()), message.as_bytes())
+                client.append(_quote(sent[0]), "\\Seen", imaplib.Time2Internaldate(time.time()),
+                              message.as_bytes(policy=email.policy.SMTP))      # IMAP wants CRLF line ends
         finally:
             client.logout()
     except Exception:
@@ -896,24 +911,102 @@ def _sheet_values(lead):
             "Next follow-up": local(last + timedelta(hours=wait)) if last and state in ("waiting", "due") else ""}
 
 
+ROW_COLOURS = {"followed_up": "#d9ead3", "replied": "#cfe2f3"}       # light green, light blue
+
+
+def _row_colour(lead):
+    if lead["state"] == "replied":
+        return ROW_COLOURS["replied"]
+    if (lead["sent_count"] or 0) > 1 or _db("SELECT 1 FROM followup_queue WHERE lead_id = ? AND status = 'sent'",
+                                             (lead["id"],), "one"):
+        return ROW_COLOURS["followed_up"]
+    return ""
+
+
 def write_back():
     if not _sheet_secret():
         return 0
-    updates, changed = [], []
+    updates, colours, changed = [], [], []
     for row in _db("SELECT * FROM followup_leads WHERE sheet_row IS NOT NULL", fetch="all"):
         lead = dict(row)
         values = _sheet_values(lead)
-        written = json.dumps(values, sort_keys=True)
+        colour = _row_colour(lead)
+        written = json.dumps({**values, "_colour": colour}, sort_keys=True)
         if written == lead["sheet_written"]:
             continue
         updates += [{"row": lead["sheet_row"], "header": header, "value": value} for header, value in values.items()]
+        colours.append({"row": lead["sheet_row"], "colour": colour})
         changed.append((written, lead["id"]))
     if updates:
         for start in range(0, len(updates), 400):
-            _sheet_call({"updates": updates[start:start + 400]})
+            _sheet_call({"updates": updates[start:start + 400],
+                         "highlight": colours if start == 0 else [], "palette": list(ROW_COLOURS.values())})
         for written, lead_id in changed:
             _db("UPDATE followup_leads SET sheet_written = ? WHERE id = ?", (written, lead_id))
     return len(changed)
+
+
+# ---------------------------------------------------------------- the daily brief
+
+def _sent_on(day):
+    """How many emails left the owner's mailboxes on this local day (all of them, not only Harvey's)."""
+    total, per_box, problems = 0, {}, []
+    stamp = day.strftime("%d-%b-%Y")
+    for box in [m for m in list_mailboxes() if m["enabled"]]:
+        try:
+            client = _open_imap(box)
+        except Exception as error:
+            problems.append(f"{box['address']}: {error if isinstance(error, FollowupError) else integration_service._safe_error(error)}")
+            continue
+        try:
+            sent, _inboxes = _folders(client)
+            count = 0
+            for folder in sent:
+                status, _ = client.select(_quote(folder), readonly=True)
+                if status == "OK":
+                    status, data = client.search(None, "SENTON", stamp)
+                    count += len((data[0] or b"").split()) if status == "OK" else 0
+            per_box[box["address"]] = count
+            total += count
+        finally:
+            try:
+                client.logout()
+            except Exception:
+                pass
+    return total, per_box, problems
+
+
+def daily_brief(refresh=False):
+    """Yesterday's emails, today's follow-ups and what waits for the owner. Mailbox counts are kept for the day."""
+    today = datetime.now().date()
+    row = _db("SELECT daily_date, daily_json FROM followup_settings WHERE id = 1", fetch="one")
+    cached = None
+    if row and row["daily_date"] == today.isoformat() and not refresh:
+        try:
+            cached = json.loads(row["daily_json"])
+        except ValueError:
+            cached = None
+    if cached is None:
+        total, per_box, problems = _sent_on(today - timedelta(days=1))
+        cached = {"yesterday_sent": total, "yesterday_by_mailbox": per_box, "problems": problems}
+        _db("UPDATE followup_settings SET daily_date = ?, daily_json = ? WHERE id = 1", (today.isoformat(), json.dumps(cached)))
+    start_local = datetime.combine(today, datetime.min.time()).astimezone()
+    end_local = start_local + timedelta(days=1)
+    yesterday_followups = _db("SELECT COUNT(*) AS n FROM followup_queue WHERE status = 'sent' AND sent_at >= ? AND sent_at < ?",
+                              (_iso(start_local - timedelta(days=1)), _iso(start_local)), "one")["n"]
+    due_today = [l for l in leads() if l["state"] in ("waiting", "due") and l["next_at"] and _parse(l["next_at"]) < end_local]
+    waiting_followups = _db("SELECT COUNT(*) AS n FROM followup_queue WHERE status = 'waiting_approval'", fetch="one")["n"]
+    try:
+        waiting_agents = _db("SELECT COUNT(*) AS n FROM agent_approvals WHERE status = 'pending'", fetch="one")["n"]
+    except Exception:
+        waiting_agents = 0
+    replied_yesterday = _db("SELECT COUNT(*) AS n FROM followup_leads WHERE replied_at >= ? AND replied_at < ?",
+                            (_iso(start_local - timedelta(days=1)), _iso(start_local)), "one")["n"]
+    return {"date": today.isoformat(), **cached, "yesterday_followups": yesterday_followups,
+            "replied_yesterday": replied_yesterday, "due_today": len(due_today),
+            "due_today_names": [l["name"] or l["company"] or l["email"] for l in due_today][:12],
+            "waiting_followups": waiting_followups, "waiting_agents": waiting_agents,
+            "waiting_total": waiting_followups + waiting_agents}
 
 
 # ---------------------------------------------------------------- the agent
@@ -1001,6 +1094,21 @@ function doPost(e) {
     }
     sheet.getRange(u.row, column).setValue(u.value);
     written++;
+  });
+  // Colour the rows Harvey followed up (green) or that replied (blue). Only white cells, or cells Harvey coloured
+  // before, change: the owner's own colours stay.
+  const palette = (body.palette || []).map(function (c) { return c.toLowerCase(); });
+  const last = Math.max(headers.filter(String).length ? headers.length : 1, 1);
+  (body.highlight || []).forEach(function (h) {
+    if (!(h.row > top)) return;
+    const range = sheet.getRange(h.row, 1, 1, last);
+    const now = range.getBackgrounds()[0];
+    const next = now.map(function (c) {
+      const lower = String(c).toLowerCase();
+      if (lower === "#ffffff" || lower === "white" || palette.indexOf(lower) >= 0) return h.colour || "#ffffff";
+      return c;
+    });
+    range.setBackgrounds([next]);
   });
   return reply({ ok: true, written: written });
 }
