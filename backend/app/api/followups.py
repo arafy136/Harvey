@@ -1,0 +1,151 @@
+"""Follow-ups API: mailboxes, the Google Sheet link, settings, and the approval queue."""
+
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict, Field
+
+from app.core.access import Permission
+from app.core.permissions import require_permission
+from app.services import followup_service as followups
+from app.services.auth_service import SessionPrincipal
+
+router = APIRouter(prefix="/api/followups", tags=["followups"])
+OPERATE = Depends(require_permission(Permission.OPERATE_BUSINESS_DATA))
+OUTREACH = Depends(require_permission(Permission.APPROVE_OUTREACH))
+
+
+class Strict(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+
+class MailboxIn(Strict):
+    address: str = Field(max_length=254)
+    password: str = Field(min_length=1, max_length=500)
+    sender_name: str = Field(default="", max_length=80)
+    imap_host: str = Field(default="", max_length=255)
+    imap_port: int = Field(default=993, ge=1, le=65535)
+    smtp_host: str = Field(default="", max_length=255)
+    smtp_port: int = Field(default=465, ge=1, le=65535)
+
+
+class MailboxPatch(Strict):
+    enabled: bool | None = None
+    sender_name: str | None = Field(default=None, max_length=80)
+
+
+class SheetIn(Strict):
+    url: str = Field(max_length=500)
+
+
+class SettingsIn(Strict):
+    enabled: bool | None = None
+    mode: str | None = Field(default=None, max_length=10)
+    waits: list[int] | None = Field(default=None, max_length=5)
+    daily_cap: int | None = None
+    send_start_hour: int | None = None
+    send_end_hour: int | None = None
+    every_minutes: int | None = None
+    sheet_tab: str | None = Field(default=None, max_length=100)
+    templates: list[str] | None = Field(default=None, max_length=5)
+
+
+class ItemPatch(Strict):
+    subject: str | None = Field(default=None, max_length=200)
+    body: str | None = Field(default=None, max_length=8000)
+
+
+def _fail(error):
+    raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from None
+
+
+@router.get("")
+def overview(principal: SessionPrincipal = OPERATE):
+    return {"settings": followups.settings(), "mailboxes": followups.list_mailboxes(),
+            "queue": followups.queue(limit=100), "leads": followups.leads()}
+
+
+@router.post("/mailboxes")
+def add_mailbox(payload: MailboxIn, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.add_mailbox(**payload.model_dump())
+    except ValueError as error:
+        _fail(error)
+
+
+@router.patch("/mailboxes/{mailbox_id}")
+def patch_mailbox(mailbox_id: int, payload: MailboxPatch, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.set_mailbox(mailbox_id, **payload.model_dump())
+    except ValueError as error:
+        _fail(error)
+
+
+@router.post("/sheet/script")
+def sheet_script(principal: SessionPrincipal = OUTREACH):
+    return {"script": followups.sheet_script()}
+
+
+@router.post("/sheet")
+def connect_sheet(payload: SheetIn, principal: SessionPrincipal = OUTREACH):
+    try:
+        result = followups.connect_sheet(payload.url)
+    except ValueError as error:
+        _fail(error)
+    return {**{k: v for k, v in result.items() if k != "leads"}, "leads": len(result["leads"]),
+            "sample": result["leads"][:5]}
+
+
+@router.get("/sheet")
+def read_sheet(principal: SessionPrincipal = OPERATE):
+    try:
+        result = followups.read_sheet()
+    except ValueError as error:
+        _fail(error)
+    return {**{k: v for k, v in result.items() if k != "leads"}, "leads": len(result["leads"]),
+            "sample": result["leads"][:5]}
+
+
+@router.patch("/settings")
+def patch_settings(payload: SettingsIn, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.update(payload.model_dump(exclude_none=True))
+    except ValueError as error:
+        _fail(error)
+
+
+@router.post("/run")
+def run_now(principal: SessionPrincipal = OUTREACH):
+    """Hand the follow-up round to Quill now."""
+    task_id = followups.schedule(force=True, actor_id=principal.user.id)
+    if not task_id:
+        _fail("Quill (the outreach writer) is not available.")
+    return {"task_id": task_id}
+
+
+@router.post("/queue/{item_id}/approve")
+def approve(item_id: int, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.approve(item_id)
+    except ValueError as error:
+        _fail(error)
+
+
+@router.post("/queue/{item_id}/skip")
+def skip(item_id: int, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.skip_item(item_id)
+    except ValueError as error:
+        _fail(error)
+
+
+@router.patch("/queue/{item_id}")
+def edit(item_id: int, payload: ItemPatch, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.edit_item(item_id, **payload.model_dump())
+    except ValueError as error:
+        _fail(error)
+
+
+@router.post("/leads/{lead_id}/stop")
+def stop(lead_id: int, principal: SessionPrincipal = OUTREACH):
+    followups.stop_lead(lead_id)
+    return {"ok": True}

@@ -1,0 +1,252 @@
+import json
+import tempfile
+import unittest
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
+from pathlib import Path
+from unittest import mock
+
+from app.db import database
+from app.db.database import get_connection
+from app.db.schema import initialize_database
+from app.services import agent_service, followup_service as fu
+
+
+def header(date, subject, frm, to, message_id, extra=""):
+    return (f"Date: {format_datetime(date)}\r\nMessage-ID: {message_id}\r\nSubject: {subject}\r\n"
+            f"From: {frm}\r\nTo: {to}\r\n{extra}\r\n").encode()
+
+
+class FakeImap:
+    """A tiny IMAP server: folders of raw header blocks, searched by TO / FROM / TEXT like Dovecot."""
+    folders = {}
+    appended = []
+
+    def __init__(self, *args, **kwargs):
+        self.current = None
+
+    def login(self, user, password):
+        return "OK", []
+
+    def logout(self):
+        return "BYE", []
+
+    def list(self):
+        return "OK", [b'(\\HasNoChildren) "." "INBOX"', b'(\\HasNoChildren \\Sent) "." "INBOX.Sent"',
+                      b'(\\HasNoChildren \\Junk) "." "INBOX.spam"']
+
+    def select(self, name, readonly=False):
+        self.current = name.strip('"')
+        return ("OK", []) if self.current in self.folders else ("NO", [])
+
+    def search(self, charset, *criteria):
+        key, value = criteria[0], criteria[1].strip('"').lower()
+        ids = []
+        for index, raw in enumerate(self.folders[self.current], 1):
+            text = raw.decode().lower()
+            field = {"TO": "\nto:", "FROM": "\nfrom:"}.get(key)
+            line = next((l for l in ("\n" + text).split("\r\n") if field and l.lstrip("\n").startswith(field.strip())), "") if field else text
+            if value in (line if field else text):
+                ids.append(str(index).encode())
+        return "OK", [b" ".join(ids)]
+
+    def fetch(self, ids, fields):
+        rows = []
+        for i in ids.split(","):
+            rows.append((b"1 (BODY[HEADER] {1}", self.folders[self.current][int(i) - 1]))
+            rows.append(b")")
+        return "OK", rows
+
+    def append(self, folder, flags, when, message):
+        FakeImap.appended.append((folder, message))
+        return "OK", []
+
+
+class FakeSmtp:
+    sent = []
+
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+    def login(self, user, password):
+        pass
+
+    def send_message(self, message):
+        FakeSmtp.sent.append(message)
+        return {}
+
+
+class FollowupTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory(dir=Path(__file__).resolve().parents[1])
+        self.original = database.DATABASE_PATH
+        database.DATABASE_PATH = Path(self.temp.name) / "test.db"
+        initialize_database()
+        agent_service.ensure_builtin_team()
+        self.secrets = {}
+        mock.patch.object(fu.keyring, "get_password", side_effect=lambda s, k: self.secrets.get((s, k))).start()
+        mock.patch.object(fu.keyring, "set_password", side_effect=lambda s, k, v: self.secrets.__setitem__((s, k), v)).start()
+        mock.patch.object(fu.keyring, "delete_password", side_effect=lambda s, k: self.secrets.pop((s, k), None)).start()
+        mock.patch.object(fu.imaplib, "IMAP4_SSL", FakeImap).start()
+        mock.patch.object(fu.integration_service, "_test_cpanel_connection").start()
+        mock.patch.object(fu.integration_service, "_open_smtp_connection", side_effect=lambda *a, **k: FakeSmtp()).start()
+        mock.patch.object(fu, "_in_window", return_value=True).start()
+        self.addCleanup(mock.patch.stopall)
+        FakeImap.appended, FakeSmtp.sent = [], []
+        now = datetime.now(timezone.utc)
+        me = "Ray Reid <ar@thenovatek.com>"
+        FakeImap.folders = {
+            "INBOX.Sent": [
+                header(now - timedelta(hours=80), "Logo ideas for Bakery Co", me, "Anna Smith <anna@bakery.co>", "<a1@thenovatek.com>"),
+                header(now - timedelta(hours=10), "Website for Rio", me, "tom@rio.com", "<r1@thenovatek.com>"),
+                header(now - timedelta(hours=90), "Branding for Max", "Sarah Thompson <ar@thenovatek.com>", "max@max.io", "<m1@thenovatek.com>"),
+                header(now - timedelta(hours=200), "Shop for Zed", me, "zed@zed.com", "<z1@thenovatek.com>"),
+                header(now - timedelta(hours=150), "Re: Shop for Zed", me, "zed@zed.com", "<z2@thenovatek.com>"),
+                header(now - timedelta(hours=100), "Re: Shop for Zed", me, "zed@zed.com", "<z3@thenovatek.com>"),
+                header(now - timedelta(hours=75), "Re: Shop for Zed", me, "zed@zed.com", "<z4@thenovatek.com>"),
+            ],
+            "INBOX": [
+                header(now - timedelta(hours=50), "Re: Branding for Max", "Max <max@max.io>", "ar@thenovatek.com", "<x@max.io>"),
+                header(now - timedelta(hours=70), "Automatic reply: Logo ideas", "anna@bakery.co", "ar@thenovatek.com",
+                       "<ooo@bakery.co>", "Auto-Submitted: auto-replied\r\n"),
+            ],
+            "INBOX.spam": [],
+        }
+        fu.add_mailbox("ar@thenovatek.com", "pw")
+        for email, name in (("anna@bakery.co", "Anna Smith"), ("tom@rio.com", ""), ("max@max.io", "Max"),
+                            ("zed@zed.com", "Zed"), ("new@lead.com", "the owner")):
+            fu._db("INSERT INTO followup_leads (email, name, company) VALUES (?, ?, 'Bakery Co')", (email, name))
+
+    def tearDown(self):
+        database.DATABASE_PATH = self.original
+        self.temp.cleanup()
+
+    def states(self):
+        return {r["email"]: r["state"] for r in fu.leads()}
+
+    def test_who_gets_a_follow_up(self):
+        result = fu.run_cycle()
+        self.assertEqual(self.states(), {"anna@bakery.co": "due", "tom@rio.com": "waiting", "max@max.io": "replied",
+                                         "zed@zed.com": "done", "new@lead.com": "not_emailed"})
+        self.assertEqual(result["waiting"], 1)                       # approve mode: nothing sent yet
+        self.assertEqual(FakeSmtp.sent, [])
+        item = fu.queue()[0]
+        self.assertEqual((item["to_email"], item["step"], item["from_name"]), ("anna@bakery.co", 1, "Ray Reid"))
+        self.assertEqual(item["subject"], "Re: Logo ideas for Bakery Co")
+        self.assertTrue(item["body"].startswith("Hi Anna,"))
+        self.assertTrue(item["body"].endswith("Ray Reid"))
+
+    def test_approval_sends_in_the_same_thread_and_files_a_copy(self):
+        fu.run_cycle()
+        item = fu.approve(fu.queue()[0]["id"])
+        self.assertEqual(item["status"], "sent")
+        message = FakeSmtp.sent[0]
+        self.assertEqual(message["In-Reply-To"], "<a1@thenovatek.com>")
+        self.assertEqual(message["From"], "Ray Reid <ar@thenovatek.com>")
+        self.assertEqual(FakeImap.appended[0][0], '"INBOX.Sent"')
+        lead = next(l for l in fu.leads() if l["email"] == "anna@bakery.co")
+        self.assertEqual((lead["state"], lead["sent_count"]), ("waiting", 2))
+        fu.run_cycle()                                               # the next round does not repeat it
+        self.assertEqual(len(FakeSmtp.sent), 1)
+
+    def test_auto_mode_and_a_late_reply(self):
+        fu.update({"mode": "auto"})
+        now = datetime.now(timezone.utc)
+        FakeImap.folders["INBOX"].append(header(now - timedelta(minutes=5), "Re: Logo ideas", "Anna <anna@bakery.co>",
+                                                "ar@thenovatek.com", "<late@bakery.co>"))
+        fu.run_cycle()
+        self.assertEqual(FakeSmtp.sent, [])                         # the reply stops it
+        self.assertEqual(self.states()["anna@bakery.co"], "replied")
+        fu.run_cycle()
+        self.assertEqual(FakeSmtp.sent, [])                         # a replied lead is never checked again
+
+    def test_each_follow_up_has_its_own_wait(self):
+        self.assertEqual(fu.settings()["waits"], [24, 72, 168])
+        now = datetime.now(timezone.utc)
+        me = "Ray Reid <ar@thenovatek.com>"
+        FakeImap.folders["INBOX.Sent"] += [
+            header(now - timedelta(hours=30), "Ads for Ola", me, "ola@ola.com", "<o1@thenovatek.com>"),        # 1st due (24h)
+            header(now - timedelta(hours=100), "Ads for Pia", me, "pia@pia.com", "<p1@thenovatek.com>"),
+            header(now - timedelta(hours=60), "Re: Ads for Pia", me, "pia@pia.com", "<p2@thenovatek.com>"),   # 2nd not yet (72h)
+            header(now - timedelta(hours=300), "Ads for Qi", me, "qi@qi.com", "<q1@thenovatek.com>"),
+            header(now - timedelta(hours=250), "Re: Ads for Qi", me, "qi@qi.com", "<q2@thenovatek.com>"),
+            header(now - timedelta(hours=170), "Re: Ads for Qi", me, "qi@qi.com", "<q3@thenovatek.com>"),     # 3rd due (7 days)
+        ]
+        for address in ("ola@ola.com", "pia@pia.com", "qi@qi.com"):
+            fu._db("INSERT INTO followup_leads (email) VALUES (?)", (address,))
+        fu.run_cycle()
+        states = self.states()
+        self.assertEqual((states["ola@ola.com"], states["pia@pia.com"], states["qi@qi.com"]), ("due", "waiting", "due"))
+        steps = {q["to_email"]: q["step"] for q in fu.queue()}
+        self.assertEqual((steps["ola@ola.com"], steps["qi@qi.com"]), (1, 3))
+        self.assertEqual(states["tom@rio.com"], "waiting")          # emailed 10 hours ago
+        with self.assertRaises(fu.FollowupError):
+            fu.update({"waits": [24, 0]})
+
+    def test_auto_mode_sends(self):
+        fu.update({"mode": "auto"})
+        result = fu.run_cycle()
+        self.assertEqual(result["sent"], 1)
+        self.assertEqual(FakeSmtp.sent[0]["To"], "anna@bakery.co")
+
+    def test_opt_out_list_and_daily_limit(self):
+        connection = get_connection()
+        with connection:
+            connection.execute("""INSERT INTO outreach_suppressions (identifier_type, identifier_value, suppression_scope, reason)
+                                  VALUES ('email', 'anna@bakery.co', 'global', 'asked')""")
+        connection.close()
+        fu.update({"mode": "auto"})
+        fu.run_cycle()
+        self.assertEqual(FakeSmtp.sent, [])
+        self.assertEqual(self.states()["anna@bakery.co"], "stopped")
+
+    def test_templates_are_checked(self):
+        with self.assertRaises(fu.FollowupError):
+            fu.update({"templates": ["Hi {firstname}, checking in again."]})
+        fu.update({"templates": ["Hi {first_name}, any thoughts on {company}? {sender_name}"]})
+        subject, body = fu.compose({"name": "my Grandpa", "company": "FPS", "from_name": "Ray", "subject": "Re: Rebrand"}, 2)
+        self.assertEqual((subject, body), ("Re: Rebrand", "Hi, any thoughts on FPS? Ray"))
+
+    def test_sheet_link_read_and_write_back(self):
+        script = fu.sheet_script()
+        self.assertIn("HARVEY_KEY", script)
+        calls = []
+
+        def answer(payload=None):
+            calls.append(payload)
+            if payload is None:
+                return {"sheet": "Leads", "headers": ["Date", "Company", "Contact Name", "Email", "Status"],
+                        "rows": [["12/1", "Bakery Co", "Anna Smith", "anna@bakery.co", "sent"], ["12/2", "X", "Y", "", ""]]}
+            return {"ok": True}
+        with self.assertRaises(fu.FollowupError):
+            fu.connect_sheet("https://example.com/not-a-script")
+        with mock.patch.object(fu, "_sheet_call", side_effect=answer):
+            result = fu.connect_sheet("https://script.google.com/macros/s/AKfy-123/exec")
+            self.assertEqual(result["columns"], {"email": "Email", "name": "Contact Name", "company": "Company"})
+            self.assertEqual(result["leads"], [{"row": 2, "email": "anna@bakery.co", "name": "Anna Smith", "company": "Bakery Co"}])
+            fu.run_cycle()
+            updates = {u["header"]: u["value"] for u in calls[-1]["updates"] if u["row"] == 2}
+            self.assertEqual(updates["Harvey status"], "Follow-up waiting for approval")
+            self.assertEqual(updates["Follow-ups sent"], "0")
+            writes = len([c for c in calls if c])
+            fu.run_cycle()                                       # nothing changed: nothing written again
+            self.assertEqual(len([c for c in calls if c]), writes)
+
+    def test_the_agent_gets_the_round(self):
+        fu.update({"enabled": True})
+        task_id = fu.schedule()
+        task = agent_service.get_task(task_id)
+        self.assertEqual(task["tool_key"], "run_followups")
+        self.assertIsNone(fu.schedule())                         # not due again yet
+        from app.services.agent_tools import run_tool
+        self.assertIn("summary", run_tool("run_followups", {}, {}))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=21">
+    <link rel="stylesheet" href="harvey-os.css?v=23">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -69,6 +69,7 @@
             <nav class="sidebar-nav">
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon" aria-hidden="true">⊕</span><span class="nav-label">Lead Hunter</span></button>
+              <button class="nav-item" type="button" data-page-nav="followups" title="Follow-ups"><span class="nav-icon" aria-hidden="true">↻</span><span class="nav-label">Follow-ups</span></button>
               <button class="nav-item" type="button" data-page-nav="agents" title="AI workforce"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">AI workforce</span></button>
               <button class="nav-item" type="button" data-page-nav="work" title="Goals &amp; tasks"><span class="nav-icon" aria-hidden="true">☑</span><span class="nav-label">Goals &amp; tasks</span></button>
               <button class="nav-item" type="button" data-page-nav="operator" title="Operator"><span class="nav-icon" aria-hidden="true">⚡</span><span class="nav-label">Operator</span></button>
@@ -1377,6 +1378,92 @@
           </section>
         </section>
 
+        <section id="followups-page" class="page-view" hidden aria-labelledby="followups-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">FOLLOW-UPS</p>
+              <h2 id="followups-title">Nobody who went quiet is forgotten.</h2>
+              <p class="muted">Harvey reads your Google Sheet, finds each first email in your own mailboxes and follows up in the same thread, from the same address and name, when no reply has come. A reply, a bounce or an opt-out stops it. In approve mode every follow-up waits for your click.</p>
+            </div>
+          </header>
+          <p id="fu-message" class="form-message" role="status" hidden></p>
+          <section class="os-card fu-status">
+            <div><h3 id="fu-state">Follow-ups are off</h3><small id="fu-last" class="muted"></small></div>
+            <div class="lh-row">
+              <label class="fu-switch"><input type="checkbox" id="fu-enabled"> Agent on</label>
+              <select id="fu-mode" aria-label="Sending mode"><option value="approve">I approve each one</option><option value="auto">Send automatically</option></select>
+              <button type="button" class="button primary" id="fu-run">Check now</button>
+            </div>
+          </section>
+
+          <section class="os-card">
+            <header class="os-card-head"><h3>Waiting for your approval</h3><span id="fu-waiting-count" class="os-chip"></span></header>
+            <div id="fu-queue"><p class="empty-state">Nothing waiting.</p></div>
+          </section>
+
+          <section class="os-card">
+            <header class="os-card-head"><h3>Leads</h3><small class="muted">from your sheet and mailboxes</small></header>
+            <div class="fu-table-wrap"><table class="fu-table"><thead><tr><th>Lead</th><th>From</th><th>Emails sent</th><th>Last email</th><th>Next follow-up</th><th>State</th><th></th></tr></thead>
+              <tbody id="fu-leads"><tr><td colspan="7" class="muted">No leads yet. Connect your sheet below.</td></tr></tbody></table></div>
+          </section>
+
+          <section class="fu-grid">
+            <section class="os-card">
+              <header class="os-card-head"><h3>Mailboxes</h3></header>
+              <ul id="fu-mailboxes" class="fu-list"></ul>
+              <form id="fu-mailbox-form" class="fu-form">
+                <label>Email address<input name="address" type="email" maxlength="254" required placeholder="ar@thenovatek.com"></label>
+                <label>Password <small>(kept in Windows Credential Manager, never in the database)</small><input name="password" type="password" maxlength="500" required autocomplete="new-password"></label>
+                <label>Default sender name <small>(used only when the first email had none)</small><input name="sender_name" maxlength="80" placeholder="Ray Reid"></label>
+                <details><summary>Server settings</summary>
+                  <div class="lh-row"><label>IMAP host<input name="imap_host" maxlength="255" placeholder="mail.yourdomain.com"></label><label>Port<input name="imap_port" type="number" value="993"></label></div>
+                  <div class="lh-row"><label>SMTP host<input name="smtp_host" maxlength="255" placeholder="mail.yourdomain.com"></label><label>Port<input name="smtp_port" type="number" value="465"></label></div>
+                </details>
+                <button type="submit" class="button">Check and add mailbox</button>
+              </form>
+            </section>
+
+            <section class="os-card">
+              <header class="os-card-head"><h3>Google Sheet</h3><span id="fu-sheet-state" class="os-chip"></span></header>
+              <ol class="fu-steps">
+                <li>Open your leads sheet → <strong>Extensions → Apps Script</strong>.</li>
+                <li><button type="button" class="button quiet" id="fu-script">Copy Harvey's script</button> and paste it over everything there, then save.</li>
+                <li><strong>Deploy → New deployment</strong> → type <em>Web app</em>, Execute as <em>Me</em>, Who has access <em>Anyone</em> → Deploy, and allow access.</li>
+                <li>Paste the Web app URL here:</li>
+              </ol>
+              <form id="fu-sheet-form" class="fu-form">
+                <input name="url" type="url" maxlength="500" placeholder="https://script.google.com/macros/s/…/exec">
+                <label>Tab name <small>(empty = first tab)</small><input name="sheet_tab" maxlength="100"></label>
+                <button type="submit" class="button">Connect sheet</button>
+              </form>
+              <p id="fu-sheet-info" class="muted"></p>
+              <small class="muted">Harvey only writes its own columns: Harvey status, Follow-ups sent, Last email, Next follow-up.</small>
+            </section>
+          </section>
+
+          <details class="os-card lh-settings">
+            <summary><h3>Timing and messages</h3></summary>
+            <form id="fu-settings-form" class="fu-form">
+              <div class="lh-row">
+                <label>Follow-up 1 after (hours)<input name="w1" type="number" min="1" max="1440"></label>
+                <label>Follow-up 2 after (hours)<input name="w2" type="number" min="1" max="1440"></label>
+                <label>Follow-up 3 after (hours)<input name="w3" type="number" min="1" max="1440"></label>
+              </div>
+              <div class="lh-row">
+                <label>Send from (hour)<input name="send_start_hour" type="number" min="0" max="23"></label>
+                <label>Send until (hour)<input name="send_end_hour" type="number" min="1" max="24"></label>
+                <label>Most per mailbox a day<input name="daily_cap" type="number" min="1" max="200"></label>
+                <label>Check every (minutes)<input name="every_minutes" type="number" min="10" max="720"></label>
+              </div>
+              <small class="muted">Each wait counts from the email before it. Words you can use: {first_name} {name} {company} {sender_name} {subject}</small>
+              <label>Follow-up 1<textarea name="t1" rows="5" maxlength="3000"></textarea></label>
+              <label>Follow-up 2<textarea name="t2" rows="5" maxlength="3000"></textarea></label>
+              <label>Follow-up 3<textarea name="t3" rows="5" maxlength="3000"></textarea></label>
+              <button type="submit" class="button primary">Save</button>
+            </form>
+          </details>
+        </section>
+
         <section id="operator-page" class="page-view" hidden aria-labelledby="operator-title">
           <header class="page-header">
             <div>
@@ -1745,6 +1832,7 @@
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
+    <script src="followups.js?v=1" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

@@ -1,0 +1,929 @@
+"""Follow-up agent: reads the owner's Google Sheet of emailed leads, finds each first email in the owner's
+own mailboxes (IMAP), and sends a short follow-up in the same thread when no reply has come after the wait
+(by default: 24 hours after the first email, 72 hours after follow-up 1, 7 days after follow-up 2). A reply, a bounce or an opt-out stops it.
+
+Passwords and the sheet link stay in keyring. In "approve" mode every follow-up waits for the owner's click.
+"""
+
+import email
+import email.header
+import email.utils
+import imaplib
+import json
+import re
+import secrets
+import smtplib
+import ssl
+import time
+import urllib.parse
+import urllib.request
+from datetime import datetime, timedelta, timezone
+from email.message import EmailMessage
+from email.utils import formataddr, getaddresses, make_msgid, parsedate_to_datetime
+
+import keyring
+
+from app.db.database import get_connection
+from app.services import integration_service
+
+MAILBOX_SECRET = "harvey.followups.mailbox"
+SHEET_SECRET = "harvey.followups.sheet"
+EMAIL_RE = re.compile(r"[A-Za-z0-9._%+'-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}")
+HARVEY_COLUMNS = ("Harvey status", "Follow-ups sent", "Last email", "Next follow-up")
+PLACEHOLDERS = {"first_name", "name", "company", "sender_name", "subject"}
+AUTO_REPLY = re.compile(r"^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office|ooo\b|autoreply|away from)", re.I)
+BOUNCE_FROM = re.compile(r"mailer-daemon|postmaster|mail delivery", re.I)
+
+DEFAULT_TEMPLATES = [
+    "Hi {first_name},\n\nJust following up on my previous email in case it got buried. "
+    "Would it help if I shared a few ideas or examples for {company}?\n\nBest regards,\n{sender_name}",
+    "Hi {first_name},\n\nI know things get busy, so I wanted to check in once more. If now isn't the right time, "
+    "no problem at all. Just let me know and I'll close the loop.\n\nBest regards,\n{sender_name}",
+    "Hi {first_name},\n\nI haven't heard back, so I'll assume the timing isn't right and won't follow up again. "
+    "If anything changes, just reply to this email and I'll be glad to help.\n\nBest regards,\n{sender_name}",
+]
+DEFAULT_WAITS = "24,72,168"
+DEFAULTS = {"enabled": 0, "mode": "approve", "wait_hours": 72, "max_followups": 3, "daily_cap": 30,
+            "send_start_hour": 9, "send_end_hour": 19, "every_minutes": 30, "sheet_tab": "",
+            "templates": json.dumps(DEFAULT_TEMPLATES)}
+
+
+class FollowupError(ValueError):
+    pass
+
+
+# ---------------------------------------------------------------- storage
+
+def create_followup_tables(cursor):
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS followup_settings (
+            id INTEGER PRIMARY KEY CHECK (id = 1),
+            enabled INTEGER NOT NULL DEFAULT 0,
+            mode TEXT NOT NULL DEFAULT 'approve',
+            wait_hours INTEGER NOT NULL DEFAULT 72,
+            max_followups INTEGER NOT NULL DEFAULT 3,
+            daily_cap INTEGER NOT NULL DEFAULT 30,
+            send_start_hour INTEGER NOT NULL DEFAULT 9,
+            send_end_hour INTEGER NOT NULL DEFAULT 19,
+            every_minutes INTEGER NOT NULL DEFAULT 30,
+            sheet_tab TEXT NOT NULL DEFAULT '',
+            templates TEXT NOT NULL DEFAULT '[]',
+            last_run_at TEXT,
+            last_summary TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+    cursor.execute("INSERT OR IGNORE INTO followup_settings (id, templates) VALUES (1, ?)", (DEFAULTS["templates"],))
+    if "waits" not in {row[1] for row in cursor.execute("PRAGMA table_info(followup_settings)")}:
+        cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN waits TEXT NOT NULL DEFAULT '{DEFAULT_WAITS}'")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS followup_mailboxes (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            address TEXT NOT NULL UNIQUE,
+            sender_name TEXT NOT NULL DEFAULT '',
+            imap_host TEXT NOT NULL,
+            imap_port INTEGER NOT NULL DEFAULT 993,
+            smtp_host TEXT NOT NULL,
+            smtp_port INTEGER NOT NULL DEFAULT 465,
+            enabled INTEGER NOT NULL DEFAULT 1,
+            status TEXT NOT NULL DEFAULT 'connected',
+            last_error TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS followup_leads (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL UNIQUE,
+            name TEXT NOT NULL DEFAULT '',
+            company TEXT NOT NULL DEFAULT '',
+            sheet_row INTEGER,
+            mailbox_id INTEGER,
+            from_name TEXT NOT NULL DEFAULT '',
+            subject TEXT NOT NULL DEFAULT '',
+            first_message_id TEXT NOT NULL DEFAULT '',
+            last_message_id TEXT NOT NULL DEFAULT '',
+            first_sent_at TEXT,
+            last_sent_at TEXT,
+            sent_count INTEGER NOT NULL DEFAULT 0,
+            replied_at TEXT,
+            state TEXT NOT NULL DEFAULT 'new',
+            sheet_written TEXT NOT NULL DEFAULT '',
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )""")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS followup_queue (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lead_id INTEGER NOT NULL,
+            step INTEGER NOT NULL,
+            mailbox_id INTEGER NOT NULL,
+            to_email TEXT NOT NULL,
+            from_name TEXT NOT NULL DEFAULT '',
+            subject TEXT NOT NULL,
+            body TEXT NOT NULL,
+            in_reply_to TEXT NOT NULL DEFAULT '',
+            references_hdr TEXT NOT NULL DEFAULT '',
+            status TEXT NOT NULL DEFAULT 'waiting_approval',
+            error TEXT NOT NULL DEFAULT '',
+            message_id TEXT NOT NULL DEFAULT '',
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            sent_at TEXT,
+            UNIQUE (lead_id, step)
+        )""")
+
+
+def _db(sql, args=(), fetch=None):
+    connection = get_connection()
+    try:
+        cursor = connection.execute(sql, args)
+        result = cursor.fetchone() if fetch == "one" else cursor.fetchall() if fetch == "all" else cursor.lastrowid
+        connection.commit()
+        return result
+    finally:
+        connection.close()
+
+
+def _now():
+    return datetime.now(timezone.utc)
+
+
+def _iso(moment):
+    return moment.astimezone(timezone.utc).strftime("%Y-%m-%d %H:%M:%S") if moment else None
+
+
+def _parse(text):
+    return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc) if text else None
+
+
+# ---------------------------------------------------------------- settings
+
+def settings():
+    row = dict(_db("SELECT * FROM followup_settings WHERE id = 1", fetch="one"))
+    row.pop("id", None)
+    row["enabled"] = bool(row["enabled"])
+    try:
+        row["templates"] = json.loads(row["templates"]) or list(DEFAULT_TEMPLATES)
+    except ValueError:
+        row["templates"] = list(DEFAULT_TEMPLATES)
+    row["sheet_connected"] = bool(_sheet_secret())
+    row["waits"] = _waits(row.get("waits"))
+    row["max_followups"] = len(row["waits"])
+    return row
+
+
+def _waits(text):
+    try:
+        hours = [int(x) for x in str(text or DEFAULT_WAITS).replace(" ", "").split(",") if x]
+    except ValueError:
+        hours = []
+    return hours or [int(x) for x in DEFAULT_WAITS.split(",")]
+
+
+def wait_for(current, step):
+    """Hours to wait before follow-up number `step`, counted from the email before it."""
+    waits = current["waits"]
+    return waits[min(step, len(waits)) - 1]
+
+
+def _check_template(text):
+    text = str(text or "").strip()
+    if not 10 <= len(text) <= 3000:
+        raise FollowupError("Each follow-up text must be 10-3000 characters.")
+    unknown = set(re.findall(r"{(\w*)}", text)) - PLACEHOLDERS
+    if unknown:
+        raise FollowupError("Unknown placeholder {" + sorted(unknown)[0] + "}. Use {first_name}, {name}, {company}, "
+                            "{sender_name} or {subject}.")
+    return text
+
+
+def update(values):
+    current = settings()
+    changes = {}
+    numbers = {"wait_hours": (12, 720), "max_followups": (1, 5), "daily_cap": (1, 200), "send_start_hour": (0, 23),
+               "send_end_hour": (1, 24), "every_minutes": (10, 720)}
+    for key, (low, high) in numbers.items():
+        if values.get(key) is not None:
+            number = int(values[key])
+            if not low <= number <= high:
+                raise FollowupError(f"{key.replace('_', ' ').capitalize()} must be between {low} and {high}.")
+            changes[key] = number
+    if values.get("waits") is not None:
+        hours = [int(h) for h in values["waits"]]
+        if not 1 <= len(hours) <= 5 or any(not 1 <= h <= 1440 for h in hours):
+            raise FollowupError("Give 1-5 follow-ups, each waiting 1-1440 hours.")
+        changes["waits"] = ",".join(str(h) for h in hours)
+    if values.get("mode") is not None:
+        if values["mode"] not in ("approve", "auto"):
+            raise FollowupError("Mode is approve or auto.")
+        changes["mode"] = values["mode"]
+    if values.get("enabled") is not None:
+        changes["enabled"] = 1 if values["enabled"] else 0
+    if values.get("sheet_tab") is not None:
+        changes["sheet_tab"] = str(values["sheet_tab"]).strip()[:100]
+    if values.get("templates") is not None:
+        templates = [_check_template(t) for t in values["templates"]]
+        if not templates:
+            raise FollowupError("Add at least one follow-up text.")
+        changes["templates"] = json.dumps(templates)
+    start = changes.get("send_start_hour", current["send_start_hour"])
+    end = changes.get("send_end_hour", current["send_end_hour"])
+    if start >= end:
+        raise FollowupError("The sending window must start before it ends.")
+    if changes:
+        sets = ", ".join(f"{k} = ?" for k in changes)
+        _db(f"UPDATE followup_settings SET {sets}, updated_at = CURRENT_TIMESTAMP WHERE id = 1", tuple(changes.values()))
+    return settings()
+
+
+# ---------------------------------------------------------------- mailboxes
+
+def _mailbox_config(row):
+    return {"account_email": row["address"], "imap_host": row["imap_host"], "imap_port": row["imap_port"],
+            "smtp_host": row["smtp_host"], "smtp_port": row["smtp_port"]}
+
+
+def list_mailboxes():
+    return [dict(r) for r in _db("SELECT * FROM followup_mailboxes ORDER BY id", fetch="all")]
+
+
+def add_mailbox(address, password, sender_name="", imap_host="", imap_port=993, smtp_host="", smtp_port=465):
+    address = str(address or "").strip().lower()
+    if not EMAIL_RE.fullmatch(address):
+        raise FollowupError("Enter the mailbox's full email address.")
+    if not password:
+        raise FollowupError("Enter the mailbox password.")
+    domain = address.split("@", 1)[1]
+    imap_host = integration_service._validate_host(imap_host or f"mail.{domain}", "IMAP host")
+    smtp_host = integration_service._validate_host(smtp_host or f"mail.{domain}", "SMTP host")
+    config = {"account_email": address, "imap_host": imap_host, "smtp_host": smtp_host,
+              "imap_port": integration_service._validate_port(imap_port, "IMAP port"),
+              "smtp_port": integration_service._validate_port(smtp_port, "SMTP port")}
+    try:
+        integration_service._test_cpanel_connection(config, password)
+    except Exception as error:
+        raise FollowupError(integration_service._safe_error(error)) from None
+    keyring.set_password(MAILBOX_SECRET, address, password)
+    _db("""INSERT INTO followup_mailboxes (address, sender_name, imap_host, imap_port, smtp_host, smtp_port)
+           VALUES (?, ?, ?, ?, ?, ?)
+           ON CONFLICT(address) DO UPDATE SET sender_name = excluded.sender_name, imap_host = excluded.imap_host,
+             imap_port = excluded.imap_port, smtp_host = excluded.smtp_host, smtp_port = excluded.smtp_port,
+             enabled = 1, status = 'connected', last_error = ''""",
+        (address, str(sender_name or "").strip()[:80], imap_host, config["imap_port"], smtp_host, config["smtp_port"]))
+    return list_mailboxes()
+
+
+def set_mailbox(mailbox_id, enabled=None, sender_name=None):
+    if not _db("SELECT 1 FROM followup_mailboxes WHERE id = ?", (mailbox_id,), "one"):
+        raise FollowupError("Mailbox not found.")
+    if enabled is not None:
+        _db("UPDATE followup_mailboxes SET enabled = ? WHERE id = ?", (1 if enabled else 0, mailbox_id))
+    if sender_name is not None:
+        _db("UPDATE followup_mailboxes SET sender_name = ? WHERE id = ?", (str(sender_name).strip()[:80], mailbox_id))
+    return list_mailboxes()
+
+
+def _password(row):
+    password = keyring.get_password(MAILBOX_SECRET, row["address"])
+    if not password:
+        raise FollowupError(f"The password for {row['address']} is missing. Add the mailbox again.")
+    return password
+
+
+def _open_imap(row):
+    client = imaplib.IMAP4_SSL(row["imap_host"], row["imap_port"], ssl_context=ssl.create_default_context(), timeout=30)
+    client.login(row["address"], _password(row))
+    return client
+
+
+def _folders(client):
+    """(sent folders, inbox-like folders) on this server, by flag or by the usual names."""
+    status, lines = client.list()
+    sent, inbox = [], ["INBOX"]
+    for line in lines or []:
+        text = line.decode("utf-8", "replace") if isinstance(line, bytes) else str(line)
+        match = re.match(r'\((?P<flags>[^)]*)\)\s+(?:"[^"]*"|NIL)\s+(?P<name>.+)$', text)
+        if not match:
+            continue
+        name = match.group("name").strip().strip('"')
+        flags, plain = match.group("flags").lower(), name.lower().rsplit(".", 1)[-1].rsplit("/", 1)[-1]
+        if "\\noselect" in flags:
+            continue
+        if "\\sent" in flags or plain in ("sent", "sent items", "sent messages", "sent mail"):
+            sent.append(name)
+        elif "\\junk" in flags or plain in ("junk", "spam", "junk email", "junk e-mail"):
+            inbox.append(name)
+    return list(dict.fromkeys(sent)), list(dict.fromkeys(inbox))
+
+
+def _quote(name):
+    return '"' + name.replace("\\", "\\\\").replace('"', '\\"') + '"'
+
+
+FIELDS = "(BODY.PEEK[HEADER.FIELDS (DATE MESSAGE-ID SUBJECT FROM TO CC REFERENCES AUTO-SUBMITTED X-AUTOREPLY)])"
+
+
+def _search(client, folder, criteria):
+    """Header dicts of the messages in folder matching an IMAP search (newest last)."""
+    status, _ = client.select(_quote(folder), readonly=True)
+    if status != "OK":
+        return []
+    status, data = client.search(None, *criteria)
+    ids = (data[0] or b"").split() if status == "OK" else []
+    found = []
+    for chunk in range(0, len(ids[-60:]), 30):
+        part = b",".join(ids[-60:][chunk:chunk + 30])
+        status, rows = client.fetch(part.decode(), FIELDS)
+        for row in rows or []:
+            if isinstance(row, tuple):
+                headers = email.message_from_bytes(row[1])
+                try:
+                    when = parsedate_to_datetime(headers.get("Date"))
+                    when = when if when.tzinfo else when.replace(tzinfo=timezone.utc)
+                except (TypeError, ValueError, IndexError):
+                    continue
+                found.append({"date": when.astimezone(timezone.utc), "message_id": (headers.get("Message-ID") or "").strip(),
+                              "subject": str(email.header.make_header(email.header.decode_header(headers.get("Subject") or ""))),
+                              "from": getaddresses([headers.get("From") or ""]),
+                              "to": [a.lower() for _, a in getaddresses([headers.get("To") or "", headers.get("Cc") or ""])],
+                              "references": (headers.get("References") or "").split(),
+                              "auto": bool(headers.get("Auto-Submitted", "no").lower() not in ("no", "")
+                                           or headers.get("X-Autoreply"))})
+    return sorted(found, key=lambda m: m["date"])
+
+
+def _thread(row, client, address):
+    """What this mailbox shows for one lead: our messages to them, their replies, bounces."""
+    sent_folders, inbox_folders = _folders(client)
+    ours = []
+    for folder in sent_folders:
+        ours += [m for m in _search(client, folder, ["TO", _quote(address)]) if address in m["to"]]
+    if not ours:
+        return None
+    ours = sorted({m["message_id"] or str(m["date"]): m for m in ours}.values(), key=lambda m: m["date"])
+    first = ours[0]["date"]
+    since = (first - timedelta(days=1)).strftime("%d-%b-%Y")
+    replies, bounced = [], False
+    for folder in inbox_folders:
+        for m in _search(client, folder, ["FROM", _quote(address), "SINCE", since]):
+            if m["date"] > first and not m["auto"] and not AUTO_REPLY.match(m["subject"]):
+                replies.append(m)
+        for m in _search(client, folder, ["TEXT", _quote(address), "SINCE", since]):
+            sender = " ".join(f"{n} {a}" for n, a in m["from"])
+            if m["date"] > first and BOUNCE_FROM.search(sender):
+                bounced = True
+    return {"mailbox_id": row["id"], "ours": ours, "replies": replies, "bounced": bounced}
+
+
+# ---------------------------------------------------------------- Google Sheet (Apps Script web app)
+
+def _sheet_secret():
+    raw = keyring.get_password(SHEET_SECRET, "link")
+    try:
+        return json.loads(raw) if raw else None
+    except ValueError:
+        return None
+
+
+def sheet_script():
+    """The Apps Script the owner pastes into their sheet, with a new private key (kept until the link is saved)."""
+    pending = keyring.get_password(SHEET_SECRET, "pending_key") or secrets.token_urlsafe(24)
+    keyring.set_password(SHEET_SECRET, "pending_key", pending)
+    return APPS_SCRIPT.replace("__HARVEY_KEY__", pending)
+
+
+def connect_sheet(url):
+    url = str(url or "").strip()
+    if not re.fullmatch(r"https://script\.google\.com/macros/s/[\w-]+/exec", url):
+        raise FollowupError("Paste the Web app URL from Deploy (it starts with https://script.google.com/macros/s/ and ends with /exec).")
+    key = keyring.get_password(SHEET_SECRET, "pending_key") or (_sheet_secret() or {}).get("key")
+    if not key:
+        raise FollowupError("Make the script first, then paste its link.")
+    keyring.set_password(SHEET_SECRET, "link", json.dumps({"url": url, "key": key}))
+    try:
+        result = read_sheet()
+    except FollowupError:
+        keyring.delete_password(SHEET_SECRET, "link")
+        raise
+    return result
+
+
+def _sheet_call(payload=None):
+    secret = _sheet_secret()
+    if not secret:
+        raise FollowupError("Connect your Google Sheet first.")
+    tab = settings_tab()
+    try:
+        if payload is None:
+            query = urllib.parse.urlencode({"key": secret["key"], "tab": tab})
+            request = urllib.request.Request(f"{secret['url']}?{query}")
+        else:
+            data = json.dumps({"key": secret["key"], "tab": tab, **payload}).encode()
+            request = urllib.request.Request(secret["url"], data=data, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(request, timeout=60) as response:
+            body = response.read().decode("utf-8", "replace")
+    except OSError:
+        raise FollowupError("Harvey could not reach the sheet's script. Check the link and that it is deployed "
+                            "for 'Anyone'.") from None
+    try:
+        result = json.loads(body)
+    except ValueError:
+        raise FollowupError("The sheet's script did not answer as expected. Deploy it again as a Web app.") from None
+    if result.get("error"):
+        raise FollowupError(f"The sheet said: {result['error']}")
+    return result
+
+
+def settings_tab():
+    row = _db("SELECT sheet_tab FROM followup_settings WHERE id = 1", fetch="one")
+    return row["sheet_tab"] if row else ""
+
+
+def _columns(headers):
+    low = [str(h).strip().lower() for h in headers]
+
+    def find(*words, avoid=()):
+        for word in words:
+            for index, header in enumerate(low):
+                if word in header and not any(a in header for a in avoid) and headers[index] not in HARVEY_COLUMNS:
+                    return index
+        return None
+    return {"email": find("email", "e-mail", "mail"),
+            "name": find("contact name", "full name", "first name", "person", "name", "contact", avoid=("company", "business", "brand")),
+            "company": find("company", "business", "brand", "organisation", "organization")}
+
+
+def read_sheet():
+    result = _sheet_call()
+    headers = result.get("headers") or []
+    columns = _columns(headers)
+    if columns["email"] is None:
+        raise FollowupError("Harvey could not find an Email column in the sheet's first row.")
+    leads = []
+    for index, row in enumerate(result.get("rows") or []):
+        found = EMAIL_RE.search(str(row[columns["email"]]) if columns["email"] < len(row) else "")
+        if not found:
+            continue
+        cell = lambda key: str(row[columns[key]]).strip() if columns[key] is not None and columns[key] < len(row) else ""
+        leads.append({"row": index + 2, "email": found.group(0).lower(), "name": cell("name"), "company": cell("company")})
+    return {"sheet": result.get("sheet", ""), "headers": headers,
+            "columns": {k: (headers[v] if v is not None else None) for k, v in columns.items()},
+            "rows": len(result.get("rows") or []), "leads": leads}
+
+
+# ---------------------------------------------------------------- the cycle
+
+def _first_name(lead):
+    from app.services.lead_hunter_service import looks_like_person
+    name = (lead.get("name") or "").strip()
+    return name.split()[0].capitalize() if name and looks_like_person(name) else ""
+
+
+def compose(lead, step, current=None):
+    current = current or settings()
+    templates = current["templates"]
+    text = templates[min(step, len(templates)) - 1]
+    first = _first_name(lead)
+    values = {"first_name": first, "name": lead.get("name") or "", "company": lead.get("company") or "your project",
+              "sender_name": lead.get("from_name") or "", "subject": lead.get("subject") or ""}
+    body = text.format_map(values)
+    body = re.sub(r"^(Hi|Hello|Dear|Hey) ,", r"\1,", body)            # no name: "Hi,"
+    body = re.sub(r"\n{3,}", "\n\n", body).strip()
+    subject = lead.get("subject") or "Following up"
+    if not re.match(r"(re|aw|sv):", subject, re.I):
+        subject = f"Re: {subject}"
+    return subject, body
+
+
+def _suppressed(address):
+    return _db("""SELECT 1 FROM outreach_suppressions WHERE status = 'active' AND identifier_type = 'email'
+                  AND lower(identifier_value) = ?""", (address.lower(),), "one") is not None
+
+
+def _upsert_sheet_leads(sheet_leads):
+    for lead in sheet_leads:
+        _db("""INSERT INTO followup_leads (email, name, company, sheet_row) VALUES (?, ?, ?, ?)
+               ON CONFLICT(email) DO UPDATE SET name = excluded.name, company = excluded.company,
+                 sheet_row = excluded.sheet_row""", (lead["email"], lead["name"][:120], lead["company"][:160], lead["row"]))
+
+
+def _sent_today(mailbox_id):
+    return _db("""SELECT COUNT(*) AS n FROM followup_queue WHERE mailbox_id = ? AND status = 'sent'
+                  AND sent_at >= ?""", (mailbox_id, _iso(_now() - timedelta(hours=24))), "one")["n"]
+
+
+def _in_window(current):
+    hour = datetime.now().hour                         # the owner's own clock
+    return current["send_start_hour"] <= hour < current["send_end_hour"]
+
+
+def run_cycle(send=True):
+    """Sync the sheet and mailboxes, queue follow-ups that are due, and send approved ones. Returns a summary."""
+    current = settings()
+    notes, counts = [], {"replied": 0, "due": 0, "sent": 0, "waiting": 0, "not_emailed": 0, "done": 0}
+    if current["sheet_connected"]:
+        try:
+            _upsert_sheet_leads(read_sheet()["leads"])
+        except FollowupError as error:
+            notes.append(str(error))
+    boxes = [m for m in list_mailboxes() if m["enabled"]]
+    if not boxes:
+        raise FollowupError("Add at least one mailbox for follow-ups.")
+    leads = [dict(r) for r in _db("SELECT * FROM followup_leads WHERE state NOT IN ('replied', 'done', 'stopped')",
+                                  fetch="all")]
+    threads = {lead["id"]: [] for lead in leads}
+    for box in boxes:
+        try:
+            client = _open_imap(box)
+        except Exception as error:
+            message = integration_service._safe_error(error) if not isinstance(error, FollowupError) else str(error)
+            _db("UPDATE followup_mailboxes SET status = 'error', last_error = ? WHERE id = ?", (message, box["id"]))
+            notes.append(f"{box['address']}: {message}")
+            continue
+        try:
+            for lead in leads:
+                found = _thread(box, client, lead["email"])
+                if found:
+                    threads[lead["id"]].append(found)
+            _db("UPDATE followup_mailboxes SET status = 'connected', last_error = '' WHERE id = ?", (box["id"],))
+        finally:
+            try:
+                client.logout()
+            except Exception:
+                pass
+    for lead in leads:
+        _decide(lead, threads[lead["id"]], current, counts)
+    if send:
+        for item in _db("SELECT id FROM followup_queue WHERE status = 'approved' ORDER BY id", fetch="all"):
+            try:
+                if send_item(item["id"], current, quiet=True):
+                    counts["sent"] += 1
+            except FollowupError as error:
+                notes.append(str(error))
+    try:
+        write_back()
+    except FollowupError as error:
+        notes.append(str(error))
+    counts["waiting"] = _db("SELECT COUNT(*) AS n FROM followup_queue WHERE status = 'waiting_approval'", fetch="one")["n"]
+    summary = (f"Checked {len(leads)} leads in {len(boxes)} mailbox(es): {counts['replied']} replied, "
+               f"{counts['due']} follow-up(s) due, {counts['sent']} sent, {counts['waiting']} waiting for your approval, "
+               f"{counts['not_emailed']} not emailed yet, {counts['done']} finished.")
+    if notes:
+        summary += " Problems: " + " ".join(dict.fromkeys(notes))
+    _db("UPDATE followup_settings SET last_run_at = CURRENT_TIMESTAMP, last_summary = ? WHERE id = 1", (summary[:2000],))
+    return {"summary": summary, **counts}
+
+
+def _decide(lead, found, current, counts):
+    lead_id = lead["id"]
+    if _suppressed(lead["email"]):
+        _set_lead(lead_id, state="stopped")
+        _cancel(lead_id)
+        return
+    if not found:
+        _set_lead(lead_id, state="not_emailed")
+        counts["not_emailed"] += 1
+        return
+    thread = max(found, key=lambda t: t["ours"][-1]["date"])          # the mailbox that wrote to them last
+    ours, first, last = thread["ours"], thread["ours"][0], thread["ours"][-1]
+    sender = (first["from"][0][0] if first["from"] else "") or \
+        (_db("SELECT sender_name FROM followup_mailboxes WHERE id = ?", (thread["mailbox_id"],), "one") or {"sender_name": ""})["sender_name"]
+    harvey_sent = _db("SELECT COUNT(*) AS n FROM followup_queue WHERE lead_id = ? AND status = 'sent'", (lead_id,), "one")["n"]
+    sent_count = max(len(ours), 1 + harvey_sent)
+    values = {"mailbox_id": thread["mailbox_id"], "from_name": sender, "subject": re.sub(r"^\s*(re|fw|fwd):\s*", "", first["subject"], flags=re.I),
+              "first_message_id": first["message_id"], "last_message_id": last["message_id"],
+              "first_sent_at": _iso(first["date"]), "last_sent_at": _iso(last["date"]), "sent_count": sent_count}
+    replies = [r for f in found for r in f["replies"]]
+    if replies:
+        _set_lead(lead_id, state="replied", replied_at=_iso(replies[0]["date"]), **values)
+        _cancel(lead_id)
+        counts["replied"] += 1
+        return
+    if any(f["bounced"] for f in found):
+        _set_lead(lead_id, state="stopped", **values)
+        _cancel(lead_id)
+        return
+    step = sent_count                                                   # first email = 1, so the next follow-up is #sent_count
+    if step > current["max_followups"]:
+        _set_lead(lead_id, state="done", **values)
+        counts["done"] += 1
+        return
+    due_at = last["date"] + timedelta(hours=wait_for(current, step))
+    if _now() < due_at:
+        _set_lead(lead_id, state="waiting", **values)
+        return
+    _set_lead(lead_id, state="due", **values)
+    counts["due"] += 1
+    if _db("SELECT 1 FROM followup_queue WHERE lead_id = ? AND step = ?", (lead_id, step), "one"):
+        return
+    full = {**lead, **values}
+    subject, body = compose(full, step, current)
+    references = " ".join(dict.fromkeys([m for m in [first["message_id"], *last["references"], last["message_id"]] if m]))
+    _db("""INSERT INTO followup_queue (lead_id, step, mailbox_id, to_email, from_name, subject, body, in_reply_to,
+                                       references_hdr, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (lead_id, step, thread["mailbox_id"], lead["email"], sender, subject, body, last["message_id"], references[-1900:],
+         "approved" if current["mode"] == "auto" else "waiting_approval"))
+
+
+def _set_lead(lead_id, **values):
+    sets = ", ".join(f"{k} = ?" for k in values)
+    _db(f"UPDATE followup_leads SET {sets}, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (*values.values(), lead_id))
+
+
+def _cancel(lead_id):
+    _db("""UPDATE followup_queue SET status = 'skipped', error = 'They replied or asked to stop'
+           WHERE lead_id = ? AND status IN ('waiting_approval', 'approved')""", (lead_id,))
+
+
+# ---------------------------------------------------------------- the queue
+
+def queue(status=None, limit=200):
+    sql = """SELECT q.*, l.name, l.company, l.state AS lead_state, m.address AS mailbox
+             FROM followup_queue q JOIN followup_leads l ON l.id = q.lead_id
+             LEFT JOIN followup_mailboxes m ON m.id = q.mailbox_id"""
+    args = ()
+    if status:
+        sql += " WHERE q.status = ?"
+        args = (status,)
+    return [dict(r) for r in _db(sql + " ORDER BY q.id DESC LIMIT ?", (*args, limit), "all")]
+
+
+def leads(limit=500):
+    rows = [dict(r) for r in _db("""SELECT l.*, m.address AS mailbox FROM followup_leads l
+                                    LEFT JOIN followup_mailboxes m ON m.id = l.mailbox_id
+                                    ORDER BY COALESCE(l.last_sent_at, l.updated_at) DESC LIMIT ?""", (limit,), "all")]
+    current = settings()
+    for row in rows:
+        last = _parse(row["last_sent_at"])
+        step = max(1, row["sent_count"] or 1)
+        row["next_at"] = _iso(last + timedelta(hours=wait_for(current, step))) \
+            if last and row["state"] in ("waiting", "due") else None
+    return rows
+
+
+def edit_item(item_id, subject=None, body=None):
+    item = _item(item_id)
+    if item["status"] not in ("waiting_approval", "approved"):
+        raise FollowupError("Only a follow-up that has not been sent can be changed.")
+    if body is not None:
+        body = str(body).strip()
+        if not 5 <= len(body) <= 8000:
+            raise FollowupError("The follow-up text must be 5-8000 characters.")
+        _db("UPDATE followup_queue SET body = ? WHERE id = ?", (body, item_id))
+    if subject is not None:
+        subject = " ".join(str(subject).split())[:200]
+        if not subject:
+            raise FollowupError("The subject cannot be empty.")
+        _db("UPDATE followup_queue SET subject = ? WHERE id = ?", (subject, item_id))
+    return _item(item_id)
+
+
+def skip_item(item_id):
+    item = _item(item_id)
+    if item["status"] == "sent":
+        raise FollowupError("This follow-up was already sent.")
+    _db("UPDATE followup_queue SET status = 'skipped', error = 'Skipped by the owner' WHERE id = ?", (item_id,))
+    return _item(item_id)
+
+
+def stop_lead(lead_id):
+    _set_lead(lead_id, state="stopped")
+    _cancel(lead_id)
+
+
+def approve(item_id):
+    """The owner's approval: send it now (inside the sending window and daily limit) or with the next run."""
+    item = _item(item_id)
+    if item["status"] == "sent":
+        raise FollowupError("This follow-up was already sent.")
+    _db("UPDATE followup_queue SET status = 'approved', error = '' WHERE id = ?", (item_id,))
+    send_item(item_id, quiet=True)
+    return _item(item_id)
+
+
+def _item(item_id):
+    row = _db("SELECT * FROM followup_queue WHERE id = ?", (item_id,), "one")
+    if not row:
+        raise FollowupError("Follow-up not found.")
+    return dict(row)
+
+
+def _still_quiet(box, item):
+    """Check the inbox again right before sending: a reply that came in since the last run stops the follow-up."""
+    client = _open_imap(box)
+    try:
+        lead = _db("SELECT first_sent_at FROM followup_leads WHERE id = ?", (item["lead_id"],), "one")
+        first = _parse(lead["first_sent_at"]) if lead else None
+        _sent, inboxes = _folders(client)
+        since = ((first or _now()) - timedelta(days=1)).strftime("%d-%b-%Y")
+        for folder in inboxes:
+            for m in _search(client, folder, ["FROM", _quote(item["to_email"]), "SINCE", since]):
+                if (not first or m["date"] > first) and not m["auto"] and not AUTO_REPLY.match(m["subject"]):
+                    return False
+        return True
+    finally:
+        try:
+            client.logout()
+        except Exception:
+            pass
+
+
+def send_item(item_id, current=None, quiet=False):
+    """Send one approved follow-up in its thread, then file it in the mailbox's Sent folder. True when sent."""
+    current = current or settings()
+    item = _item(item_id)
+    if item["status"] != "approved":
+        raise FollowupError("Approve the follow-up first.")
+    if _suppressed(item["to_email"]):
+        _db("UPDATE followup_queue SET status = 'skipped', error = 'On the do-not-contact list' WHERE id = ?", (item_id,))
+        return False
+    if not _in_window(current):
+        if quiet:
+            return False
+        raise FollowupError(f"Follow-ups go out between {current['send_start_hour']}:00 and {current['send_end_hour']}:00.")
+    box = _db("SELECT * FROM followup_mailboxes WHERE id = ?", (item["mailbox_id"],), "one")
+    if not box or not box["enabled"]:
+        raise FollowupError("The mailbox for this follow-up is switched off.")
+    box = dict(box)
+    if _sent_today(box["id"]) >= current["daily_cap"]:
+        if quiet:
+            return False
+        raise FollowupError(f"{box['address']} has reached today's limit of {current['daily_cap']} follow-ups.")
+    try:
+        if not _still_quiet(box, item):
+            _db("UPDATE followup_queue SET status = 'skipped', error = 'They replied' WHERE id = ?", (item_id,))
+            _set_lead(item["lead_id"], state="replied", replied_at=_iso(_now()))
+            return False
+    except FollowupError:
+        raise
+    except Exception as error:
+        raise FollowupError(f"{box['address']}: {integration_service._safe_error(error)}") from None
+
+    message = EmailMessage()
+    message["From"] = formataddr((item["from_name"], box["address"])) if item["from_name"] else box["address"]
+    message["To"] = item["to_email"]
+    message["Subject"] = item["subject"]
+    message["Date"] = email.utils.formatdate(localtime=True)
+    message_id = make_msgid(domain=box["address"].split("@", 1)[1])
+    message["Message-ID"] = message_id
+    if item["in_reply_to"]:
+        message["In-Reply-To"] = item["in_reply_to"]
+        message["References"] = item["references_hdr"] or item["in_reply_to"]
+    message.set_content(item["body"])
+    try:
+        with integration_service._open_smtp_connection(_mailbox_config(box), ssl.create_default_context(), timeout=30) as smtp:
+            smtp.login(box["address"], _password(box))
+            refused = smtp.send_message(message)
+            if refused:
+                raise smtplib.SMTPRecipientsRefused(refused)
+    except FollowupError:
+        raise
+    except Exception as error:
+        safe = integration_service._safe_error(error)
+        _db("UPDATE followup_queue SET status = 'failed', error = ? WHERE id = ?", (safe, item_id))
+        raise FollowupError(f"Sending to {item['to_email']} failed: {safe}") from None
+    _db("""UPDATE followup_queue SET status = 'sent', message_id = ?, sent_at = ?, error = '' WHERE id = ?""",
+        (message_id, _iso(_now()), item_id))
+    _db("""UPDATE followup_leads SET last_message_id = ?, last_sent_at = ?, sent_count = sent_count + 1,
+           state = 'waiting', updated_at = CURRENT_TIMESTAMP WHERE id = ?""", (message_id, _iso(_now()), item["lead_id"]))
+    _file_in_sent(box, message)
+    return True
+
+
+def _file_in_sent(box, message):
+    """Put a copy in the mailbox's Sent folder so Outlook shows it in the thread (SMTP alone does not)."""
+    try:
+        client = _open_imap(box)
+        try:
+            sent, _inboxes = _folders(client)
+            if sent:
+                client.append(_quote(sent[0]), "\\Seen", imaplib.Time2Internaldate(time.time()), message.as_bytes())
+        finally:
+            client.logout()
+    except Exception:
+        pass                                    # the email itself went out; a missing copy is not a failure
+
+
+# ---------------------------------------------------------------- sheet write-back
+
+def _sheet_values(lead):
+    state = lead["state"]
+    followups = max(0, (lead["sent_count"] or 0) - 1)
+    waiting = _db("SELECT 1 FROM followup_queue WHERE lead_id = ? AND status = 'waiting_approval'", (lead["id"],), "one")
+    wait = wait_for(settings(), max(1, lead["sent_count"] or 1))
+    last = _parse(lead["last_sent_at"])
+    status = {"replied": "Replied", "done": "No reply after follow-ups", "stopped": "Stopped (bounce or opt-out)",
+              "not_emailed": "Not emailed yet", "waiting": "Waiting for reply", "due": "Follow-up due",
+              "new": "Checking"}.get(state, state)
+    if waiting:
+        status = "Follow-up waiting for approval"
+    local = lambda moment: moment.astimezone().strftime("%m/%d/%Y %H:%M") if moment else ""
+    return {"Harvey status": status, "Follow-ups sent": str(followups), "Last email": local(last),
+            "Next follow-up": local(last + timedelta(hours=wait)) if last and state in ("waiting", "due") else ""}
+
+
+def write_back():
+    if not _sheet_secret():
+        return 0
+    updates, changed = [], []
+    for row in _db("SELECT * FROM followup_leads WHERE sheet_row IS NOT NULL", fetch="all"):
+        lead = dict(row)
+        values = _sheet_values(lead)
+        written = json.dumps(values, sort_keys=True)
+        if written == lead["sheet_written"]:
+            continue
+        updates += [{"row": lead["sheet_row"], "header": header, "value": value} for header, value in values.items()]
+        changed.append((written, lead["id"]))
+    if updates:
+        for start in range(0, len(updates), 400):
+            _sheet_call({"updates": updates[start:start + 400]})
+        for written, lead_id in changed:
+            _db("UPDATE followup_leads SET sheet_written = ? WHERE id = ?", (written, lead_id))
+    return len(changed)
+
+
+# ---------------------------------------------------------------- the agent
+
+def _due(current):
+    if not current["enabled"]:
+        return False
+    last = _parse(current["last_run_at"])
+    return not last or _now() - last >= timedelta(minutes=current["every_minutes"])
+
+
+def schedule(force=False, actor_id=None):
+    """Give Quill (the outreach writer) the follow-up round when it is due. Returns the task id or None."""
+    current = settings()
+    if not force and not _due(current):
+        return None
+    writer = _db("SELECT id, skills_json FROM agents WHERE role_key = 'writer' AND archived_at IS NULL ORDER BY id LIMIT 1",
+                 fetch="one")
+    if not writer:
+        return None
+    _db("UPDATE followup_settings SET last_run_at = CURRENT_TIMESTAMP WHERE id = 1")
+    open_task = _db("""SELECT id FROM agent_tasks WHERE tool_key = 'run_followups'
+                       AND status IN ('backlog', 'todo', 'in_progress') LIMIT 1""", fetch="one")
+    if open_task:
+        return open_task["id"]
+    skills = json.loads(writer["skills_json"] or "[]")
+    if "run_followups" not in skills:
+        skills.append("run_followups")
+        _db("UPDATE agents SET skills_json = ? WHERE id = ?", (json.dumps(skills), writer["id"]))
+    from app.services import agent_service
+    connection = get_connection()
+    try:
+        with connection:
+            task_id = agent_service.insert_task(
+                connection, title="Follow up with leads who have not replied",
+                description=("Read the Google Sheet, check each lead's thread in the owner's mailboxes and send "
+                             "(or queue for approval) a follow-up where no reply came after the wait."),
+                assignee_agent_id=writer["id"], tool_key="run_followups", tool_input={},
+                created_by=f"user:{actor_id}" if actor_id else "followups")
+            agent_service.request_wake(connection, writer["id"], "assignment")
+            agent_service.record_activity(connection, "system", None, "task_created",
+                                          "Follow-ups: Quill checks who needs a follow-up", task_id=task_id,
+                                          agent_id=writer["id"])
+    finally:
+        connection.close()
+    return task_id
+
+
+APPS_SCRIPT = r"""// Harvey follow-ups: lets Harvey read this sheet and fill in its own columns
+// ("Harvey status", "Follow-ups sent", "Last email", "Next follow-up"). Your other columns are never changed.
+const HARVEY_KEY = "__HARVEY_KEY__";
+
+function doGet(e) {
+  if (e.parameter.key !== HARVEY_KEY) return reply({ error: "wrong key" });
+  const sheet = pick(e.parameter.tab);
+  const values = sheet.getDataRange().getDisplayValues();
+  return reply({ sheet: sheet.getName(), headers: values[0] || [], rows: values.slice(1) });
+}
+
+function doPost(e) {
+  const body = JSON.parse(e.postData.contents);
+  if (body.key !== HARVEY_KEY) return reply({ error: "wrong key" });
+  const sheet = pick(body.tab);
+  const width = Math.max(sheet.getLastColumn(), 1);
+  const headers = sheet.getRange(1, 1, 1, width).getDisplayValues()[0];
+  const allowed = ["Harvey status", "Follow-ups sent", "Last email", "Next follow-up"];
+  let written = 0;
+  (body.updates || []).forEach(function (u) {
+    if (allowed.indexOf(u.header) < 0 || !(u.row >= 2)) return;
+    let column = headers.indexOf(u.header) + 1;
+    if (column === 0) {
+      column = sheet.getLastColumn() + 1;
+      sheet.getRange(1, column).setValue(u.header);
+      headers[column - 1] = u.header;
+    }
+    sheet.getRange(u.row, column).setValue(u.value);
+    written++;
+  });
+  return reply({ ok: true, written: written });
+}
+
+function pick(tab) {
+  const book = SpreadsheetApp.getActiveSpreadsheet();
+  return (tab && book.getSheetByName(tab)) || book.getSheets()[0];
+}
+
+function reply(data) {
+  return ContentService.createTextOutput(JSON.stringify(data)).setMimeType(ContentService.MimeType.JSON);
+}
+"""

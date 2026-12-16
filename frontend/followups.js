@@ -1,0 +1,174 @@
+/* Follow-ups page: mailboxes, Google Sheet link, timing, and the approval queue.
+ * Loaded after app.js and agents.js; reuses request(), escapeHtml(), showMessage(), when() and view(). */
+
+pageViews.followups = document.querySelector("#followups-page");
+
+const fu = { data: null, timer: null };
+const fuStates = {
+  waiting: ["Waiting for reply", ""], due: ["Follow-up due", "warn"], replied: ["Replied", "ok"],
+  done: ["No reply after follow-ups", ""], stopped: ["Stopped", "bad"], not_emailed: ["Not emailed yet", ""], new: ["Checking", ""],
+};
+
+function fuMessage(text, isError = false) { showMessage("#fu-message", text, isError); }
+function fuChip(key) {
+  const [text, tone] = fuStates[key] || [key, ""];
+  return `<span class="os-chip ${tone}">${escapeHtml(text.toUpperCase())}</span>`;
+}
+
+async function loadFollowups() {
+  fu.data = await request("/api/followups");
+  renderFollowups();
+}
+
+function renderFollowups() {
+  const { settings: s, mailboxes, queue, leads } = fu.data;
+  document.querySelector("#fu-state").textContent = s.enabled
+    ? `Follow-ups are on · ${s.mode === "auto" ? "sending automatically" : "each one waits for your approval"}` : "Follow-ups are off";
+  document.querySelector("#fu-last").textContent = s.last_run_at ? `Last check ${when(s.last_run_at)}: ${s.last_summary}` : "Not checked yet.";
+  document.querySelector("#fu-enabled").checked = s.enabled;
+  document.querySelector("#fu-mode").value = s.mode;
+  document.querySelector("#fu-sheet-state").textContent = s.sheet_connected ? "CONNECTED" : "NOT CONNECTED";
+  document.querySelector("#fu-sheet-state").className = `os-chip ${s.sheet_connected ? "ok" : ""}`;
+
+  const waiting = queue.filter((q) => q.status === "waiting_approval");
+  document.querySelector("#fu-waiting-count").textContent = waiting.length ? `${waiting.length}` : "";
+  const typing = document.activeElement?.closest?.("#fu-queue");
+  if (!typing) {
+    view("#fu-queue").html = waiting.length ? waiting.map((q) => `
+      <article class="fu-item" data-fu-item="${q.id}">
+        <div class="lh-row"><strong>${escapeHtml(q.name || q.to_email)}</strong><small class="muted">${escapeHtml(q.company || "")} · follow-up ${q.step} · to ${escapeHtml(q.to_email)} · from ${escapeHtml(q.from_name ? `${q.from_name} <${q.mailbox}>` : q.mailbox || "")}</small></div>
+        <input name="subject" value="${escapeHtml(q.subject)}" maxlength="200" aria-label="Subject">
+        <textarea name="body" maxlength="8000" aria-label="Message">${escapeHtml(q.body)}</textarea>
+        <div class="lh-row"><button type="button" class="button primary" data-fu-act="approve">Approve and send</button>
+          <button type="button" class="button quiet" data-fu-act="skip">Skip</button></div>
+      </article>`).join("") : '<p class="empty-state">Nothing waiting.</p>';
+  }
+  const failed = queue.filter((q) => q.status === "failed").slice(0, 5);
+  if (failed.length) fuMessage(`Could not send: ${failed.map((q) => `${q.to_email} (${q.error})`).join("; ")}`, true);
+
+  view("#fu-leads").html = leads.length ? leads.map((l) => `<tr>
+      <td><strong>${escapeHtml(l.name || l.email)}</strong><br><small>${escapeHtml(l.email)}${l.company ? ` · ${escapeHtml(l.company)}` : ""}</small></td>
+      <td><small>${escapeHtml(l.from_name || "")}${l.mailbox ? `<br>${escapeHtml(l.mailbox)}` : ""}</small></td>
+      <td>${l.sent_count || 0}</td><td>${l.last_sent_at ? when(l.last_sent_at) : "—"}</td>
+      <td>${l.next_at ? when(l.next_at) : "—"}</td><td>${fuChip(l.state)}</td>
+      <td>${["waiting", "due", "new", "not_emailed"].includes(l.state) ? `<button type="button" class="button quiet" data-fu-stop="${l.id}">Stop</button>` : ""}</td></tr>`).join("")
+    : '<tr><td colspan="7" class="muted">No leads yet. Connect your sheet below.</td></tr>';
+
+  view("#fu-mailboxes").html = mailboxes.length ? mailboxes.map((m) => `<li><span><strong>${escapeHtml(m.address)}</strong>
+      <small class="muted">${m.status === "error" ? escapeHtml(m.last_error) : m.enabled ? "connected" : "switched off"}</small></span>
+      <button type="button" class="button quiet" data-fu-box="${m.id}" data-on="${m.enabled ? 0 : 1}">${m.enabled ? "Switch off" : "Switch on"}</button></li>`).join("")
+    : '<li class="muted">No mailbox yet. Add each address you send first emails from.</li>';
+
+  const form = document.querySelector("#fu-settings-form");
+  if (!form.contains(document.activeElement)) {
+    s.waits.forEach((h, i) => { if (form.elements[`w${i + 1}`]) form.elements[`w${i + 1}`].value = h; });
+    for (const key of ["send_start_hour", "send_end_hour", "daily_cap", "every_minutes"]) form.elements[key].value = s[key];
+    s.templates.forEach((t, i) => { if (form.elements[`t${i + 1}`]) form.elements[`t${i + 1}`].value = t; });
+    document.querySelector("#fu-sheet-form").elements.sheet_tab.value = s.sheet_tab || "";
+  }
+}
+
+async function fuDo(work, success) {
+  try {
+    await work();
+    if (success) fuMessage(success);
+    await loadFollowups();
+  } catch (error) {
+    fuMessage(error.message, true);
+  }
+}
+
+const fuPatch = (body) => request("/api/followups/settings", { method: "PATCH", body: JSON.stringify(body) });
+
+document.querySelectorAll('[data-page-nav="followups"]').forEach((button) => button.addEventListener("click", () => {
+  loadFollowups().catch((error) => fuMessage(error.message, true));
+  clearInterval(fu.timer);
+  fu.timer = setInterval(() => {
+    if (pageViews.followups.hidden) { clearInterval(fu.timer); return; }
+    loadFollowups().catch(() => {});
+  }, 15000);
+}));
+
+document.querySelector("#fu-enabled").addEventListener("change", (event) =>
+  fuDo(() => fuPatch({ enabled: event.target.checked }), event.target.checked ? "Follow-up agent is on." : "Follow-up agent is off."));
+document.querySelector("#fu-mode").addEventListener("change", (event) => {
+  if (event.target.value === "auto" && !window.confirm("Send follow-ups automatically, without asking you each time?")) {
+    event.target.value = "approve";
+    return;
+  }
+  fuDo(() => fuPatch({ mode: event.target.value }), "Saved.");
+});
+document.querySelector("#fu-run").addEventListener("click", () =>
+  fuDo(() => request("/api/followups/run", { method: "POST" }), "Quill is checking your leads now. Results appear here in a minute."));
+
+document.querySelector("#fu-queue").addEventListener("click", async (event) => {
+  const act = event.target.closest("[data-fu-act]")?.dataset.fuAct;
+  const card = event.target.closest("[data-fu-item]");
+  if (!act || !card) return;
+  const id = card.dataset.fuItem;
+  if (act === "skip") return fuDo(() => request(`/api/followups/queue/${id}/skip`, { method: "POST" }), "Skipped.");
+  event.target.disabled = true;
+  await fuDo(async () => {
+    await request(`/api/followups/queue/${id}`, { method: "PATCH", body: JSON.stringify({
+      subject: card.querySelector('[name="subject"]').value, body: card.querySelector('[name="body"]').value }) });
+    const item = await request(`/api/followups/queue/${id}/approve`, { method: "POST" });
+    fuMessage(item.status === "sent" ? `Sent to ${item.to_email}.` : "Approved. It goes out in the sending hours.");
+  });
+});
+
+document.querySelector("#fu-leads").addEventListener("click", (event) => {
+  const id = event.target.closest("[data-fu-stop]")?.dataset.fuStop;
+  if (id && window.confirm("Stop following up with this lead?")) fuDo(() => request(`/api/followups/leads/${id}/stop`, { method: "POST" }), "Stopped.");
+});
+
+document.querySelector("#fu-mailboxes").addEventListener("click", (event) => {
+  const button = event.target.closest("[data-fu-box]");
+  if (button) fuDo(() => request(`/api/followups/mailboxes/${button.dataset.fuBox}`, { method: "PATCH", body: JSON.stringify({ enabled: button.dataset.on === "1" }) }), "Saved.");
+});
+
+document.querySelector("#fu-mailbox-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const f = event.target.elements;
+  const body = { address: f.address.value.trim(), password: f.password.value, sender_name: f.sender_name.value.trim(),
+    imap_host: f.imap_host.value.trim(), imap_port: Number(f.imap_port.value) || 993,
+    smtp_host: f.smtp_host.value.trim(), smtp_port: Number(f.smtp_port.value) || 465 };
+  fuMessage("Checking the mailbox…");
+  fuDo(async () => {
+    await request("/api/followups/mailboxes", { method: "POST", body: JSON.stringify(body) });
+    event.target.reset();
+  }, `${body.address} added.`);
+});
+
+document.querySelector("#fu-script").addEventListener("click", async () => {
+  try {
+    const { script } = await request("/api/followups/sheet/script", { method: "POST" });
+    await navigator.clipboard.writeText(script);
+    fuMessage("Script copied. Paste it in Apps Script, save, then deploy it as a Web app.");
+  } catch (error) {
+    fuMessage(error.message, true);
+  }
+});
+
+document.querySelector("#fu-sheet-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const f = event.target.elements;
+  fuMessage("Reading your sheet…");
+  fuDo(async () => {
+    await fuPatch({ sheet_tab: f.sheet_tab.value.trim() });
+    if (f.url.value.trim()) {
+      const r = await request("/api/followups/sheet", { method: "POST", body: JSON.stringify({ url: f.url.value.trim() }) });
+      document.querySelector("#fu-sheet-info").textContent =
+        `Connected to "${r.sheet}": ${r.leads} leads with an email out of ${r.rows} rows. Columns: email = ${r.columns.email}, name = ${r.columns.name || "—"}, company = ${r.columns.company || "—"}.`;
+      f.url.value = "";
+    }
+  }, "Sheet saved.");
+});
+
+document.querySelector("#fu-settings-form").addEventListener("submit", (event) => {
+  event.preventDefault();
+  const f = event.target.elements;
+  const waits = ["w1", "w2", "w3"].map((k) => Number(f[k].value)).filter((n) => n > 0);
+  const templates = ["t1", "t2", "t3"].map((k) => f[k].value.trim()).filter(Boolean);
+  fuDo(() => fuPatch({ waits, templates, send_start_hour: Number(f.send_start_hour.value), send_end_hour: Number(f.send_end_hour.value),
+    daily_cap: Number(f.daily_cap.value), every_minutes: Number(f.every_minutes.value) }), "Saved.");
+});

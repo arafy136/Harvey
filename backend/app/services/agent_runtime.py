@@ -677,6 +677,11 @@ def run_due_agents():
         lead_autopilot.schedule()                # gives Scout the lead-finding task when it is due
     except Exception:
         logger.exception("Lead autopilot could not schedule")
+    try:
+        from app.services import followup_service
+        followup_service.schedule()              # gives Quill the follow-up round when it is due
+    except Exception:
+        logger.exception("Follow-ups could not schedule")
     for agent_id, trigger in due_agents():
         if trigger not in ("timer", "assignment", "on_demand", "comment", "approval"):
             trigger = "on_demand"

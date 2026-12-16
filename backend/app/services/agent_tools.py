@@ -320,6 +320,22 @@ TOOLS["hunt_freelancer_jobs"] = {
     "required": [], "handler": _hunt_freelancer_jobs,
 }
 
+def _run_followups(args, context):
+    from app.services import followup_service
+    try:
+        return followup_service.run_cycle()
+    except followup_service.FollowupError as error:
+        raise ToolError(str(error)) from None
+
+
+TOOLS["run_followups"] = {
+    "label": "Follow up with leads", "kind": "write",
+    "description": ("Read the owner's Google Sheet of emailed leads, check each thread in the owner's mailboxes, and "
+                    "send a follow-up in the same thread where no reply came after the wait (or queue it for the "
+                    "owner's approval, in approve mode). A reply, a bounce or an opt-out stops it."),
+    "args": {}, "required": [], "handler": _run_followups,
+}
+
 TOOLS.update({
     "computer_folders": {
         "label": "See open folders and apps", "kind": "read", "group": "computer",

@@ -43,9 +43,10 @@ BUILTIN_TEAM = [
                       "record the evidence and mark strong fits as qualified. Treat unclear identity as "
                       "uncertain, not as a negative.")},
     {"builtin_key": "writer", "name": "Quill", "title": "Outreach Writer", "role_key": "writer",
-     "reports_to": "chief", "skills": ["found_leads", "lead_hunter_leads", "draft_message"], "heartbeat_minutes": 240,
+     "reports_to": "chief", "skills": ["found_leads", "lead_hunter_leads", "draft_message", "run_followups"], "heartbeat_minutes": 240,
      "instructions": ("Write short, specific, premium outreach drafts for qualified leads that reference the "
-                      "client's actual need. Never disclose internal costs. Drafts are for owner review only.")},
+                      "client's actual need. Never disclose internal costs. First emails are for owner review only; "
+                      "follow-ups to leads who have not replied follow the owner's follow-up settings.")},
     {"builtin_key": "desk", "name": "Desk", "title": "Desktop Operator", "role_key": "custom", "reports_to": "chief",
      "brain": "local", "heartbeat_minutes": 240,
      "skills": ["computer_folders", "list_folder", "find_files", "read_file", "write_file", "make_folder",

@@ -5,6 +5,7 @@ from app.db.desktop_schema import create_desktop_tables
 from app.core.focus import create_focus_table
 from app.services.voice_commands import create_voice_table
 from app.services.lead_autopilot import create_autopilot_tables
+from app.services.followup_service import create_followup_tables
 from app.db.lead_hunter_schema import create_lead_hunter_tables
 from app.db.operator_schema import create_operator_tables
 
@@ -999,6 +1000,7 @@ def initialize_database():
         create_focus_table(cursor)
         create_voice_table(cursor)
         create_autopilot_tables(cursor)
+        create_followup_tables(cursor)
         connection.commit()
         print("Harvey database tables initialized successfully.")
 

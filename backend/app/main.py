@@ -16,6 +16,7 @@ from app.api.dashboard import router as dashboard_router
 from app.api.desktop import router as desktop_router
 from app.api.operator import router as operator_router
 from app.api.lead_hunter import router as lead_hunter_router
+from app.api.followups import router as followups_router
 from app.api.integrations import router as integrations_router
 from app.api.leads import router as leads_router
 from app.api.missions import router as missions_router
@@ -79,6 +80,7 @@ app.include_router(dashboard_router)
 app.include_router(desktop_router)
 app.include_router(operator_router)
 app.include_router(lead_hunter_router)
+app.include_router(followups_router)
 app.include_router(integrations_router)
 app.include_router(leads_router)
 app.include_router(missions_router)
