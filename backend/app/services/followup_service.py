@@ -34,6 +34,13 @@ HARVEY_COLUMNS = ("Harvey status", "Follow-ups sent", "Last email", "Next follow
 PLACEHOLDERS = {"first_name", "name", "company", "sender_name", "subject"}
 AUTO_REPLY = re.compile(r"^(automatic reply|auto(matic)?[- ]?reply|out of (the )?office|ooo\b|autoreply|away from)", re.I)
 BOUNCE_FROM = re.compile(r"mailer-daemon|postmaster|mail delivery", re.I)
+# The owner's own words in their sheet that mean "this lead has answered or is closed": no more follow-ups.
+OWNER_STOP = re.compile(r"\b(not interested|interested|positive|negative|replied|responded|answered|won|lost|closed|hired|"
+                        r"booked|meeting|call (?:booked|scheduled|done)|converted|deal|signed|paid|do not|don'?t|"
+                        r"unsubscribed?|no thanks|stop|declined|rejected|spam|wrong (?:email|person)|bounced?)\b", re.I)
+NOTE_COLUMNS = re.compile(r"follow|response|reply|replied|outcome|result|status|remark|note|feedback", re.I)
+FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "hotmail.com", "outlook.com", "live.com", "msn.com", "icloud.com",
+             "me.com", "aol.com", "proton.me", "protonmail.com", "gmx.com", "mail.com", "yandex.com", "zoho.com"}
 
 DEFAULT_TEMPLATES = [
     "Hi {first_name},\n\nJust following up on my previous email in case it got buried. "
@@ -110,6 +117,10 @@ def create_followup_tables(cursor):
             sheet_written TEXT NOT NULL DEFAULT '',
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
+    have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_leads)")}
+    for column in ("other_emails", "owner_note", "stop_reason"):
+        if column not in have:
+            cursor.execute(f"ALTER TABLE followup_leads ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -350,22 +361,35 @@ def _search(client, folder, criteria):
     return sorted(found, key=lambda m: m["date"])
 
 
-def _thread(row, client, address):
-    """What this mailbox shows for one lead: our messages to them, their replies, bounces."""
+def _addresses(lead):
+    try:
+        others = json.loads(lead.get("other_emails") or "[]")
+    except ValueError:
+        others = []
+    return list(dict.fromkeys([lead["email"], *others]))
+
+
+def _thread(row, client, address, addresses=None):
+    """What this mailbox shows for one lead: our messages to them, their replies, bounces.
+    A lead may have several addresses; a reply from any of them, or from their own company domain, counts."""
+    addresses = addresses or [address]
     sent_folders, inbox_folders = _folders(client)
     ours = []
     for folder in sent_folders:
-        ours += [m for m in _search(client, folder, ["TO", _quote(address)]) if address in m["to"]]
+        for one in addresses:
+            ours += [m for m in _search(client, folder, ["TO", _quote(one)]) if one in m["to"]]
     if not ours:
         return None
     ours = sorted({m["message_id"] or str(m["date"]): m for m in ours}.values(), key=lambda m: m["date"])
     first = ours[0]["date"]
     since = (first - timedelta(days=1)).strftime("%d-%b-%Y")
     replies, bounced = [], False
+    senders = list(addresses) + sorted({a.split("@", 1)[1] for a in addresses} - FREE_MAIL)
     for folder in inbox_folders:
-        for m in _search(client, folder, ["FROM", _quote(address), "SINCE", since]):
-            if m["date"] > first and not m["auto"] and not AUTO_REPLY.match(m["subject"]):
-                replies.append(m)
+        for who in senders:
+            for m in _search(client, folder, ["FROM", _quote(who), "SINCE", since]):
+                if m["date"] > first and not m["auto"] and not AUTO_REPLY.match(m["subject"]):
+                    replies.append(m)
         for m in _search(client, folder, ["TEXT", _quote(address), "SINCE", since]):
             sender = " ".join(f"{n} {a}" for n, a in m["from"])
             if m["date"] > first and BOUNCE_FROM.search(sender):
@@ -487,12 +511,16 @@ def read_sheet():
         raise FollowupError("Harvey could not find an Email column in the sheet's first row.")
     leads = []
     first_row = int(result.get("header_row") or 1) + 1           # the sheet row of rows[0]
+    note_columns = [i for i, h in enumerate(headers) if NOTE_COLUMNS.search(str(h)) and h not in HARVEY_COLUMNS
+                    and i not in columns.values()]
     for index, row in enumerate(result.get("rows") or []):
-        found = EMAIL_RE.search(str(row[columns["email"]]) if columns["email"] < len(row) else "")
+        found = [a.lower() for a in EMAIL_RE.findall(str(row[columns["email"]]) if columns["email"] < len(row) else "")]
         if not found:
             continue
         cell = lambda key: str(row[columns[key]]).strip() if columns[key] is not None and columns[key] < len(row) else ""
-        leads.append({"row": index + first_row, "email": found.group(0).lower(), "name": cell("name"), "company": cell("company")})
+        notes = [str(row[i]).strip() for i in note_columns if i < len(row) and str(row[i]).strip()]
+        leads.append({"row": index + first_row, "email": found[0], "name": cell("name"), "company": cell("company"),
+                      "other_emails": list(dict.fromkeys(found[1:]))[:5], "owner_note": " · ".join(notes)[:200]})
     return {"sheet": result.get("sheet", ""), "headers": headers,
             "columns": {k: (headers[v] if v is not None else None) for k, v in columns.items()},
             "rows": len(result.get("rows") or []), "leads": leads}
@@ -529,9 +557,12 @@ def _suppressed(address):
 
 def _upsert_sheet_leads(sheet_leads):
     for lead in sheet_leads:
-        _db("""INSERT INTO followup_leads (email, name, company, sheet_row) VALUES (?, ?, ?, ?)
+        _db("""INSERT INTO followup_leads (email, name, company, sheet_row, other_emails, owner_note)
+               VALUES (?, ?, ?, ?, ?, ?)
                ON CONFLICT(email) DO UPDATE SET name = excluded.name, company = excluded.company,
-                 sheet_row = excluded.sheet_row""", (lead["email"], lead["name"][:120], lead["company"][:160], lead["row"]))
+                 sheet_row = excluded.sheet_row, other_emails = excluded.other_emails, owner_note = excluded.owner_note""",
+            (lead["email"], lead["name"][:120], lead["company"][:160], lead["row"],
+             json.dumps(lead.get("other_emails") or []), lead.get("owner_note") or ""))
 
 
 def _sent_today(mailbox_id):
@@ -556,7 +587,8 @@ def run_cycle(send=True):
     boxes = [m for m in list_mailboxes() if m["enabled"]]
     if not boxes:
         raise FollowupError("Add at least one mailbox for follow-ups.")
-    leads = [dict(r) for r in _db("SELECT * FROM followup_leads WHERE state NOT IN ('replied', 'done', 'stopped')",
+    leads = [dict(r) for r in _db("""SELECT * FROM followup_leads WHERE state NOT IN ('replied', 'done')
+                                     AND NOT (state = 'stopped' AND stop_reason IN ('owner', 'bounce', 'reply'))""",
                                   fetch="all")]
     threads = {lead["id"]: [] for lead in leads}
     for box in boxes:
@@ -569,7 +601,7 @@ def run_cycle(send=True):
             continue
         try:
             for lead in leads:
-                found = _thread(box, client, lead["email"])
+                found = _thread(box, client, lead["email"], _addresses(lead))
                 if found:
                     threads[lead["id"]].append(found)
             _db("UPDATE followup_mailboxes SET status = 'connected', last_error = '' WHERE id = ?", (box["id"],))
@@ -603,10 +635,17 @@ def run_cycle(send=True):
 
 def _decide(lead, found, current, counts):
     lead_id = lead["id"]
-    if _suppressed(lead["email"]):
-        _set_lead(lead_id, state="stopped")
+    if any(_suppressed(a) for a in _addresses(lead)):
+        _set_lead(lead_id, state="stopped", stop_reason="opt-out")
         _cancel(lead_id)
         return
+    note = lead.get("owner_note") or ""
+    if OWNER_STOP.search(note):
+        _set_lead(lead_id, state="stopped", stop_reason=f"sheet: {note[:80]}")
+        _cancel(lead_id, f"You marked it '{note[:60]}' in the sheet")
+        return
+    if lead["state"] == "stopped" and (lead.get("stop_reason") or "").startswith(("sheet:", "opt-out")):
+        _set_lead(lead_id, state="new", stop_reason="")             # the owner cleared the note: carry on
     if not found:
         _set_lead(lead_id, state="not_emailed")
         counts["not_emailed"] += 1
@@ -622,12 +661,12 @@ def _decide(lead, found, current, counts):
               "first_sent_at": _iso(first["date"]), "last_sent_at": _iso(last["date"]), "sent_count": sent_count}
     replies = [r for f in found for r in f["replies"]]
     if replies:
-        _set_lead(lead_id, state="replied", replied_at=_iso(replies[0]["date"]), **values)
+        _set_lead(lead_id, state="replied", replied_at=_iso(min(r["date"] for r in replies)), **values)
         _cancel(lead_id)
         counts["replied"] += 1
         return
     if any(f["bounced"] for f in found):
-        _set_lead(lead_id, state="stopped", **values)
+        _set_lead(lead_id, state="stopped", stop_reason="bounce", **values)
         _cancel(lead_id)
         return
     step = sent_count                                                   # first email = 1, so the next follow-up is #sent_count
@@ -657,9 +696,9 @@ def _set_lead(lead_id, **values):
     _db(f"UPDATE followup_leads SET {sets}, updated_at = CURRENT_TIMESTAMP WHERE id = ?", (*values.values(), lead_id))
 
 
-def _cancel(lead_id):
-    _db("""UPDATE followup_queue SET status = 'skipped', error = 'They replied or asked to stop'
-           WHERE lead_id = ? AND status IN ('waiting_approval', 'approved')""", (lead_id,))
+def _cancel(lead_id, why="They replied or asked to stop"):
+    _db("""UPDATE followup_queue SET status = 'skipped', error = ?
+           WHERE lead_id = ? AND status IN ('waiting_approval', 'approved')""", (why, lead_id))
 
 
 # ---------------------------------------------------------------- the queue
@@ -714,8 +753,8 @@ def skip_item(item_id):
 
 
 def stop_lead(lead_id):
-    _set_lead(lead_id, state="stopped")
-    _cancel(lead_id)
+    _set_lead(lead_id, state="stopped", stop_reason="owner")
+    _cancel(lead_id, "Stopped by the owner")
 
 
 def approve(item_id):
@@ -743,10 +782,14 @@ def _still_quiet(box, item):
         first = _parse(lead["first_sent_at"]) if lead else None
         _sent, inboxes = _folders(client)
         since = ((first or _now()) - timedelta(days=1)).strftime("%d-%b-%Y")
+        lead_row = _db("SELECT * FROM followup_leads WHERE id = ?", (item["lead_id"],), "one")
+        addresses = _addresses(dict(lead_row)) if lead_row else [item["to_email"]]
+        senders = addresses + sorted({a.split("@", 1)[1] for a in addresses} - FREE_MAIL)
         for folder in inboxes:
-            for m in _search(client, folder, ["FROM", _quote(item["to_email"]), "SINCE", since]):
-                if (not first or m["date"] > first) and not m["auto"] and not AUTO_REPLY.match(m["subject"]):
-                    return False
+            for who in senders:
+                for m in _search(client, folder, ["FROM", _quote(who), "SINCE", since]):
+                    if (not first or m["date"] > first) and not m["auto"] and not AUTO_REPLY.match(m["subject"]):
+                        return False
         return True
     finally:
         try:
@@ -779,7 +822,7 @@ def send_item(item_id, current=None, quiet=False):
     try:
         if not _still_quiet(box, item):
             _db("UPDATE followup_queue SET status = 'skipped', error = 'They replied' WHERE id = ?", (item_id,))
-            _set_lead(item["lead_id"], state="replied", replied_at=_iso(_now()))
+            _set_lead(item["lead_id"], state="replied", replied_at=_iso(_now()), stop_reason="reply")
             return False
     except FollowupError:
         raise
@@ -839,7 +882,11 @@ def _sheet_values(lead):
     waiting = _db("SELECT 1 FROM followup_queue WHERE lead_id = ? AND status = 'waiting_approval'", (lead["id"],), "one")
     wait = wait_for(settings(), max(1, lead["sent_count"] or 1))
     last = _parse(lead["last_sent_at"])
-    status = {"replied": "Replied", "done": "No reply after follow-ups", "stopped": "Stopped (bounce or opt-out)",
+    reason = lead.get("stop_reason") or ""
+    stopped = ("Stopped: you marked it in the sheet" if reason.startswith("sheet:") else
+               "Stopped: email bounced" if reason == "bounce" else "Stopped: asked not to be contacted"
+               if reason == "opt-out" else "Stopped by you")
+    status = {"replied": "Replied", "done": "No reply after follow-ups", "stopped": stopped,
               "not_emailed": "Not emailed yet", "waiting": "Waiting for reply", "due": "Follow-up due",
               "new": "Checking"}.get(state, state)
     if waiting:

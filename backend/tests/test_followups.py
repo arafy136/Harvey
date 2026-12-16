@@ -232,7 +232,8 @@ class FollowupTests(unittest.TestCase):
         with mock.patch.object(fu, "_sheet_call", side_effect=answer):
             result = fu.connect_sheet("https://script.google.com/macros/s/AKfy-123/exec")
             self.assertEqual(result["columns"], {"email": "Email", "name": "Client Name", "company": "Company"})
-            self.assertEqual(result["leads"], [{"row": 4, "email": "anna@bakery.co", "name": "Anna Smith", "company": "Bakery Co"}])
+            self.assertEqual(result["leads"], [{"row": 4, "email": "anna@bakery.co", "name": "Anna Smith", "company": "Bakery Co",
+                                               "other_emails": ["hi@bakery.co"], "owner_note": "sent"}])
             fu.run_cycle()
             updates = {u["header"]: u["value"] for u in calls[-1]["updates"] if u["row"] == 4}
             self.assertEqual(updates["Harvey status"], "Follow-up waiting for approval")
@@ -258,6 +259,34 @@ class FollowupTests(unittest.TestCase):
         with mock.patch.object(fu.urllib.request, "urlopen", return_value=Page()):
             with self.assertRaisesRegex(fu.FollowupError, "sign-in"):
                 fu.read_sheet()
+
+    def test_the_owners_sheet_notes_and_other_addresses(self):
+        now = datetime.now(timezone.utc)
+        me = "Ray Reid <ar@thenovatek.com>"
+        FakeImap.folders["INBOX.Sent"] += [
+            header(now - timedelta(hours=80), "Cars for Lamar", me, "lamar@emblack.com", "<l1@thenovatek.com>"),
+            header(now - timedelta(hours=80), "Homes for Kim", me, "kim@kimhomes.com", "<k1@thenovatek.com>"),
+            header(now - timedelta(hours=80), "Logo for Joe", me, "joe@gmail.com", "<j1@thenovatek.com>"),
+        ]
+        FakeImap.folders["INBOX"].append(header(now - timedelta(hours=20), "Re: Homes for Kim", "Sam <sam@kimhomes.com>",
+                                                "ar@thenovatek.com", "<s@kimhomes.com>"))
+        FakeImap.folders["INBOX"].append(header(now - timedelta(hours=20), "Hello", "Ann <ann@gmail.com>",
+                                                "ar@thenovatek.com", "<g@gmail.com>"))
+        for email, note, others in (("lamar@emblack.com", "Positive", "[]"), ("kim@kimhomes.com", "", "[]"),
+                                    ("joe@gmail.com", "No Response", '["joe.b@gmail.com"]'),
+                                    ("anna@bakery.co", "Not Interested", "[]")):
+            fu._db("""INSERT INTO followup_leads (email, owner_note, other_emails) VALUES (?, ?, ?)
+                      ON CONFLICT(email) DO UPDATE SET owner_note = excluded.owner_note""", (email, note, others))
+        fu.run_cycle()
+        states = self.states()
+        self.assertEqual(states["lamar@emblack.com"], "stopped")      # "Positive" in the owner's sheet
+        self.assertEqual(states["anna@bakery.co"], "stopped")         # "Not Interested"
+        self.assertEqual(states["kim@kimhomes.com"], "replied")       # a colleague at their own domain replied
+        self.assertEqual(states["joe@gmail.com"], "due")              # "No Response", and a gmail stranger is not Joe
+        self.assertNotIn("anna@bakery.co", [q["to_email"] for q in fu.queue("waiting_approval")])
+        fu._db("UPDATE followup_leads SET owner_note = '' WHERE email = 'lamar@emblack.com'")
+        fu.run_cycle()
+        self.assertEqual(self.states()["lamar@emblack.com"], "due")   # the owner cleared the note: carry on
 
     def test_the_agent_gets_the_round(self):
         fu.update({"enabled": True})
