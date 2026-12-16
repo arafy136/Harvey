@@ -416,6 +416,10 @@ SHEET_HTTP_HELP = {
 }
 
 
+SHEET_HEADERS = {"User-Agent": "Mozilla/5.0 (Windows NT 10.0; Win64; x64) HarveyFollowups/1.0",
+                 "Accept": "application/json,text/plain,*/*"}
+
+
 def _sheet_call(payload=None):
     secret = _sheet_secret()
     if not secret:
@@ -424,10 +428,11 @@ def _sheet_call(payload=None):
     try:
         if payload is None:
             query = urllib.parse.urlencode({"key": secret["key"], "tab": tab})
-            request = urllib.request.Request(f"{secret['url']}?{query}")
+            request = urllib.request.Request(f"{secret['url']}?{query}", headers=SHEET_HEADERS)
         else:
             data = json.dumps({"key": secret["key"], "tab": tab, **payload}).encode()
-            request = urllib.request.Request(secret["url"], data=data, headers={"Content-Type": "application/json"})
+            request = urllib.request.Request(secret["url"], data=data,
+                                             headers={**SHEET_HEADERS, "Content-Type": "application/json"})
         with urllib.request.urlopen(request, timeout=90) as response:
             body = response.read().decode("utf-8", "replace")
             final_url = response.geturl()
