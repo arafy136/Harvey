@@ -15,6 +15,7 @@ import secrets
 import smtplib
 import ssl
 import time
+import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
@@ -405,6 +406,16 @@ def connect_sheet(url):
     return result
 
 
+SHEET_HTTP_HELP = {
+    404: ("Google has no Web app at this link. In Apps Script use Deploy → New deployment (type: Web app) and "
+          "paste the Web app URL it shows, ending in /exec. A link from an old or deleted deployment does not work."),
+    401: ("The Web app is not open to Harvey. In Apps Script: Deploy → Manage deployments → Edit → "
+          "Who has access: Anyone (not 'Anyone with Google account') → Deploy."),
+    403: ("Google refused access. Check Deploy → Manage deployments: Execute as Me, Who has access Anyone. "
+          "If Google asked you to authorise the script, open the link once in your browser and allow it."),
+}
+
+
 def _sheet_call(payload=None):
     secret = _sheet_secret()
     if not secret:
@@ -417,14 +428,26 @@ def _sheet_call(payload=None):
         else:
             data = json.dumps({"key": secret["key"], "tab": tab, **payload}).encode()
             request = urllib.request.Request(secret["url"], data=data, headers={"Content-Type": "application/json"})
-        with urllib.request.urlopen(request, timeout=60) as response:
+        with urllib.request.urlopen(request, timeout=90) as response:
             body = response.read().decode("utf-8", "replace")
-    except OSError:
-        raise FollowupError("Harvey could not reach the sheet's script. Check the link and that it is deployed "
-                            "for 'Anyone'.") from None
+            final_url = response.geturl()
+    except urllib.error.HTTPError as error:
+        raise FollowupError(SHEET_HTTP_HELP.get(error.code, f"Google answered with error {error.code}. Deploy the "
+                                                             "script again as a Web app and paste the new link.")) from None
+    except TimeoutError:
+        raise FollowupError("The sheet's script took too long to answer. Try again in a minute.") from None
+    except OSError as error:
+        raise FollowupError(f"Harvey could not reach Google ({type(error).__name__}). Check the internet "
+                            "connection and try again.") from None
     try:
         result = json.loads(body)
     except ValueError:
+        if "accounts.google.com" in final_url or "ServiceLogin" in body or "signin" in final_url:
+            raise FollowupError("Google asked for a sign-in, so the Web app is not open to Harvey. In Apps Script: "
+                                "Deploy → Manage deployments → Edit → Who has access: Anyone → Deploy.") from None
+        if "doGet" in body or "doPost" in body:
+            raise FollowupError("The deployment does not have Harvey's script. Paste the script, press Save, then "
+                                "Deploy → New deployment and paste the new link.") from None
         raise FollowupError("The sheet's script did not answer as expected. Deploy it again as a Web app.") from None
     if result.get("error"):
         raise FollowupError(f"The sheet said: {result['error']}")

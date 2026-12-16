@@ -238,6 +238,24 @@ class FollowupTests(unittest.TestCase):
             fu.run_cycle()                                       # nothing changed: nothing written again
             self.assertEqual(len([c for c in calls if c]), writes)
 
+    def test_sheet_errors_say_what_to_fix(self):
+        import io, urllib.error
+        self.secrets[(fu.SHEET_SECRET, "link")] = json.dumps({"url": "https://script.google.com/macros/s/x/exec", "key": "k"})
+        for code, words in ((404, "New deployment"), (401, "Who has access: Anyone")):
+            error = urllib.error.HTTPError("u", code, "no", {}, io.BytesIO(b""))
+            with mock.patch.object(fu.urllib.request, "urlopen", side_effect=error):
+                with self.assertRaisesRegex(fu.FollowupError, words):
+                    fu.read_sheet()
+
+        class Page:
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self): return b"<html>Sign in - Google Accounts</html>"
+            def geturl(self): return "https://accounts.google.com/v3/signin/identifier"
+        with mock.patch.object(fu.urllib.request, "urlopen", return_value=Page()):
+            with self.assertRaisesRegex(fu.FollowupError, "sign-in"):
+                fu.read_sheet()
+
     def test_the_agent_gets_the_round(self):
         fu.update({"enabled": True})
         task_id = fu.schedule()
