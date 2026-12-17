@@ -197,6 +197,27 @@ class FollowupTests(unittest.TestCase):
         self.assertIn("<b>Subject:</b> Logo ideas for Bakery Co", page)
         self.assertTrue(any(p["Content-ID"] == "<sig1@harvey>" for p in message.walk()))
 
+    def test_one_bounced_address_does_not_stop_the_lead(self):
+        now = datetime.now(timezone.utc)
+        FakeImap.folders["INBOX.Sent"][0] = header(
+            now - timedelta(hours=80), "Logo ideas for Bakery Co", "Ray Reid <ar@thenovatek.com>",
+            "Anna Smith <anna@bakery.co>", "<a1@thenovatek.com>", "Cc: boss@bakery.co\r\n")
+        bounce = lambda failed, mid: header(
+            now - timedelta(hours=79), f"Delivery Status Notification (Failure: {failed})",
+            "Mail Delivery Subsystem <mailer-daemon@mx.example>", "ar@thenovatek.com", mid) + (
+            f"Delivery to the following recipient failed permanently:\r\n    {failed}\r\n\r\n"
+            "----- Original message -----\r\nTo: Anna Smith <anna@bakery.co>\r\nCc: boss@bakery.co\r\n"
+            "Subject: Logo ideas for Bakery Co\r\n").encode()
+        FakeImap.folders["INBOX"].append(bounce("boss@bakery.co", "<b1@mx.example>"))
+        fu.run_cycle()
+        self.assertEqual(self.states()["anna@bakery.co"], "due")          # Anna's copy arrived: carry on
+        item = fu.queue()[0]
+        self.assertEqual((item["to_all"], item["cc_all"]), ("anna@bakery.co", ""))   # the dead address is left out
+        FakeImap.folders["INBOX"].append(bounce("anna@bakery.co", "<b2@mx.example>"))
+        fu.run_cycle()
+        lead = fu._db("SELECT * FROM followup_leads WHERE email = 'anna@bakery.co'", (), "one")
+        self.assertEqual((lead["state"], lead["stop_reason"]), ("stopped", "bounce"))   # now every address bounced
+
     def test_new_lead_keeps_to_the_sheets_own_dropdown(self):
         sheet = {"headers": ["Date", "Company", "Job", "Email"], "rows": [], "header_row": 1,
                  "choices": {"2": {"values": ["Website", "Logo Design"], "strict": True}}}

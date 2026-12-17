@@ -3,7 +3,7 @@
 
 pageViews["sheet-leads"] = document.querySelector("#sheet-leads-page");
 
-const sl = { data: null, by: "added", range: "yesterday", day: "", q: "", state: "", open: new Set() };
+const sl = { data: null, by: "added", range: "month", day: "", q: "", state: "", open: new Set() };
 const SL_STATES = { ...fuStates, no_email: ["No email in sheet", "warn"], not_checked: ["Not checked yet", ""] };
 
 function slChip(key) {
@@ -103,7 +103,8 @@ function renderSheetLeads() {
       <td>${slChip(lead.state)}${lead.next_at ? `<small class="muted">next ${escapeHtml(slShowTime(lead.next_at))}</small>` : ""}</td>
       <td class="sl-more">${open ? "▾" : "▸"}</td></tr>${details}`;
   }).join("");
-  view("#sl-body").html = body || `<tr><td colspan="7" class="empty-state">No leads ${sl.by === "added" ? "added" : "emailed"} in this period.</td></tr>`;
+  view("#sl-body").html = body || `<tr><td colspan="7" class="empty-state">No leads ${sl.by === "added" ? "added" : "emailed"} in this period.
+    ${sl.range !== "all" || sl.q || sl.state ? `<button type="button" class="button quiet" style="margin-left:8px" data-sl-all>Show all ${d.leads.length} leads</button>` : ""}</td></tr>`;
   document.querySelector("#sl-read").textContent = `Sheet "${d.sheet}" · read ${slShowTime(d.read_at)}`;
   document.querySelectorAll("[data-sl-range]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.slRange === sl.range)));
   document.querySelectorAll("[data-sl-by]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.slBy === sl.by)));
@@ -126,6 +127,12 @@ document.querySelector("#sl-state").addEventListener("change", (e) => { sl.state
 document.querySelector("#sl-refresh").addEventListener("click", () => loadSheetLeads(true).then(() => slMessage("Read the sheet again.")).catch((e) => slMessage(e.message, true)));
 document.querySelector("#sl-body").addEventListener("click", (e) => {
   if (e.target.closest("a")) return;
+  if (e.target.closest("[data-sl-all]")) {
+    Object.assign(sl, { range: "all", day: "", q: "", state: "" });
+    document.querySelector("#sl-day").value = ""; document.querySelector("#sl-search").value = ""; document.querySelector("#sl-state").value = "";
+    renderSheetLeads();
+    return;
+  }
   const row = e.target.closest("[data-sl-row]");
   if (!row) return;
   const n = Number(row.dataset.slRow);

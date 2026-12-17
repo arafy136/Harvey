@@ -420,18 +420,47 @@ def _thread(row, client, address, addresses=None):
     ours = sorted({m["message_id"] or str(m["date"]): m for m in ours}.values(), key=lambda m: m["date"])
     first = ours[0]["date"]
     since = (first - timedelta(days=1)).strftime("%d-%b-%Y")
-    replies, bounced = [], False
+    replies, bounced, seen_bounces = [], set(), set()
     senders = list(addresses) + sorted({a.split("@", 1)[1] for a in addresses} - FREE_MAIL)
     for folder in inbox_folders:
         for who in senders:
             for m in _search(client, folder, ["FROM", _quote(who), "SINCE", since]):
                 if m["date"] > first and not m["auto"] and not AUTO_REPLY.match(m["subject"]):
                     replies.append(m)
-        for m in _search(client, folder, ["TEXT", _quote(address), "SINCE", since]):
-            sender = " ".join(f"{n} {a}" for n, a in m["from"])
-            if m["date"] > first and BOUNCE_FROM.search(sender):
-                bounced = True
-    return {"mailbox_id": row["id"], "ours": ours, "replies": replies, "bounced": bounced}
+        for one in addresses:
+            for m in _search(client, folder, ["TEXT", _quote(one), "SINCE", since]):
+                sender = " ".join(f"{n} {a}" for n, a in m["from"])
+                key = m["message_id"] or f"{m['date']}{m['subject']}"
+                if m["date"] > first and BOUNCE_FROM.search(sender) and key not in seen_bounces:
+                    seen_bounces.add(key)
+                    bounced |= _failed_recipients(client, folder, m, addresses)
+    bounced -= {str(row["address"]).lower()}                       # the report may name our own mailbox too
+    emailed = {a for m in ours for a in m["to"] if a in {x.lower() for x in addresses}}
+    return {"mailbox_id": row["id"], "ours": ours, "replies": replies, "bounced_addresses": sorted(bounced),
+            "bounced": bool(emailed) and emailed <= bounced}
+
+
+def _failed_recipients(client, folder, bounce, addresses):
+    """Which of the lead's addresses a bounce says failed. A bounce quotes the whole original email, so an
+    address counts only where the report itself names it (the subject, Final-Recipient, or the text before
+    the quoted email). If the report names none of them, every address is taken as failed, as before."""
+    wanted = {a.lower() for a in addresses}
+    text = bounce["subject"]
+    try:
+        status, data = client.search(None, "HEADER", "Message-ID", _quote(bounce["message_id"])) if bounce["message_id"] else ("NO", [])
+        ids = (data[0] or b"").split() if status == "OK" else []
+        if ids:
+            status, rows = client.fetch(ids[-1].decode(), "(BODY.PEEK[]<0.40000>)")
+            raw = b"".join(r[1] for r in rows or [] if isinstance(r, tuple)).decode("utf-8", "replace")
+            text += "\n" + "\n".join(re.findall(r"(?im)^(?:final|original)-recipient:.*$", raw))
+            raw = raw.replace("\r\n", "\n")
+            body = raw.split("\n\n", 1)[1] if "\n\n" in raw else ""             # past the bounce's own headers
+            report = re.split(r"(?im)^content-type:\s*(?:message/rfc822|text/rfc822-headers)|^-+\s*original message", body)[0]
+            text += "\n" + re.split(r"(?im)^(?:to|cc|from|subject|date|message-id):\s", report)[0]
+    except Exception:
+        pass
+    found = {a.lower() for a in EMAIL_RE.findall(text) if not BOUNCE_FROM.search(a)}
+    return found or wanted
 
 
 # ---------------------------------------------------------------- Google Sheet (Apps Script web app)
@@ -813,10 +842,11 @@ def _decide(lead, found, current, counts):
         _cancel(lead_id)
         counts["replied"] += 1
         return
-    if any(f["bounced"] for f in found):
+    if any(f["bounced"] for f in found):                              # every address it went to bounced
         _set_lead(lead_id, state="stopped", stop_reason="bounce", **values)
         _cancel(lead_id)
         return
+    dead = {a for f in found for a in f.get("bounced_addresses") or []}   # some did: leave those out of follow-ups
     step = sent_count                                                   # first email = 1, so the next follow-up is #sent_count
     if step > current["max_followups"]:
         _set_lead(lead_id, state="done", **values)
@@ -837,9 +867,14 @@ def _decide(lead, found, current, counts):
     references = " ".join(dict.fromkeys([m for m in [first["message_id"], *last["references"], last["message_id"]] if m]))
     own = _db("SELECT address FROM followup_mailboxes WHERE id = ?", (thread["mailbox_id"],), "one")["address"].lower()
     to_all, cc_all = _reply_all(last, own, lead["email"])
+    to_all, cc_all = [a for a in to_all if a not in dead], [a for a in cc_all if a not in dead]
+    if not to_all:                                       # the To address bounced: a working Cc address moves up
+        to_all, cc_all = cc_all[:1], cc_all[1:]
+    if not to_all:
+        return
     _db("""INSERT INTO followup_queue (lead_id, step, mailbox_id, to_email, from_name, subject, body, in_reply_to,
                                        references_hdr, status, to_all, cc_all) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-        (lead_id, step, thread["mailbox_id"], lead["email"], sender, subject, body, last["message_id"], references[-1900:],
+        (lead_id, step, thread["mailbox_id"], lead["email"] if lead["email"].lower() in to_all + cc_all else to_all[0], sender, subject, body, last["message_id"], references[-1900:],
          "approved" if current["mode"] == "auto" else "waiting_approval", ", ".join(to_all), ", ".join(cc_all)))
 
 
