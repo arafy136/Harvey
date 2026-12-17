@@ -55,6 +55,7 @@ DEFAULT_TEMPLATES = [
     "If anything changes, just reply to this email and I'll be glad to help.\n\nBest regards,",
 ]
 DEFAULT_WAITS = "24,72,168"
+DEFAULT_MONTHLY = 100                   # new leads in the sheet a month
 DEFAULT_TARGET = 15                     # new-lead emails a day (follow-ups do not count)
 DEFAULTS = {"enabled": 0, "mode": "approve", "wait_hours": 72, "max_followups": 3, "daily_cap": 30,
             "send_start_hour": 9, "send_end_hour": 19, "every_minutes": 30, "sheet_tab": "",
@@ -92,6 +93,8 @@ def create_followup_tables(cursor):
     for column in ("daily_date", "daily_json"):
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    if "monthly_target" not in have:
+        cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN monthly_target INTEGER NOT NULL DEFAULT {DEFAULT_MONTHLY}")
     if "daily_target" not in have:
         cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN daily_target INTEGER NOT NULL DEFAULT {DEFAULT_TARGET}")
     cursor.execute("""
@@ -239,7 +242,7 @@ def update(values):
     changes = {}
     numbers = {"wait_hours": (12, 720), "max_followups": (1, 5), "daily_cap": (1, 200), "send_start_hour": (0, 23),
                "send_end_hour": (1, 24), "every_minutes": (10, 720),
-               "daily_target": (1, 500)}
+               "daily_target": (1, 500), "monthly_target": (1, 5000)}
     for key, (low, high) in numbers.items():
         if values.get(key) is not None:
             number = int(values[key])
@@ -1343,6 +1346,130 @@ def today_target(refresh=False):
     return {**cached, "target": target, "left": max(target - sent, 0), "level": _target_level(sent, target)}
 
 
+# ---------------------------------------------------------------- the monthly lead goal and Harvey's daily coaching
+
+GOAL_CACHE = {}
+DATE_FORMATS = ("%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d", "%d-%b-%Y", "%d %b %Y", "%b %d, %Y")
+
+
+def _sheet_date(text):
+    text = str(text or "").strip()
+    for fmt in DATE_FORMATS:
+        try:
+            return datetime.strptime(text, fmt).date()
+        except ValueError:
+            continue
+    return None
+
+
+def _lead_dates(refresh=False):
+    """The date of every lead row in the sheet (rows with a date and at least one other detail)."""
+    if not refresh and GOAL_CACHE.get("dates") is not None and time.time() - GOAL_CACHE.get("at", 0) < 300:
+        return GOAL_CACHE["dates"]
+    result = _sheet_call()
+    headers = [str(h).strip() for h in result.get("headers") or []]
+    date_col = next((i for i, h in enumerate(headers) if re.fullmatch(r"date|date added|added", h, re.I)), None)
+    if date_col is None:
+        raise FollowupError("Harvey could not find a Date column in the sheet.")
+    own = {i for i, h in enumerate(headers) if h and h not in HARVEY_COLUMNS and i != date_col}
+    dates = []
+    for row in result.get("rows") or []:
+        when = _sheet_date(row[date_col]) if date_col < len(row) else None
+        if when and any(i < len(row) and str(row[i]).strip() for i in own):
+            dates.append(when)
+    GOAL_CACHE.update(dates=dates, at=time.time())
+    return dates
+
+
+def month_goal(refresh=False, today=None):
+    """Leads added to the sheet this month against the monthly target, with the pace needed to make it."""
+    import calendar
+    import math
+    today = today or datetime.now().date()
+    target = int(settings().get("monthly_target") or DEFAULT_MONTHLY)
+    problem = ""
+    try:
+        dates = _lead_dates(refresh)
+    except FollowupError as error:
+        dates, problem = [], str(error)
+    month = [d for d in dates if d.year == today.year and d.month == today.month]
+    found = len(month)
+    days_in_month = calendar.monthrange(today.year, today.month)[1]
+    days_left = days_in_month - today.day + 1                     # today still counts
+    left = max(target - found, 0)
+    per_day = math.ceil(left / days_left) if left else 0
+    expected = target * (today.day - 1) / days_in_month           # where an even pace would be this morning
+    gap = round(expected - found)
+    days_worked = max(today.day, 1)
+    pace = found / days_worked
+    projected = round(pace * days_in_month)
+    week = [d for d in month if (today - d).days < 7]
+    goal = {"month": today.strftime("%B %Y"), "month_name": today.strftime("%B"), "target": target, "found": found,
+            "left": left, "days_in_month": days_in_month, "days_left": days_left, "per_day": per_day,
+            "expected_by_now": round(expected), "gap": gap, "pace": round(pace, 1), "projected": projected,
+            "today": sum(1 for d in month if d == today),
+            "yesterday": sum(1 for d in month if d == today - timedelta(days=1)),
+            "last_7_days": len(week), "best_day": max([month.count(d) for d in set(month)] or [0]),
+            "share": round(min(found / target, 1) * 100) if target else 100, "problem": problem}
+    goal["level"] = _target_level(found, target) if found >= target else (
+        "green" if gap <= 0 else "yellow" if gap <= target * .08 else "orange" if gap <= target * .2 else "red")
+    goal["coach"] = coach(goal, today)
+    return goal
+
+
+def coach(goal, today=None):
+    """Harvey talks to the owner like a sharp partner: tells the truth, teases a little, then gives a calm plan.
+    The wording changes every day; the numbers always come from the sheet."""
+    import math
+    import random
+    today = today or datetime.now().date()
+    g = goal
+    pick = random.Random(f"{today.isoformat()}-{g['found']}-{g['today']}").choice
+    month, n, t, left, days, per_day = g["month_name"], g["found"], g["target"], g["left"], g["days_left"], g["per_day"]
+    if n >= t:
+        mood = "done"
+        headline = pick([f"Boss, {t} done! {month} ka target hamari jeb mein hai. 🏆",
+                         f"{n}/{t}. Boss, yeh hoti hai baat. Target cross! 🎉"])
+        tease = pick(["Ab yeh mat sochna ke aaram ka waqt hai, extra leads bonus hoti hain. 😏",
+                      "Main impressed hoon. Lekin follow-ups bhi bhejni hain, sirf leads se paisa nahi aata."])
+        plan = "Ab focus: in leads ko reply tak le jao. Har roz follow-ups check karo aur jo reply kare usse call book karo."
+    elif g["gap"] <= 0:
+        mood = "ahead"
+        headline = pick([f"Boss, hum pace se aage hain: {n}/{t}. Isi speed ko pakad ke rakho. 💪",
+                         f"{n} leads aur {days} din baaki. Boss, aaj bhi aisa hi din chahiye."])
+        tease = pick(["Zyada khush mat ho, ek slow din aur saara lead gaya. 😉",
+                      "Achha chal raha hai, lekin main dekh raha hoon. Kal bhi utni hi chahiye."])
+        plan = f"Plan: roz kam se kam {max(per_day, 1)} leads. Aaj ka quota pehle 2 ghante mein khatam karo, phir follow-ups."
+    else:
+        behind = g["gap"]
+        far = g["level"] in ("red", "orange")
+        mood = "far_behind" if far else "behind"
+        if far:
+            headline = pick([f"Boss, sach sunna padega: {n}/{t} hain aur {days} din bache hain. Hum {behind} leads peeche hain.",
+                             f"Boss, {month} ka aadha guzar gaya aur hum sirf {n} pe hain. Target {t} hai, hum yeh achieve karenge, lekin aaj se.",
+                             f"{left} leads abhi baaki hain aur sirf {days} din. Boss, yeh mushkil hai, namumkin nahi."])
+            scold = pick([f"Seedhi baat: is pace ({g['pace']}/din) pe month {g['projected']} pe khatam hoga, {t} pe nahi. Yeh chalega nahi.",
+                          f"{g['last_7_days']} leads pichle 7 din mein. Boss, itne mein to coffee ki list ban jaati hai. 😤",
+                          "Sheet khol ke dekho, khaali din zyada hain aur leads kam. Excuses ka column sheet mein nahi hai."])
+        else:
+            headline = pick([f"Boss, thoda peeche hain: {n}/{t}. {behind} leads ka farq hai, cover ho jayega.",
+                             f"{n} leads, {days} din. Boss, hum zyada door nahi, bas aaj dheel nahi deni."])
+            scold = pick(["Kal thoda dheela din tha. Aaj usko cover karna hai.",
+                          f"Pace {g['pace']}/din hai, chahiye {per_day}/din. Farq chhota hai, lekin roz badhta hai."])
+        if g["today"] == 0:
+            tease = pick(["Aur haan, aaj abhi tak ek bhi lead nahi aayi. Sheet akeli feel kar rahi hai. 😏",
+                          "Aaj ka score: 0. Main intezar kar raha hoon, Boss. ⏳",
+                          "Upwork khula hai, sheet khuli hai, bas aap ka haath chalna baaki hai. 😄"])
+        else:
+            tease = pick([f"Aaj {g['today']} aa chuki hain. Achha start, lekin {per_day} chahiye. Ruko mat.",
+                          f"Aaj ki {g['today']} dekh li. Theek hai, ab baqi {max(per_day - g['today'], 0)} bhi le aao."])
+        plan = (f"Ghabrana nahi, calm reh ke plan pe chalo: roz {per_day} leads x {days} din = {per_day * days}, "
+                f"jo {left} ke liye kaafi hai. Har 2 ghante mein {max(1, math.ceil(per_day / 4))} lead: "
+                "pehle Upwork ki fresh posts, phir LinkedIn. Ek ek karke, ho jayega.")
+        return {"mood": mood, "headline": headline, "lines": [scold, tease, plan]}
+    return {"mood": mood, "headline": headline, "lines": [tease, plan]}
+
+
 def daily_brief(refresh=False):
     """Yesterday's emails, today's follow-ups and what waits for the owner. Mailbox counts are kept for the day."""
     today = datetime.now().date()
@@ -1375,7 +1502,7 @@ def daily_brief(refresh=False):
             "due_today_names": [l["name"] or l["company"] or l["email"] for l in due_today][:12],
             "waiting_followups": waiting_followups, "waiting_agents": waiting_agents,
             "waiting_total": waiting_followups + waiting_agents, "approved_waiting": approved_waiting,
-            "agent_on": settings()["enabled"], "target": today_target(refresh=refresh)}
+            "agent_on": settings()["enabled"], "target": today_target(refresh=refresh), "goal": month_goal(refresh=refresh)}
 
 
 # ---------------------------------------------------------------- the agent

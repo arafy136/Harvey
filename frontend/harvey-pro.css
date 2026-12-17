@@ -234,3 +234,39 @@ html[data-theme="dark"] :is(.lh-item, .lh-person, .op-task, .op-step, .os-agent,
 .fu-multi > label { display: block; }
 .fu-daily select.fu-job { font-family: "Segoe UI Emoji", var(--pro-font); }
 .fu-daily select.fu-job option { padding: .3rem; }
+
+/* ---------------------------------------------------------------- Dashboard: monthly goal and Harvey's coaching */
+.hm-goal { display: grid; grid-template-columns: minmax(260px, 1.3fr) 2fr auto; gap: 1.4rem; align-items: center; padding: 1.2rem 1.4rem; margin-bottom: 1rem; }
+.hm-goal-main { display: grid; gap: .35rem; }
+.hm-goal-main small { font-size: .76rem; color: var(--pro-muted); }
+.hm-goal-main strong { font-size: 3rem; line-height: 1; font-weight: 750; letter-spacing: -.03em; font-variant-numeric: tabular-nums; }
+.hm-goal-bar { position: relative; height: 12px; margin: .35rem 0 .1rem; overflow: visible !important; }
+.hm-goal-bar span { display: block; height: 100%; border-radius: 99px; transition: width .6s ease; }
+.hm-goal-bar i { position: absolute; top: -4px; width: 2px; height: 20px; background: var(--pro-ink-2); opacity: .55; border-radius: 2px; }
+.hm-goal-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; }
+.hm-goal-stats div { display: grid; gap: .15rem; padding: .7rem .8rem; border: 1px solid var(--pro-line); border-radius: 11px; background: var(--pro-inset); }
+.hm-goal-stats small { font-size: .72rem; color: var(--pro-muted); }
+.hm-goal-stats strong { font-size: 1.45rem; font-weight: 700; color: var(--pro-ink); font-variant-numeric: tabular-nums; }
+.hm-goal-edit { display: grid; gap: .25rem; font-size: .74rem; color: var(--pro-muted); }
+.hm-goal-edit input { width: 6rem; }
+.hm-goal[data-level=red] .hm-goal-main strong { color: #ef4444; } .hm-goal[data-level=red] .hm-goal-bar span { background: #ef4444; }
+.hm-goal[data-level=orange] .hm-goal-main strong { color: #f59e0b; } .hm-goal[data-level=orange] .hm-goal-bar span { background: #f59e0b; }
+.hm-goal[data-level=yellow] .hm-goal-main strong { color: #eab308; } .hm-goal[data-level=yellow] .hm-goal-bar span { background: #eab308; }
+.hm-goal[data-level=green] .hm-goal-main strong { color: #22c55e; } .hm-goal[data-level=green] .hm-goal-bar span { background: #22c55e; }
+.hm-coach { display: flex; gap: .9rem; align-items: flex-start; padding: 1rem 1.2rem; margin-bottom: 1rem; border-left: 4px solid var(--pro-accent) !important; }
+.hm-coach[data-mood=far_behind] { border-left-color: #ef4444 !important; }
+.hm-coach[data-mood=behind] { border-left-color: #f59e0b !important; }
+.hm-coach[data-mood=ahead], .hm-coach[data-mood=done] { border-left-color: #22c55e !important; }
+.hm-coach-mark { flex: none; display: grid; place-items: center; width: 38px; height: 38px; border-radius: 50%; background: var(--pro-accent); color: #fff; font-weight: 750; }
+html[data-theme="dark"] .hm-coach-mark { color: #0b1120; }
+.hm-coach-head { margin: .1rem 0 .45rem; font-size: 1.05rem; font-weight: 650; color: var(--pro-ink); line-height: 1.4; }
+.hm-coach ul { margin: 0; padding-left: 1.1rem; display: grid; gap: .3rem; color: var(--pro-ink-2); line-height: 1.5; }
+.hm-coach-popup { border: 1px solid var(--pro-line); border-left: 4px solid var(--pro-accent); border-radius: 12px; background: var(--pro-inset); margin-bottom: 1rem; }
+.hm-coach-popup[data-mood=far_behind] { border-left-color: #ef4444; }
+.hm-coach-popup[data-mood=behind] { border-left-color: #f59e0b; }
+.hm-coach-popup[data-mood=ahead], .hm-coach-popup[data-mood=done] { border-left-color: #22c55e; }
+@media (max-width: 1100px) { .hm-goal { grid-template-columns: 1fr; } .hm-goal-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+html[data-theme="dark"] .hm-coach { border-left: 4px solid var(--pro-accent) !important; }
+html[data-theme="dark"] .hm-coach[data-mood=far_behind] { border-left-color: #ef4444 !important; }
+html[data-theme="dark"] .hm-coach[data-mood=behind] { border-left-color: #f59e0b !important; }
+html[data-theme="dark"] .hm-coach:is([data-mood=ahead], [data-mood=done]) { border-left-color: #22c55e !important; }

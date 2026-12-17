@@ -113,6 +113,7 @@ class FollowupTests(unittest.TestCase):
         self.addCleanup(mock.patch.stopall)
         FakeImap.appended, FakeSmtp.sent = [], []
         fu.TARGET_CACHE.clear()
+        fu.GOAL_CACHE.clear()
         now = datetime.now(timezone.utc)
         me = "Ray Reid <ar@thenovatek.com>"
         FakeImap.folders = {
@@ -235,6 +236,26 @@ class FollowupTests(unittest.TestCase):
                          ["red", "orange", "yellow", "yellow", "green", "green"])
         fu.update({"daily_target": 2})
         self.assertEqual(fu.today_target()["level"], "green")
+
+    def test_monthly_goal_and_the_coach(self):
+        from datetime import date
+        headers = ["Date", "Company", "Email", "Harvey status"]
+        rows = [["12/2/2026", "A", "a@a.co", ""], ["12/9/2026", "B", "", ""], ["12/17/2026", "C", "c@c.co", "x"],
+                ["11/30/2026", "Old", "o@o.co", ""], ["12/10/2026", "", "", "Waiting"], ["", "No date", "", ""]]
+        with mock.patch.object(fu, "_sheet_call", return_value={"headers": headers, "rows": rows}):
+            fu.GOAL_CACHE.clear()
+            g = fu.month_goal(refresh=True, today=date(2026, 12, 17))
+        # three December leads (a row with only Harvey's own column does not count)
+        self.assertEqual((g["found"], g["target"], g["left"], g["days_left"], g["today"]), (3, 100, 97, 15, 1))
+        self.assertEqual(g["per_day"], 7)                                    # 97 over 15 days, rounded up
+        self.assertEqual(g["level"], "red")
+        self.assertEqual(g["coach"]["mood"], "far_behind")
+        self.assertIn("Boss", g["coach"]["headline"])
+        self.assertTrue(any("calm" in line for line in g["coach"]["lines"]))  # a calm plan, not only a scolding
+        fu.update({"monthly_target": 3})
+        with mock.patch.object(fu, "_sheet_call", return_value={"headers": headers, "rows": rows}):
+            done = fu.month_goal(refresh=True, today=date(2026, 12, 17))
+        self.assertEqual((done["level"], done["coach"]["mood"]), ("green", "done"))
 
     def test_never_a_new_email(self):
         fu.run_cycle()

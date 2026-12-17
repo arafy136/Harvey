@@ -47,6 +47,7 @@ class SettingsIn(Strict):
     sheet_tab: str | None = Field(default=None, max_length=100)
     templates: list[str] | None = Field(default=None, max_length=5)
     daily_target: int | None = None
+    monthly_target: int | None = None
 
 
 class LeadIn(Strict):
@@ -117,6 +118,11 @@ def read_sheet(principal: SessionPrincipal = OPERATE):
 @router.get("/target")
 def target(refresh: bool = False, principal: SessionPrincipal = OPERATE):
     return followups.today_target(refresh=refresh)
+
+
+@router.get("/goal")
+def goal(refresh: bool = False, principal: SessionPrincipal = OPERATE):
+    return followups.month_goal(refresh=refresh)
 
 
 @router.get("/sheet/form")

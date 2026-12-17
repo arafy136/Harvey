@@ -104,7 +104,7 @@ const pageViews = {
 let focusPages = [];
 
 function pageAllowed(page) {
-  return !focusPages.length || focusPages.includes(page);
+  return page === "home" || !focusPages.length || focusPages.includes(page);      // the Dashboard is always there
 }
 
 function applyFocus() {
@@ -115,7 +115,7 @@ function applyFocus() {
 
 function setPage(page) {
   let activePage = page === "company" && !selectedCompany ? "pipeline" : page;
-  if (!pageAllowed(activePage)) activePage = pageAllowed("dashboard") ? "dashboard" : (focusPages[0] || "dashboard");
+  if (!pageAllowed(activePage)) activePage = "home";
   if (["integrations", "accounts", "computer", "operator"].includes(activePage) && currentUser?.role !== "admin") {
     activePage = "dashboard";
   }
@@ -2049,9 +2049,7 @@ async function loadDashboard() {
     document.querySelector("#user-email").textContent = user.email;
     document.querySelector("#user-role").textContent = user.role;
     setPage("dashboard");
-    if (!pageAllowed("dashboard") && focusPages[0]) {
-      document.querySelector(`.sidebar [data-page-nav="${focusPages[0]}"]`)?.click();   // open the page in focus
-    }
+    document.querySelector('.sidebar [data-page-nav="home"]')?.click();               // Harvey opens on the Dashboard
     const requests = [
       loadCompanies(),
       loadProspects(),

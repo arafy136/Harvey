@@ -2,6 +2,7 @@
  * Loaded after app.js and agents.js; reuses request(), escapeHtml(), showMessage(), when() and view(). */
 
 pageViews.followups = document.querySelector("#followups-page");
+pageViews.home = document.querySelector("#home-page");
 
 const fu = { data: null, timer: null };
 const fuStates = {
@@ -9,7 +10,9 @@ const fuStates = {
   done: ["No reply after follow-ups", ""], stopped: ["Stopped", "bad"], not_emailed: ["Not emailed yet", ""], new: ["Checking", ""],
 };
 
-function fuMessage(text, isError = false) { showMessage("#fu-message", text, isError); }
+function fuMessage(text, isError = false) {
+  showMessage(pageViews.home && !pageViews.home.hidden ? "#hm-message" : "#fu-message", text, isError);
+}
 function fuChip(key) {
   const [text, tone] = fuStates[key] || [key, ""];
   return `<span class="os-chip ${tone}">${escapeHtml(text.toUpperCase())}</span>`;
@@ -18,9 +21,58 @@ function fuChip(key) {
 async function loadFollowups() {
   fu.data = await request("/api/followups");
   renderFollowups();
-  loadDaily().catch(() => {});
-  loadTarget().catch(() => {});
 }
+
+/* Dashboard: the month's lead goal, Harvey's coaching, today's numbers. */
+function renderGoal(g) {
+  const card = document.querySelector("#hm-goal");
+  card.dataset.level = g.level;
+  document.querySelector("#hm-goal-month").textContent = `${g.month} · new leads in your sheet`;
+  document.querySelector("#hm-goal-number").textContent = `${g.found} / ${g.target}`;
+  document.querySelector("#hm-goal-fill").style.width = `${g.share}%`;
+  document.querySelector("#hm-goal-pace").style.left = `${Math.min(100, Math.round((g.expected_by_now / Math.max(g.target, 1)) * 100))}%`;
+  document.querySelector("#hm-goal-note").textContent = g.problem ? g.problem
+    : g.left ? `${g.left} to go · ${g.gap > 0 ? `${g.gap} behind an even pace` : "on pace"} · at this speed the month ends near ${g.projected}`
+    : "Target reached.";
+  const stat = (label, value, note = "") => `<div><small>${label}</small><strong>${escapeHtml(String(value))}</strong>${note ? `<small class="muted">${escapeHtml(note)}</small>` : ""}</div>`;
+  view("#hm-goal-stats").html =
+    stat("Days left", g.days_left, "today counts") +
+    stat("Needed a day", g.per_day, `you average ${g.pace}`) +
+    stat("Today", g.today, `yesterday ${g.yesterday}`) +
+    stat("Last 7 days", g.last_7_days, `best day ${g.best_day}`);
+  const input = document.querySelector("#hm-goal-input");
+  if (document.activeElement !== input) input.value = g.target;
+  const c = g.coach;
+  document.querySelector("#hm-coach").dataset.mood = c.mood;
+  document.querySelector("#hm-coach-head").textContent = c.headline;
+  view("#hm-coach-lines").html = c.lines.map((line) => `<li>${escapeHtml(line)}</li>`).join("");
+}
+
+async function loadHome() {
+  const [goal] = await Promise.all([
+    request("/api/followups/goal").then(renderGoal),
+    loadTarget(),
+    loadDaily(),
+  ]);
+  return goal;
+}
+
+document.querySelector("#hm-goal-input").addEventListener("change", (event) => {
+  const value = Number(event.target.value);
+  if (!(value >= 1 && value <= 5000)) return;
+  request("/api/followups/settings", { method: "PATCH", body: JSON.stringify({ monthly_target: value }) })
+    .then(() => { fuMessage(`Monthly target: ${value} leads.`); return request("/api/followups/goal").then(renderGoal); })
+    .catch((error) => fuMessage(error.message, true));
+});
+
+document.querySelectorAll('[data-page-nav="home"]').forEach((button) => button.addEventListener("click", () => {
+  loadHome().catch((error) => fuMessage(error.message, true));
+  clearInterval(fu.homeTimer);
+  fu.homeTimer = setInterval(() => {
+    if (pageViews.home.hidden) { clearInterval(fu.homeTimer); return; }
+    loadHome().catch(() => {});
+  }, 60000);
+}));
 
 function renderTarget(t) {
   const card = document.querySelector("#fu-target");
@@ -161,12 +213,14 @@ document.querySelector("#fu-lead-form").addEventListener("submit", (event) => { 
 document.querySelector("#fu-lead-another").addEventListener("click", () => saveLead(true));
 document.querySelector("#fu-lead-close").addEventListener("click", () => document.querySelector("#fu-lead-dialog").close());
 
-function dailyTiles(d) {
+function dailyTiles(d, withGoals = true) {
   const tile = (label, value, note = "") => `<div><small>${label}</small><strong>${escapeHtml(String(value))}</strong>${note ? `<small class="muted">${escapeHtml(note)}</small>` : ""}</div>`;
   const boxes = Object.entries(d.yesterday_by_mailbox || {}).map(([a, n]) => `${a.split("@")[0]} ${n}`).join(" · ");
   const t = d.target;
+  const g = d.goal;
+  const month = g ? `<div><small>${escapeHtml(g.month_name)} leads (target)</small><strong class="lvl-${g.level}">${g.found} / ${g.target}</strong><small class="muted">${g.left ? `${g.per_day} a day for ${g.days_left} days` : "Target reached"}</small></div>` : "";
   const goal = t ? `<div><small>New lead emails today (target)</small><strong class="lvl-${t.level}">${t.sent} / ${t.target}</strong><small class="muted">${t.left ? `${t.left} more to send today` : "Target reached"}</small></div>` : "";
-  return goal + tile("Emails sent yesterday", d.yesterday_sent, boxes) +
+  return (withGoals ? month + goal : "") + tile("Emails sent yesterday", d.yesterday_sent, boxes) +
     tile("Follow-ups due today", d.due_today, (d.due_today_names || []).slice(0, 4).join(", ")) +
     tile("Waiting for your decision", d.waiting_total, `${d.waiting_followups} follow-ups · ${d.waiting_agents} agent requests`) +
     tile("Replies yesterday", d.replied_yesterday) +
@@ -175,11 +229,13 @@ function dailyTiles(d) {
 
 async function loadDaily() {
   const d = await request("/api/followups/daily");
-  view("#fu-today").html = dailyTiles(d) + (d.problems?.length ? `<p class="lh-warn">${escapeHtml(d.problems.join(" "))}</p>` : "");
+  view("#fu-today").html = dailyTiles(d, false) + (d.problems?.length ? `<p class="lh-warn">${escapeHtml(d.problems.join(" "))}</p>` : "");
   const key = `harvey.daily.${d.date}`;
   if (!localStorage.getItem(key)) {
     localStorage.setItem(key, "1");
-    document.querySelector("#fu-daily-body").innerHTML = `<div class="fu-today">${dailyTiles(d)}</div>`;
+    const c = d.goal?.coach;
+    const talk = c ? `<div class="hm-coach hm-coach-popup" data-mood="${escapeHtml(c.mood)}"><span class="hm-coach-mark" aria-hidden="true">H</span><div><p class="hm-coach-head">${escapeHtml(c.headline)}</p><ul>${c.lines.map((l) => `<li>${escapeHtml(l)}</li>`).join("")}</ul></div></div>` : "";
+    document.querySelector("#fu-daily-body").innerHTML = `${talk}<div class="fu-today">${dailyTiles(d)}</div>`;
     const dialog = document.querySelector("#fu-daily");
     if (typeof dialog.showModal === "function" && !dialog.open) dialog.showModal();
   }
