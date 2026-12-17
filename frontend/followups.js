@@ -59,7 +59,7 @@ function renderFollowups() {
   if (!typing) {
     view("#fu-queue").html = waiting.length ? waiting.map((q) => `
       <article class="fu-item" data-fu-item="${q.id}">
-        <div class="lh-row"><strong>${escapeHtml(q.name || q.to_email)}</strong><small class="muted">${escapeHtml(q.company || "")} · follow-up ${q.step} · to ${escapeHtml(q.to_email)} · from ${escapeHtml(q.from_name ? `${q.from_name} <${q.mailbox}>` : q.mailbox || "")}</small></div>
+        <div class="lh-row"><strong>${escapeHtml(q.name || q.to_email)}</strong><small class="muted">${escapeHtml(q.company || "")} · follow-up ${q.step} · Reply all to ${escapeHtml(q.to_all || q.to_email)}${q.cc_all ? ` · cc ${escapeHtml(q.cc_all)}` : ""} · from ${escapeHtml(q.from_name ? `${q.from_name} <${q.mailbox}>` : q.mailbox || "")}</small></div>
         <input name="subject" value="${escapeHtml(q.subject)}" maxlength="200" aria-label="Subject">
         <textarea name="body" maxlength="8000" aria-label="Message">${escapeHtml(q.body)}</textarea>
         <div class="lh-row"><button type="button" class="button primary" data-fu-act="approve">Approve and send</button>

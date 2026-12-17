@@ -41,6 +41,11 @@ class FakeImap:
 
     def search(self, charset, *criteria):
         key, value = criteria[0], criteria[1].strip('"').lower()
+        if key == "HEADER":                         # HEADER Message-ID <id>
+            wanted = criteria[2].strip('"').lower()
+            ids = [str(i).encode() for i, raw in enumerate(self.folders[self.current], 1)
+                   if f"\nmessage-id: {wanted}\r\n" in "\n" + raw.decode().lower()]
+            return "OK", [b" ".join(ids)]
         if key == "SENTON":
             from email.utils import parsedate_to_datetime
             day = datetime.strptime(criteria[1], "%d-%b-%Y").date()
@@ -104,6 +109,7 @@ class FollowupTests(unittest.TestCase):
         mock.patch.object(fu.integration_service, "_test_cpanel_connection").start()
         mock.patch.object(fu.integration_service, "_open_smtp_connection", side_effect=lambda *a, **k: FakeSmtp()).start()
         mock.patch.object(fu, "_in_window", return_value=True).start()
+        mock.patch.object(fu, "_signature_for", return_value=None).start()
         self.addCleanup(mock.patch.stopall)
         FakeImap.appended, FakeSmtp.sent = [], []
         now = datetime.now(timezone.utc)
@@ -147,7 +153,40 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual((item["to_email"], item["step"], item["from_name"]), ("anna@bakery.co", 1, "Ray Reid"))
         self.assertEqual(item["subject"], "Re: Logo ideas for Bakery Co")
         self.assertTrue(item["body"].startswith("Hi Anna,"))
-        self.assertTrue(item["body"].endswith("Ray Reid"))
+        self.assertTrue(item["body"].endswith("Best regards,"))       # the Outlook signature signs it, not a typed name
+        self.assertNotIn("Ray Reid", item["body"])
+
+    def test_reply_all_with_the_signature_and_the_earlier_email_quoted(self):
+        now = datetime.now(timezone.utc)
+        FakeImap.folders["INBOX.Sent"][0] = header(
+            now - timedelta(hours=80), "Logo ideas for Bakery Co", "Ray Reid <ar@thenovatek.com>",
+            "Anna Smith <anna@bakery.co>, bob@bakery.co", "<a1@thenovatek.com>",
+            "Cc: Boss <boss@bakery.co>, ar@thenovatek.com\r\nContent-Type: text/html\r\n") + b"<html><body><p>Our first pitch</p></body></html>"
+        signature = {"name": "Ray", "html": '<p><img src="cid:sig1@harvey"></p>', "images": [("<sig1@harvey>", b"PNG", "png")]}
+        with mock.patch.object(fu, "_signature_for", return_value=signature):
+            fu.run_cycle()
+            item = fu.queue()[0]
+            self.assertEqual((item["to_all"], item["cc_all"]), ("anna@bakery.co, bob@bakery.co", "boss@bakery.co"))
+            fu.approve(item["id"])
+        message = FakeSmtp.sent[0]
+        self.assertEqual(message["To"], "anna@bakery.co, bob@bakery.co")
+        self.assertEqual(message["Cc"], "boss@bakery.co")
+        self.assertEqual(message["In-Reply-To"], "<a1@thenovatek.com>")
+        page = message.get_body(("html",)).get_content()
+        self.assertIn("cid:sig1@harvey", page)                       # Outlook signature, not the typed name
+        self.assertLess(page.index("cid:sig1@harvey"), page.index("Our first pitch"))   # earlier email quoted below
+        self.assertIn("<b>Subject:</b> Logo ideas for Bakery Co", page)
+        self.assertTrue(any(p["Content-ID"] == "<sig1@harvey>" for p in message.walk()))
+
+    def test_never_a_new_email(self):
+        fu.run_cycle()
+        item = fu.queue()[0]
+        FakeImap.folders["INBOX.Sent"] = [m for m in FakeImap.folders["INBOX.Sent"] if b"<a1@thenovatek.com>" not in m]
+        fu._db("UPDATE followup_queue SET status = 'approved' WHERE id = ?", (item["id"],))
+        with self.assertRaises(fu.FollowupError):
+            fu.send_item(item["id"])
+        self.assertEqual(FakeSmtp.sent, [])
+        self.assertEqual(fu._item(item["id"])["status"], "failed")
 
     def test_approval_sends_in_the_same_thread_and_files_a_copy(self):
         fu.run_cycle()

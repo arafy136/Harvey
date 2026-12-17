@@ -9,6 +9,8 @@ import email
 import email.header
 import email.policy
 import email.utils
+import html as html_lib
+import os
 import imaplib
 import json
 import re
@@ -20,6 +22,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 from datetime import datetime, timedelta, timezone
+from pathlib import Path
 from email.message import EmailMessage
 from email.utils import formataddr, getaddresses, make_msgid, parsedate_to_datetime
 
@@ -45,11 +48,11 @@ FREE_MAIL = {"gmail.com", "googlemail.com", "yahoo.com", "hotmail.com", "outlook
 
 DEFAULT_TEMPLATES = [
     "Hi {first_name},\n\nJust following up on my previous email in case it got buried. "
-    "Would it help if I shared a few ideas or examples for {company}?\n\nBest regards,\n{sender_name}",
+    "Would it help if I shared a few ideas or examples for {company}?\n\nBest regards,",
     "Hi {first_name},\n\nI know things get busy, so I wanted to check in once more. If now isn't the right time, "
-    "no problem at all. Just let me know and I'll close the loop.\n\nBest regards,\n{sender_name}",
+    "no problem at all. Just let me know and I'll close the loop.\n\nBest regards,",
     "Hi {first_name},\n\nI haven't heard back, so I'll assume the timing isn't right and won't follow up again. "
-    "If anything changes, just reply to this email and I'll be glad to help.\n\nBest regards,\n{sender_name}",
+    "If anything changes, just reply to this email and I'll be glad to help.\n\nBest regards,",
 ]
 DEFAULT_WAITS = "24,72,168"
 DEFAULTS = {"enabled": 0, "mode": "approve", "wait_hours": 72, "max_followups": 3, "daily_cap": 30,
@@ -145,6 +148,23 @@ def create_followup_tables(cursor):
             sent_at TEXT,
             UNIQUE (lead_id, step)
         )""")
+    have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_queue)")}
+    for column in ("to_all", "cc_all"):
+        if column not in have:
+            cursor.execute(f"ALTER TABLE followup_queue ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    # The owner's Outlook signature signs every follow-up now, so a typed-in name would sign it twice.
+    row = cursor.execute("SELECT templates FROM followup_settings WHERE id = 1").fetchone()
+    if row and "{sender_name}" in (row[0] or ""):
+        cursor.execute("UPDATE followup_settings SET templates = ? WHERE id = 1", (_unsign(row[0]),))
+    for item_id, body, name in cursor.execute(
+            "SELECT id, body, from_name FROM followup_queue WHERE status IN ('waiting_approval', 'approved')").fetchall():
+        if name and body.rstrip().endswith("\n" + name):
+            cursor.execute("UPDATE followup_queue SET body = ? WHERE id = ?", (body.rstrip()[:-len(name)].rstrip(), item_id))
+
+
+def _unsign(text):
+    """Templates JSON without the '{sender_name}' sign-off line."""
+    return re.sub(r"(\\n)*\{sender_name\}", "", text)
 
 
 def _db(sql, args=(), fetch=None):
@@ -360,6 +380,8 @@ def _search(client, folder, criteria):
                               "subject": str(email.header.make_header(email.header.decode_header(headers.get("Subject") or ""))),
                               "from": getaddresses([headers.get("From") or ""]),
                               "to": [a.lower() for _, a in getaddresses([headers.get("To") or "", headers.get("Cc") or ""])],
+                              "to_only": [a.lower() for _, a in getaddresses([headers.get("To") or ""]) if a],
+                              "cc": [a.lower() for _, a in getaddresses([headers.get("Cc") or ""]) if a],
                               "references": (headers.get("References") or "").split(),
                               "auto": bool(headers.get("Auto-Submitted", "no").lower() not in ("no", "")
                                            or headers.get("X-Autoreply"))})
@@ -689,11 +711,22 @@ def _decide(lead, found, current, counts):
         return
     full = {**lead, **values}
     subject, body = compose(full, step, current)
+    if not last["message_id"]:
+        return                                   # nothing to reply to: a follow-up never goes out as a new email
     references = " ".join(dict.fromkeys([m for m in [first["message_id"], *last["references"], last["message_id"]] if m]))
+    own = _db("SELECT address FROM followup_mailboxes WHERE id = ?", (thread["mailbox_id"],), "one")["address"].lower()
+    to_all, cc_all = _reply_all(last, own, lead["email"])
     _db("""INSERT INTO followup_queue (lead_id, step, mailbox_id, to_email, from_name, subject, body, in_reply_to,
-                                       references_hdr, status) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                                       references_hdr, status, to_all, cc_all) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
         (lead_id, step, thread["mailbox_id"], lead["email"], sender, subject, body, last["message_id"], references[-1900:],
-         "approved" if current["mode"] == "auto" else "waiting_approval"))
+         "approved" if current["mode"] == "auto" else "waiting_approval", ", ".join(to_all), ", ".join(cc_all)))
+
+
+def _reply_all(message, own, lead_email):
+    """Reply all to one of our own sent emails: everyone it went To stays in To, everyone in Cc stays in Cc."""
+    to_all = [a for a in dict.fromkeys(message.get("to_only") or []) if a != own] or [lead_email.lower()]
+    cc_all = [a for a in dict.fromkeys(message.get("cc") or []) if a != own and a not in to_all]
+    return to_all, cc_all
 
 
 def _set_lead(lead_id, **values):
@@ -838,17 +871,25 @@ def send_item(item_id, current=None, quiet=False):
     except Exception as error:
         raise FollowupError(f"{box['address']}: {integration_service._safe_error(error)}") from None
 
-    message = EmailMessage()
-    message["From"] = formataddr((item["from_name"], box["address"])) if item["from_name"] else box["address"]
-    message["To"] = item["to_email"]
-    message["Subject"] = item["subject"]
-    message["Date"] = email.utils.formatdate(localtime=True)
-    message_id = make_msgid(domain=box["address"].split("@", 1)[1])
-    message["Message-ID"] = message_id
-    if item["in_reply_to"]:
-        message["In-Reply-To"] = item["in_reply_to"]
-        message["References"] = item["references_hdr"] or item["in_reply_to"]
-    message.set_content(item["body"])
+    if not item["in_reply_to"]:
+        _db("UPDATE followup_queue SET status = 'failed', error = ? WHERE id = ?",
+            ("No earlier email to reply to, so it was not sent as a new email", item_id))
+        raise FollowupError("This follow-up has no earlier email to reply to, so Harvey did not send it.")
+    try:
+        original = _fetch_original(box, item["in_reply_to"])
+    except Exception as error:
+        raise FollowupError(f"{box['address']}: {integration_service._safe_error(error)}") from None
+    if original is None:
+        _db("UPDATE followup_queue SET status = 'failed', error = ? WHERE id = ?",
+            ("The earlier email is no longer in Sent, so there is nothing to reply to", item_id))
+        raise FollowupError(f"The earlier email to {item['to_email']} is not in {box['address']}'s Sent folder, "
+                            "so Harvey did not send the follow-up as a new email.")
+    to_all = [a.strip() for a in (item.get("to_all") or "").split(",") if a.strip()] or [item["to_email"]]
+    cc_all = [a.strip() for a in (item.get("cc_all") or "").split(",") if a.strip()]
+    to_all = [a for a in to_all if not _suppressed(a)] or [item["to_email"]]
+    cc_all = [a for a in cc_all if not _suppressed(a)]
+    message = _reply_message(box, item, original, to_all, cc_all)
+    message_id = message["Message-ID"]
     try:
         with integration_service._open_smtp_connection(_mailbox_config(box), ssl.create_default_context(), timeout=30) as smtp:
             smtp.login(box["address"], _password(box))
@@ -861,8 +902,8 @@ def send_item(item_id, current=None, quiet=False):
         safe = integration_service._safe_error(error)
         _db("UPDATE followup_queue SET status = 'failed', error = ? WHERE id = ?", (safe, item_id))
         raise FollowupError(f"Sending to {item['to_email']} failed: {safe}") from None
-    _db("""UPDATE followup_queue SET status = 'sent', message_id = ?, sent_at = ?, error = '' WHERE id = ?""",
-        (message_id, _iso(_now()), item_id))
+    _db("""UPDATE followup_queue SET status = 'sent', message_id = ?, sent_at = ?, error = '', to_all = ?, cc_all = ?
+           WHERE id = ?""", (message_id, _iso(_now()), ", ".join(to_all), ", ".join(cc_all), item_id))
     _db("""UPDATE followup_leads SET last_message_id = ?, last_sent_at = ?, sent_count = sent_count + 1,
            state = 'waiting', updated_at = CURRENT_TIMESTAMP WHERE id = ?""", (message_id, _iso(_now()), item["lead_id"]))
     _file_in_sent(box, message)
@@ -872,6 +913,180 @@ def send_item(item_id, current=None, quiet=False):
         except FollowupError:
             pass
     return True
+
+
+def _fetch_original(box, message_id):
+    """The full email we are replying to, from the mailbox's Sent folder (None when it is gone)."""
+    client = _open_imap(box)
+    try:
+        sent, inboxes = _folders(client)
+        for folder in sent + inboxes:
+            status, _ = client.select(_quote(folder), readonly=True)
+            if status != "OK":
+                continue
+            status, data = client.search(None, "HEADER", "Message-ID", _quote(message_id))
+            ids = (data[0] or b"").split() if status == "OK" else []
+            if not ids:
+                continue
+            status, rows = client.fetch(ids[-1].decode(), "(BODY.PEEK[])")
+            for row in rows or []:
+                if isinstance(row, tuple):
+                    return email.message_from_bytes(row[1], policy=email.policy.default)
+        return None
+    finally:
+        try:
+            client.logout()
+        except Exception:
+            pass
+
+
+SIGNATURE_GUID = r"Software\Microsoft\Office\16.0\Outlook\Profiles"
+MAIL_ACCOUNT_KEY = "9375CFF0413111d3B88A00104B2A6676"
+
+
+def _reg_text(value):
+    if isinstance(value, bytes):
+        return value.decode("utf-16-le", "ignore").split("\x00", 1)[0]
+    return str(value or "")
+
+
+def _outlook_signature_names():
+    """{mailbox address: signature name} from Outlook's own account settings (reply signature first)."""
+    try:
+        import winreg
+    except ImportError:
+        return {}
+    found = {}
+    try:
+        profiles = winreg.OpenKey(winreg.HKEY_CURRENT_USER, SIGNATURE_GUID)
+    except OSError:
+        return {}
+    for p in range(winreg.QueryInfoKey(profiles)[0]):
+        try:
+            accounts = winreg.OpenKey(profiles, winreg.EnumKey(profiles, p) + "\\" + MAIL_ACCOUNT_KEY)
+        except OSError:
+            continue
+        for a in range(winreg.QueryInfoKey(accounts)[0]):
+            try:
+                key = winreg.OpenKey(accounts, winreg.EnumKey(accounts, a))
+            except OSError:
+                continue
+            values = {}
+            for v in range(winreg.QueryInfoKey(key)[1]):
+                name, value, _kind = winreg.EnumValue(key, v)
+                values[name] = _reg_text(value)
+            address = (values.get("Email") or values.get("SMTP Email Address") or "").strip().lower()
+            signature = values.get("Reply-Forward Signature") or values.get("New Signature") or ""
+            if address and signature:
+                found[address] = signature
+    return found
+
+
+def _signature_folder():
+    return Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Signatures"
+
+
+def _signature_for(address):
+    """The owner's Outlook signature for this mailbox: {"html", "images": [(cid, bytes, type)], "name"} or None."""
+    name = _outlook_signature_names().get(address.lower())
+    folder = _signature_folder()
+    if not name:                                 # no Outlook setting: a signature file named after the address
+        name = next((f.stem for f in folder.glob("*.htm") if address.lower() in f.stem.lower()), "")
+    page = folder / f"{name}.htm"
+    if not name or not page.is_file():
+        return None
+    raw = page.read_bytes()
+    charset = re.search(rb'charset=["\']?([\w-]+)', raw[:4000])
+    text = raw.decode(charset.group(1).decode() if charset else "windows-1252", "replace")
+    body = re.search(r"<body[^>]*>(.*)</body>", text, re.S | re.I)
+    body = body.group(1) if body else text
+    body = re.sub(r"<!--\[if gte vml 1\]>.*?<!\[endif\]-->", "", body, flags=re.S | re.I)   # Word's drawing copy
+    body = re.sub(r"<!\[if !vml\]>|<!\[endif\]>", "", body, flags=re.I)
+    images = []
+
+    def inline(match):
+        src = urllib.parse.unquote(match.group(2))
+        path = (folder / src).resolve()
+        if folder.resolve() not in path.parents or not path.is_file():
+            return match.group(0)
+        cid = make_msgid(domain="signature.harvey")
+        kind = {"png": "png", "jpg": "jpeg", "jpeg": "jpeg", "gif": "gif"}.get(path.suffix.lower().lstrip("."), "png")
+        images.append((cid, path.read_bytes(), kind))
+        return f'{match.group(1)}"cid:{cid[1:-1]}"'
+    body = re.sub(r'(<img[^>]*?\ssrc=)"([^"]+)"', inline, body, flags=re.I)
+    if not re.sub(r"<[^>]+>|&nbsp;|\s", "", body) and not images:
+        return None
+    return {"name": name, "html": body.strip(), "images": images}
+
+
+def _outlook_date(value):
+    try:
+        moment = parsedate_to_datetime(value).astimezone()
+    except (TypeError, ValueError):
+        return value or ""
+    return moment.strftime("%A, %B %d, %Y %I:%M %p").replace(" 0", " ")
+
+
+def _plain_to_html(text):
+    paragraphs = [p for p in re.split(r"\n\s*\n", text.strip()) if p.strip()]
+    return "".join(f'<p class="MsoNormal">{html_lib.escape(p).replace(chr(10), "<br>")}</p><p class="MsoNormal">&nbsp;</p>'
+                   for p in paragraphs)
+
+
+def _reply_message(box, item, original, to_all, cc_all):
+    """An Outlook-style Reply All: our words, the owner's Outlook signature, then the earlier email quoted below."""
+    message = EmailMessage()
+    message["From"] = formataddr((item["from_name"], box["address"])) if item["from_name"] else box["address"]
+    message["To"] = ", ".join(to_all)
+    if cc_all:
+        message["Cc"] = ", ".join(cc_all)
+    message["Subject"] = item["subject"]
+    message["Date"] = email.utils.formatdate(localtime=True)
+    message["Message-ID"] = make_msgid(domain=box["address"].split("@", 1)[1])
+    message["In-Reply-To"] = item["in_reply_to"]
+    message["References"] = item["references_hdr"] or item["in_reply_to"]
+
+    signature = _signature_for(box["address"])
+    old_html_part = original.get_body(("html",))
+    old_text_part = original.get_body(("plain",))
+    old_html = old_html_part.get_content() if old_html_part else ""
+    old_text = old_text_part.get_content() if old_text_part else ""
+    if not old_html:
+        old_html = f"<div>{html_lib.escape(old_text).replace(chr(10), '<br>')}</div>"
+    styles = "".join(re.findall(r"<style[^>]*>.*?</style>", old_html, re.S | re.I))
+    old_body = re.search(r"<body[^>]*>(.*)</body>", old_html, re.S | re.I)
+    old_body = old_body.group(1) if old_body else old_html
+
+    def who(header):
+        return html_lib.escape(", ".join(formataddr(pair) if pair[0] else pair[1] for pair in getaddresses([header or ""])))
+    quoted_head = (f"<b>From:</b> {who(original['From'])}<br><b>Sent:</b> {html_lib.escape(_outlook_date(original['Date']))}<br>"
+                   f"<b>To:</b> {who(original['To'])}<br>" + (f"<b>Cc:</b> {who(original['Cc'])}<br>" if original["Cc"] else "") +
+                   f"<b>Subject:</b> {html_lib.escape(str(original['Subject'] or ''))}")
+    sign_html = signature["html"] if signature else (
+        f'<p class="MsoNormal">{html_lib.escape(item["from_name"])}</p>' if item["from_name"] else "")
+    page = (f'<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
+            f'<style>p.MsoNormal, li.MsoNormal, div.MsoNormal {{margin:0in; font-size:11.0pt; font-family:"Calibri",sans-serif;}}'
+            f' body {{font-size:11.0pt; font-family:"Calibri",sans-serif;}}</style>{styles}</head>'
+            f'<body lang="EN-US"><div class="WordSection1">{_plain_to_html(item["body"])}{sign_html}'
+            f'<div style="border:none;border-top:solid #E1E1E1 1.0pt;padding:3.0pt 0in 0in 0in">'
+            f'<p class="MsoNormal">{quoted_head}</p></div><p class="MsoNormal">&nbsp;</p>{old_body}</div></body></html>')
+
+    plain_quote = "\n".join("> " + line for line in old_text.splitlines()) if old_text else ""
+    plain = (item["body"].strip() + ("\n\n" + item["from_name"] if not signature and item["from_name"] else "") +
+             f"\n\n-----Original Message-----\nFrom: {original['From']}\nSent: {_outlook_date(original['Date'])}\n"
+             f"To: {original['To']}\nSubject: {original['Subject']}\n\n{plain_quote}")
+    message.set_content(plain)
+    message.add_alternative(page, subtype="html")
+    html_part = message.get_payload()[1]
+    for cid, data, kind in (signature or {}).get("images", []):
+        html_part.add_related(data, "image", kind, cid=cid, disposition="inline")
+    used = set(re.findall(r"cid:([^\"'\s>)]+)", old_html))
+    for part in original.walk():                 # the earlier email's own pictures (its signature), not its attachments
+        cid = (part["Content-ID"] or "").strip("<> ")
+        if cid and cid in used and part.get_content_maintype() == "image":
+            html_part.add_related(part.get_payload(decode=True), "image", part.get_content_subtype(),
+                                  cid=f"<{cid}>", disposition="inline", filename=part.get_filename())
+    return message
 
 
 def _file_in_sent(box, message):
