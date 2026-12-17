@@ -58,27 +58,49 @@ async function openLeadForm() {
     box.innerHTML = `<p class="lh-warn">${escapeHtml(error.message)}</p>`;
     return;
   }
-  document.querySelector("#fu-lead-sheet").textContent = `Same columns as your sheet "${fu.form.sheet}". It goes in as a new row at the bottom.`;
+  document.querySelector("#fu-lead-sheet").textContent = `Same columns as your sheet "${fu.form.sheet}". Fill in whatever you have; the email can wait. It goes in as a new row at the bottom.`;
   box.innerHTML = fu.form.fields.map((f, i) => {
     const list = f.choices.length ? `<datalist id="fu-c${i}">${f.choices.map((c) => `<option value="${escapeHtml(c)}">`).join("")}</datalist>` : "";
     if (f.kind === "email" || f.kind === "phone") {
       const what = f.kind === "email" ? "email" : "number";
       return `<div class="fu-multi fu-wide" data-multi="${escapeHtml(f.header)}" data-kind="${f.kind}">
-        <label>${escapeHtml(f.label)}${f.kind === "email" ? ' <span class="req">*</span>' : ""}</label>
+        <label>${escapeHtml(f.label)}</label>
         ${fuMultiRow(f.kind, true)}
         <button type="button" class="fu-multi-add">+ Add another ${what}</button></div>`;
     }
+    if (/^job( ?type)?$/i.test(f.label.trim())) return fuJobSelect(f);
     const value = f.kind === "date" ? fu.form.today : "";
     return `<label>${escapeHtml(f.label)}
       <input data-header="${escapeHtml(f.header)}" type="text" value="${escapeHtml(value)}" ${list ? `list="fu-c${i}"` : ""} autocomplete="off">${list}</label>`;
   }).join("");
-  box.querySelector('input[required]')?.focus();
+  box.querySelector("input:not([value])")?.focus();
+}
+
+/* Job type: a pick list, each with its own coloured dot. The sheet gets the plain name. */
+const FU_JOB_TYPES = [
+  ["Website", "🔵"], ["Shopify / E-commerce", "🟢"], ["Branding", "🟣"], ["Logo design", "🟠"],
+  ["Graphic design", "🔴"], ["SEO", "🟡"], ["Social media marketing (SMM)", "🟤"], ["Paid ads (PPC)", "⚫"],
+  ["UI/UX design", "🔷"], ["App development", "🟩"], ["Video editing", "🟥"], ["Content writing", "🟨"],
+  ["Email marketing", "🟪"], ["Maintenance & support", "⚪"],
+];
+
+function fuJobSelect(f) {
+  const known = new Set(FU_JOB_TYPES.map(([name]) => name.toLowerCase()));
+  const extra = f.choices.filter((c) => !known.has(c.toLowerCase()) &&
+    !FU_JOB_TYPES.some(([name]) => name.toLowerCase().startsWith(c.toLowerCase())));
+  const option = (value, dot) => `<option value="${escapeHtml(value)}">${dot} ${escapeHtml(value)}</option>`;
+  return `<label>Job type
+    <select data-header="${escapeHtml(f.header)}" class="fu-job">
+      <option value="">Choose…</option>
+      ${FU_JOB_TYPES.map(([name, dot]) => option(name, dot)).join("")}
+      ${extra.map((c) => option(c, "◽")).join("")}
+    </select></label>`;
 }
 
 function fuMultiRow(kind, first) {
   const hint = kind === "email" ? (first ? "name@company.com" : "another email") : (first ? "+1 555 123 4567" : "another number");
   return `<div class="fu-multi-row"><input type="${kind === "email" ? "email" : "tel"}" placeholder="${hint}" autocomplete="off"
-    ${kind === "email" && first ? "required" : ""}>${first ? "" : '<button type="button" class="fu-multi-remove" aria-label="Remove">×</button>'}</div>`;
+>${first ? "" : '<button type="button" class="fu-multi-remove" aria-label="Remove">×</button>'}</div>`;
 }
 
 document.querySelector("#fu-lead-fields").addEventListener("click", (event) => {
@@ -97,6 +119,12 @@ document.querySelector("#fu-lead-fields").addEventListener("click", (event) => {
 async function saveLead(keepOpen) {
   const form = document.querySelector("#fu-lead-form");
   if (!form.reportValidity()) return;
+  const details = [...form.querySelectorAll("[data-header], [data-multi] input")]
+    .filter((input) => !/^date$/i.test((input.dataset.header || "").trim()) && input.value.trim());
+  if (!details.length) {
+    showMessage("#fu-lead-message", "Fill in at least one detail: a name, company, phone, link or email.", true);
+    return;
+  }
   const values = {};
   form.querySelectorAll("[data-header]").forEach((input) => { if (input.value.trim()) values[input.dataset.header] = input.value.trim(); });
   form.querySelectorAll("[data-multi]").forEach((group) => {      // several emails or numbers: "a / b", like the sheet
@@ -110,14 +138,15 @@ async function saveLead(keepOpen) {
     const result = await request("/api/followups/sheet/leads", { method: "POST", body: JSON.stringify({ values }) });
     if (keepOpen) {
       form.querySelectorAll("[data-header]").forEach((input) => { if (!/date/i.test(input.dataset.header)) input.value = ""; });
+      form.querySelectorAll("select.fu-job").forEach((select) => { select.selectedIndex = 0; });
       form.querySelectorAll(".fu-multi").forEach((group) => {
         group.querySelectorAll(".fu-multi-row").forEach((row, n) => { if (n) row.remove(); else row.querySelector("input").value = ""; });
       });
-      showMessage("#fu-lead-message", `Added ${result.email} to row ${result.row}. Type the next one.`);
-      form.querySelector("input[required]")?.focus();
+      showMessage("#fu-lead-message", `Added ${result.label} to row ${result.row}. Type the next one.`);
+      form.querySelector("[data-header]:not([value])")?.focus();
     } else {
       document.querySelector("#fu-lead-dialog").close();
-      fuMessage(`Added ${result.email} to row ${result.row} of your sheet.`);
+      fuMessage(`Added ${result.label} to row ${result.row} of your sheet.${result.email ? "" : " Follow-ups start once it has an email."}`);
     }
     loadFollowups().catch(() => {});
   } catch (error) {

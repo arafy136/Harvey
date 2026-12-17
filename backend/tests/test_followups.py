@@ -197,7 +197,7 @@ class FollowupTests(unittest.TestCase):
             self.assertEqual(status["choices"], ["With Design", "Without Design"])      # pick, don't type
             result = fu.add_lead({"Company": "New Co", "Client Name": "Cy", "Email": "cy@new.co", "Status": "=HYPERLINK(1)",
                                   "Harvey status": "nope"})
-            self.assertEqual(result, {"row": 5, "email": "cy@new.co"})
+            self.assertEqual(result, {"row": 5, "email": "cy@new.co", "label": "cy@new.co"})
             sent = posted[-1]["append"]
             self.assertEqual(sent["Date"], form["today"])                                   # today, as the sheet writes it
             self.assertEqual(sent["Status"], "'=HYPERLINK(1)")                              # never a formula
@@ -206,8 +206,13 @@ class FollowupTests(unittest.TestCase):
             self.assertEqual((lead["sheet_row"], lead["name"], lead["state"]), (5, "Cy", "not_emailed"))
             with self.assertRaises(fu.FollowupError):
                 fu.add_lead({"Email": "BO@two.co"})                                         # already in the sheet
+            no_mail = fu.add_lead({"Company": "No mail", "Client Name": "Eve"})              # no email yet: still goes in
+            self.assertEqual((no_mail["email"], no_mail["label"]), ("", "Eve"))
+            self.assertEqual(posted[-1]["append"]["Company"], "No mail")
             with self.assertRaises(fu.FollowupError):
-                fu.add_lead({"Company": "No mail"})
+                fu.add_lead({"Date": "12/17/2026"})                                        # nothing but the date
+            with self.assertRaises(fu.FollowupError):
+                fu.add_lead({"Email": "not an email"})
             fu.add_lead({"Email": "dee@three.co / Dee.Two@three.co"})                     # several emails in one cell
             lead = next(l for l in fu.leads() if l["email"] == "dee@three.co")
             self.assertIn("dee.two@three.co", lead["other_emails"])

@@ -632,16 +632,22 @@ def add_lead(values):
             text = "'" + text                    # never a formula in the owner's sheet
         if text:
             clean[header] = text
+    # The email is often not found yet: any one detail is enough (the date Harvey fills in does not count).
+    dates = {f["header"] for f in form["fields"] if f["kind"] == "date"}
+    if not any(h not in dates for h in clean):
+        raise FollowupError("Fill in at least one detail: a name, company, phone, link or email.")
     email_header = next(f["header"] for f in form["fields"] if f["kind"] == "email")
-    found = [a.lower() for a in EMAIL_RE.findall(clean.get(email_header, ""))]
-    if not found:
-        raise FollowupError("Type the lead's email address.")
-    taken = set()
-    for lead in read_sheet()["leads"]:
-        taken.update([lead["email"], *lead.get("other_emails", [])])
-    already = [a for a in found if a in taken]
-    if already:
-        raise FollowupError(f"{already[0]} is already in the sheet.")
+    typed = clean.get(email_header, "")
+    found = [a.lower() for a in EMAIL_RE.findall(typed)]
+    if typed and not found:
+        raise FollowupError(f"'{typed[:60]}' does not look like an email address.")
+    if found:
+        taken = set()
+        for lead in read_sheet()["leads"]:
+            taken.update([lead["email"], *lead.get("other_emails", [])])
+        already = [a for a in found if a in taken]
+        if already:
+            raise FollowupError(f"{already[0]} is already in the sheet.")
     for f in form["fields"]:
         if f["kind"] == "date" and f["header"] not in clean:
             clean[f["header"]] = form["today"]
@@ -651,10 +657,12 @@ def add_lead(values):
         raise FollowupError("The sheet did not add the row. Update the sheet's script (Follow-ups → Google Sheet).")
     name = next((v for h, v in clean.items() if re.search(r"client name|^name$|contact name", str(h).strip(), re.I)), "")
     company = next((v for h, v in clean.items() if re.search(r"company|business", str(h), re.I)), "")
-    _upsert_sheet_leads([{"email": found[0], "name": name, "company": company, "row": row,
-                          "other_emails": found[1:5], "owner_note": ""}])
-    _db("UPDATE followup_leads SET state = 'not_emailed' WHERE email = ? AND state = 'new'", (found[0],))
-    return {"row": row, "email": found[0]}
+    if found:                                    # follow-ups need an email; without one the lead just waits in the sheet
+        _upsert_sheet_leads([{"email": found[0], "name": name, "company": company, "row": row,
+                              "other_emails": found[1:5], "owner_note": ""}])
+        _db("UPDATE followup_leads SET state = 'not_emailed' WHERE email = ? AND state = 'new'", (found[0],))
+    label = found[0] if found else (name or company or next(v for h, v in clean.items() if h not in dates))
+    return {"row": row, "email": found[0] if found else "", "label": label[:80]}
 
 
 def _upsert_sheet_leads(sheet_leads):

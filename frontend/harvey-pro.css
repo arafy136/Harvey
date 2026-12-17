@@ -232,3 +232,5 @@ html[data-theme="dark"] :is(.lh-item, .lh-person, .op-task, .op-step, .os-agent,
 .hv-hint, [class*="hv-"] kbd { box-shadow: none !important; }
 .fu-lead-fields { align-items: start; }
 .fu-multi > label { display: block; }
+.fu-daily select.fu-job { font-family: "Segoe UI Emoji", var(--pro-font); }
+.fu-daily select.fu-job option { padding: .3rem; }
