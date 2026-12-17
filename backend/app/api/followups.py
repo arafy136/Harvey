@@ -120,6 +120,21 @@ def target(refresh: bool = False, principal: SessionPrincipal = OPERATE):
     return followups.today_target(refresh=refresh)
 
 
+@router.get("/live")
+def live(principal: SessionPrincipal = OPERATE):
+    """What is new in the Sent folders since the last look (emails sent from Outlook show up here)."""
+    result = followups.watch_sent()
+    return {**result, "target": followups.today_target() if result.get("new_emails") else None}
+
+
+@router.get("/all-leads")
+def all_leads(refresh: bool = False, principal: SessionPrincipal = OPERATE):
+    try:
+        return followups.all_leads(refresh=refresh)
+    except ValueError as error:
+        _fail(error)
+
+
 @router.get("/goal")
 def goal(refresh: bool = False, principal: SessionPrincipal = OPERATE):
     return followups.month_goal(refresh=refresh)

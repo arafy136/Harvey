@@ -409,3 +409,23 @@ document.querySelector("#fu-settings-form").addEventListener("submit", (event) =
   fuDo(() => fuPatch({ waits, templates, send_start_hour: Number(f.send_start_hour.value), send_end_hour: Number(f.send_end_hour.value),
     daily_cap: Number(f.daily_cap.value), every_minutes: Number(f.every_minutes.value) }), "Saved.");
 });
+
+
+/* Live: every 45 seconds Harvey looks at what is new in the Sent folders, so an email sent from Outlook
+ * updates the lead and today's count without waiting for the follow-up round. */
+async function fuLive() {
+  if (document.hidden || !currentUser) return;
+  const r = await request("/api/followups/live");
+  if (!r.new_emails && !(r.updated || []).length) return;
+  if (r.target) renderTarget(r.target);
+  const who = (r.updated || []).slice(0, 3).join(", ");
+  const said = r.new_emails ? `${r.new_emails} new email${r.new_emails > 1 ? "s" : ""} sent${r.target ? ` · today ${r.target.sent}/${r.target.target}` : ""}` : "";
+  const text = [said, who && `updated: ${who}`].filter(Boolean).join(" — ");
+  if (!pageViews.home.hidden) { loadHome().catch(() => {}); fuMessage(`Harvey saw it: ${text}`); }
+  if (!pageViews.followups.hidden) { loadFollowups().catch(() => {}); fuMessage(`Harvey saw it: ${text}`); }
+  if (pageViews["sheet-leads"] && !pageViews["sheet-leads"].hidden && typeof loadSheetLeads === "function") {
+    loadSheetLeads(true).catch(() => {}); showMessage("#sl-message", `Harvey saw it: ${text}`);
+  } else if (typeof sl !== "undefined") { sl.data = null; }
+}
+setInterval(() => { fuLive().catch(() => {}); }, 45000);
+setTimeout(() => { fuLive().catch(() => {}); }, 8000);

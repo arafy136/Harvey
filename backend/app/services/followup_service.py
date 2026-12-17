@@ -17,6 +17,7 @@ import re
 import secrets
 import smtplib
 import ssl
+import threading
 import time
 import urllib.error
 import urllib.parse
@@ -111,6 +112,8 @@ def create_followup_tables(cursor):
             last_error TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
+    if "sent_seen" not in {row[1] for row in cursor.execute("PRAGMA table_info(followup_mailboxes)")}:
+        cursor.execute("ALTER TABLE followup_mailboxes ADD COLUMN sent_seen TEXT NOT NULL DEFAULT ''")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_leads (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -694,6 +697,8 @@ def add_lead(values):
         _upsert_sheet_leads([{"email": found[0], "name": name, "company": company, "row": row,
                               "other_emails": found[1:5], "owner_note": ""}])
         _db("UPDATE followup_leads SET state = 'not_emailed' WHERE email = ? AND state = 'new'", (found[0],))
+    GOAL_CACHE.clear()
+    LEADS_CACHE.clear()
     label = found[0] if found else (name or company or next(v for h, v in clean.items() if h not in dates))
     return {"row": row, "email": found[0] if found else "", "label": label[:80]}
 
@@ -1378,7 +1383,6 @@ def today_target(refresh=False):
 
 # ---------------------------------------------------------------- the monthly lead goal and Harvey's daily coaching
 
-GOAL_CACHE = {}
 DATE_FORMATS = ("%m/%d/%Y", "%m/%d/%y", "%Y-%m-%d", "%d-%b-%Y", "%d %b %Y", "%b %d, %Y")
 
 
@@ -1409,6 +1413,172 @@ def _lead_dates(refresh=False):
             dates.append(when)
     GOAL_CACHE.update(dates=dates, at=time.time())
     return dates
+
+
+LEADS_CACHE = {}
+GOAL_CACHE = {}
+WATCH = {"at": 0.0, "result": None}
+WATCH_LOCK = threading.Lock()
+WATCH_FIELDS = "(UID BODY.PEEK[HEADER.FIELDS (DATE SUBJECT TO CC IN-REPLY-TO)])"
+
+
+def _is_new_email(headers, own_domains):
+    """A first email to someone outside the company: not a reply, a forward or a note to colleagues."""
+    subject = str(email.header.make_header(email.header.decode_header(headers.get("Subject") or "")))
+    if headers.get("In-Reply-To") or re.match(r"\s*(re|fw|fwd|aw|sv)\s*:", subject, re.I):
+        return False
+    people = [a.lower() for _, a in getaddresses([headers.get("To") or "", headers.get("Cc") or ""]) if "@" in a]
+    return any(a.split("@", 1)[1] not in own_domains for a in people)
+
+
+def watch_sent(force=False):
+    """Live sync: look only at what is new in each mailbox's Sent folders since the last look.
+
+    An email the owner sends from Outlook (or any synced app) is seen within a minute: the lead it went to is
+    updated (emailed, waiting for a reply, follow-up clock started) and today's target counts it. The first
+    look only notes where each folder ends, so nothing old is counted twice. Runs at most every 40 seconds.
+    """
+    if not force and WATCH["result"] is not None and time.time() - WATCH["at"] < 40:
+        return WATCH["result"]
+    if not WATCH_LOCK.acquire(blocking=False):
+        return WATCH["result"] or {"new_emails": 0, "updated": [], "problems": []}
+    clients = {}
+    try:
+        boxes = [m for m in list_mailboxes() if m["enabled"]]
+        own_domains = {m["address"].split("@", 1)[1].lower() for m in boxes}
+        by_address = {}
+        for lead in _db("SELECT * FROM followup_leads", fetch="all"):
+            lead = dict(lead)
+            for address in _addresses(lead):
+                by_address.setdefault(address.lower(), lead)
+        new_emails, touched, problems = 0, {}, []
+        for box in boxes:
+            try:
+                client = _open_imap(box)
+            except Exception as error:
+                problems.append(f"{box['address']}: {error if isinstance(error, FollowupError) else integration_service._safe_error(error)}")
+                continue
+            clients[box["id"]] = client
+            row = _db("SELECT sent_seen FROM followup_mailboxes WHERE id = ?", (box["id"],), "one")
+            try:
+                seen = json.loads((row["sent_seen"] if row else "") or "{}")
+            except ValueError:
+                seen = {}
+            try:
+                sent_folders, _inbox = _folders(client)
+                for folder in sent_folders:
+                    status, data = client.status(_quote(folder), "(UIDNEXT UIDVALIDITY)")
+                    text = b" ".join(d for d in data or [] if isinstance(d, bytes)).decode("utf-8", "replace")
+                    nxt, valid = re.search(r"UIDNEXT (\d+)", text), re.search(r"UIDVALIDITY (\d+)", text)
+                    if status != "OK" or not nxt or not valid:
+                        continue
+                    now = {"next": int(nxt.group(1)), "valid": int(valid.group(1))}
+                    old = seen.get(folder)
+                    seen[folder] = now
+                    if not old or old.get("valid") != now["valid"] or now["next"] <= old.get("next", 0):
+                        continue                                      # first look, or nothing new
+                    if client.select(_quote(folder), readonly=True)[0] != "OK":
+                        continue
+                    status, data = client.uid("SEARCH", None, "UID", f"{old['next']}:{now['next'] - 1}")
+                    uids = [u for u in ((data[0] or b"").split() if status == "OK" else []) if int(u) >= old["next"]]
+                    for chunk in range(0, len(uids), 50):
+                        status, rows = client.uid("FETCH", b",".join(uids[chunk:chunk + 50]).decode(), WATCH_FIELDS)
+                        for item in rows or []:
+                            if not isinstance(item, tuple):
+                                continue
+                            headers = email.message_from_bytes(item[1])
+                            if _is_new_email(headers, own_domains):
+                                new_emails += 1
+                            for _, address in getaddresses([headers.get("To") or "", headers.get("Cc") or ""]):
+                                lead = by_address.get(address.lower())
+                                if lead:
+                                    touched[lead["id"]] = lead
+            except Exception as error:
+                problems.append(f"{box['address']}: {integration_service._safe_error(error)}")
+            _db("UPDATE followup_mailboxes SET sent_seen = ? WHERE id = ?", (json.dumps(seen), box["id"]))
+        updated = []
+        if touched:
+            current, counts = settings(), {"replied": 0, "due": 0, "sent": 0, "waiting": 0, "not_emailed": 0, "done": 0}
+            for lead in touched.values():
+                found = [t for t in (_thread(box, clients[box["id"]], lead["email"], _addresses(lead))
+                                     for box in boxes if box["id"] in clients) if t]
+                _decide(lead, found, current, counts)
+                updated.append(lead.get("company") or lead.get("name") or lead["email"])
+            LEADS_CACHE.clear()
+            try:
+                write_back()
+            except FollowupError as error:
+                problems.append(str(error))
+        if new_emails:
+            TARGET_CACHE.clear()                     # counted afresh, so nothing is counted twice
+        result = {"new_emails": new_emails, "updated": updated, "problems": problems, "checked_at": _iso(_now())}
+        WATCH.update(at=time.time(), result=result)
+        return result
+    finally:
+        for client in clients.values():
+            try:
+                client.logout()
+            except Exception:
+                pass
+        WATCH_LOCK.release()
+
+
+def all_leads(refresh=False):
+    """Every lead row of the sheet, newest first, each with what Harvey knows of its emails.
+
+    The sheet's own columns come back as they are (Harvey's four columns are left out); `emails` lists
+    the first email found in the mailboxes and every follow-up Harvey sent, so the page can show who
+    was written to on any day.
+    """
+    if not refresh and LEADS_CACHE.get("data") and time.time() - LEADS_CACHE.get("at", 0) < 120:
+        return LEADS_CACHE["data"]
+    result = _sheet_call()
+    headers = [str(h).strip() for h in result.get("headers") or []]
+    first_row = int(result.get("header_row") or 1) + 1
+    shown = [i for i, h in enumerate(headers) if h and h not in HARVEY_COLUMNS]
+    date_col = next((i for i, h in enumerate(headers) if re.fullmatch(r"date|date added|added", h, re.I)), None)
+    columns = _columns(headers)
+    known = {row["email"]: row for row in leads(limit=5000)}
+    sent = {}
+    for item in _db("""SELECT q.lead_id, q.step, q.sent_at, q.subject, m.address AS mailbox FROM followup_queue q
+                       LEFT JOIN followup_mailboxes m ON m.id = q.mailbox_id
+                       WHERE q.status = 'sent' AND q.sent_at IS NOT NULL ORDER BY q.sent_at""", (), "all"):
+        sent.setdefault(item["lead_id"], []).append(
+            {"at": item["sent_at"], "kind": f"Follow-up {item['step']}", "mailbox": item["mailbox"] or ""})
+    out = []
+    for index, row in enumerate(result.get("rows") or []):
+        cell = lambda i: str(row[i]).strip() if i is not None and i < len(row) else ""
+        if not any(cell(i) for i in shown if i != date_col):
+            continue                                        # an empty row, or only Harvey's own columns
+        when = _sheet_date(cell(date_col)) if date_col is not None else None
+        found = list(dict.fromkeys(a.lower() for a in EMAIL_RE.findall(cell(columns["email"]))))
+        lead = next((known[e] for e in found if e in known), None)
+        emails = []
+        if lead and lead.get("first_sent_at"):
+            emails.append({"at": lead["first_sent_at"], "kind": "First email", "mailbox": lead.get("mailbox") or ""})
+        if lead:
+            emails += sent.get(lead["id"], [])
+        out.append({
+            "row": index + first_row,
+            "date": when.isoformat() if when else "",
+            "values": {headers[i]: cell(i) for i in shown},
+            "emails_found": found,
+            "lead_id": lead["id"] if lead else None,
+            "state": lead["state"] if lead else ("no_email" if not found else "not_checked"),
+            "sent_count": lead["sent_count"] if lead else 0,
+            "replied_at": lead.get("replied_at") if lead else None,
+            "next_at": lead.get("next_at") if lead else None,
+            "mailbox": (lead.get("mailbox") or "") if lead else "",
+            "subject": (lead.get("subject") or "") if lead else "",
+            "stop_reason": (lead.get("stop_reason") or "") if lead else "",
+            "emails": emails,
+        })
+    out.sort(key=lambda r: (r["date"], r["row"]), reverse=True)
+    data = {"sheet": result.get("sheet", ""), "columns": [headers[i] for i in shown],
+            "date_column": headers[date_col] if date_col is not None else None, "leads": out,
+            "read_at": _iso(_now())}
+    LEADS_CACHE.update(data=data, at=time.time())
+    return data
 
 
 def month_goal(refresh=False, today=None):

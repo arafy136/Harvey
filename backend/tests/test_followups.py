@@ -1,5 +1,6 @@
 import json
 import tempfile
+import time
 import unittest
 from datetime import datetime, timedelta, timezone
 from email.utils import format_datetime
@@ -68,6 +69,20 @@ class FakeImap:
             rows.append(b")")
         return "OK", rows
 
+    def status(self, folder, items):
+        box = self.folders.get(folder.strip('"'))
+        if box is None:
+            return "NO", []
+        return "OK", [f'"{folder}" (UIDNEXT {len(box) + 1} UIDVALIDITY 7)'.encode()]
+
+    def uid(self, command, *args):              # a message's UID is its place in the folder, from 1
+        if command == "SEARCH":
+            low, high = args[-1].split(":")
+            last = len(self.folders[self.current])
+            high = last if high == "*" else min(int(high), last)
+            return "OK", [b" ".join(str(i).encode() for i in range(int(low), high + 1))]
+        return self.fetch(*args)
+
     def append(self, folder, flags, when, message):
         FakeImap.appended.append((folder, message))
         FakeImap.folders.setdefault(folder.strip('"'), []).append(message)     # the copy lands in Sent, like Dovecot
@@ -114,6 +129,8 @@ class FollowupTests(unittest.TestCase):
         FakeImap.appended, FakeSmtp.sent = [], []
         fu.TARGET_CACHE.clear()
         fu.GOAL_CACHE.clear()
+        fu.LEADS_CACHE.clear()
+        fu.WATCH.update(at=0, result=None)
         now = datetime.now(timezone.utc)
         me = "Ray Reid <ar@thenovatek.com>"
         FakeImap.folders = {
@@ -252,6 +269,30 @@ class FollowupTests(unittest.TestCase):
                          ["red", "orange", "yellow", "yellow", "green", "green"])
         fu.update({"daily_target": 2})
         self.assertEqual(fu.today_target()["level"], "green")
+
+    def test_an_email_sent_from_outlook_shows_up_live(self):
+        fu.run_cycle(send=False)
+        fu.WATCH.update(at=0, result=None)
+        first = fu.watch_sent(force=True)                 # the first look only notes where Sent ends
+        self.assertEqual((first["new_emails"], first["updated"]), (0, []))
+        lead = lambda e: fu._db("SELECT * FROM followup_leads WHERE email = ?", (e,), "one")
+        self.assertEqual(lead("new@lead.com")["state"], "not_emailed")
+        now = datetime.now(timezone.utc)
+        FakeImap.folders["INBOX.Sent"] += [
+            header(now, "Your new website", "Ray Reid <ar@thenovatek.com>", "new@lead.com", "<n1@thenovatek.com>"),
+            header(now, "Lunch?", "Ray Reid <ar@thenovatek.com>", "sarah@thenovatek.com", "<c1@thenovatek.com>"),
+        ]
+        fu.TARGET_CACHE.update(value={"date": datetime.now().date().isoformat(), "sent": 0, "by_mailbox": {}, "problems": []}, at=time.time())
+        seen = fu.watch_sent(force=True)
+        self.assertEqual(seen["new_emails"], 1)            # the note to a colleague is not a lead email
+        self.assertEqual(seen["updated"], ["Bakery Co"])
+        self.assertEqual(lead("new@lead.com")["state"], "waiting")   # emailed: the follow-up clock has started
+        self.assertEqual(lead("new@lead.com")["sent_count"], 1)
+        fresh = fu._new_emails_on(datetime.now().date())[0]
+        self.assertEqual(fu.today_target()["sent"], fresh)    # counted afresh, not the stale 0
+        self.assertGreater(fresh, 0)
+        again = fu.watch_sent(force=True)
+        self.assertEqual((again["new_emails"], again["updated"]), (0, []))   # nothing counted twice
 
     def test_monthly_goal_and_the_coach(self):
         from datetime import date
