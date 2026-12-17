@@ -112,6 +112,7 @@ class FollowupTests(unittest.TestCase):
         mock.patch.object(fu, "_signature_for", return_value=None).start()
         self.addCleanup(mock.patch.stopall)
         FakeImap.appended, FakeSmtp.sent = [], []
+        fu.TARGET_CACHE.clear()
         now = datetime.now(timezone.utc)
         me = "Ray Reid <ar@thenovatek.com>"
         FakeImap.folders = {
@@ -177,6 +178,54 @@ class FollowupTests(unittest.TestCase):
         self.assertLess(page.index("cid:sig1@harvey"), page.index("Our first pitch"))   # earlier email quoted below
         self.assertIn("<b>Subject:</b> Logo ideas for Bakery Co", page)
         self.assertTrue(any(p["Content-ID"] == "<sig1@harvey>" for p in message.walk()))
+
+    def test_new_lead_goes_into_the_sheet_under_its_own_headings(self):
+        headers = ["Date", "Company", "Client Name", "Email", "Status", "Harvey status", ""]
+        rows = [["11/11/2026", "Old Co", "Ann", "ann@old.co", "With Design", "x", ""],
+                ["11/12/2026", "Two Co", "Bo", "bo@two.co", "Without Design", "", ""]]
+        posted = []
+
+        def sheet(payload=None):
+            if payload is None:
+                return {"sheet": "Rafay", "header_row": 2, "headers": headers, "rows": rows}
+            posted.append(payload)
+            return {"ok": True, "row": 5}
+        with mock.patch.object(fu, "_sheet_call", side_effect=sheet):
+            form = fu.sheet_form()
+            self.assertEqual([f["label"] for f in form["fields"]], ["Date", "Company", "Client Name", "Email", "Status"])
+            status = next(f for f in form["fields"] if f["label"] == "Status")
+            self.assertEqual(status["choices"], ["With Design", "Without Design"])      # pick, don't type
+            result = fu.add_lead({"Company": "New Co", "Client Name": "Cy", "Email": "cy@new.co", "Status": "=HYPERLINK(1)",
+                                  "Harvey status": "nope"})
+            self.assertEqual(result, {"row": 5, "email": "cy@new.co"})
+            sent = posted[-1]["append"]
+            self.assertEqual(sent["Date"], form["today"])                                   # today, as the sheet writes it
+            self.assertEqual(sent["Status"], "'=HYPERLINK(1)")                              # never a formula
+            self.assertNotIn("Harvey status", sent)
+            lead = next(l for l in fu.leads() if l["email"] == "cy@new.co")
+            self.assertEqual((lead["sheet_row"], lead["name"], lead["state"]), (5, "Cy", "not_emailed"))
+            with self.assertRaises(fu.FollowupError):
+                fu.add_lead({"Email": "BO@two.co"})                                         # already in the sheet
+            with self.assertRaises(fu.FollowupError):
+                fu.add_lead({"Company": "No mail"})
+
+    def test_daily_target_counts_only_new_emails(self):
+        now = datetime.now().astimezone()
+        me = "Ray Reid <ar@thenovatek.com>"
+        FakeImap.folders["INBOX.Sent"] = [
+            header(now, "Website idea for Kay", me, "kay@kay.com", "<n1@thenovatek.com>"),
+            header(now, "Logo for Lu", me, "lu@lu.com", "<n2@thenovatek.com>"),
+            header(now, "Re: Logo for Lu", me, "lu@lu.com", "<n3@thenovatek.com>", "In-Reply-To: <n2@thenovatek.com>\r\n"),
+            header(now, "Fw: invoice", me, "acc@acc.com", "<n4@thenovatek.com>"),
+            header(now, "Lunch?", me, "hr@thenovatek.com", "<n5@thenovatek.com>"),               # a colleague
+            header(now - timedelta(days=1), "Yesterday's pitch", me, "y@y.com", "<n6@thenovatek.com>"),
+        ]
+        target = fu.today_target(refresh=True)
+        self.assertEqual((target["sent"], target["target"], target["left"], target["level"]), (2, 15, 13, "red"))
+        self.assertEqual([fu._target_level(n, 15) for n in (7, 8, 12, 14, 15, 20)],
+                         ["red", "orange", "yellow", "yellow", "green", "green"])
+        fu.update({"daily_target": 2})
+        self.assertEqual(fu.today_target()["level"], "green")
 
     def test_never_a_new_email(self):
         fu.run_cycle()

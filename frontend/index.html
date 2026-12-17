@@ -9,7 +9,7 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=24">
+    <link rel="stylesheet" href="harvey-os.css?v=25">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1387,6 +1387,28 @@
             </div>
           </header>
           <p id="fu-message" class="form-message" role="status" hidden></p>
+          <section class="os-card fu-target" id="fu-target" data-level="red" aria-label="Today's new emails">
+            <div class="fu-target-count"><small>New lead emails today</small><strong id="fu-target-number">–</strong><small id="fu-target-note" class="muted">Counting your Sent folders…</small></div>
+            <div class="fu-target-bar" aria-hidden="true"><span id="fu-target-fill"></span></div>
+            <div class="lh-row">
+              <label>Daily target<input id="fu-target-input" type="number" min="1" max="500"></label>
+              <button type="button" class="button primary" id="fu-add-lead">+ New lead</button>
+            </div>
+          </section>
+          <dialog id="fu-lead-dialog" class="fu-daily fu-lead" aria-labelledby="fu-lead-title">
+            <form id="fu-lead-form">
+              <p class="eyebrow">NEW LEAD</p>
+              <h3 id="fu-lead-title">Add a lead to your sheet</h3>
+              <p class="muted" id="fu-lead-sheet">Same columns as your Google Sheet. It goes in as a new row at the bottom.</p>
+              <div id="fu-lead-fields" class="fu-lead-fields"><p class="empty-state">Reading your sheet's columns…</p></div>
+              <p id="fu-lead-message" class="form-message" role="status" hidden></p>
+              <div class="lh-row">
+                <button type="submit" class="button primary" id="fu-lead-save">Add to sheet</button>
+                <button type="button" class="button" id="fu-lead-another">Add and type another</button>
+                <button type="button" class="button" id="fu-lead-close">Close</button>
+              </div>
+            </form>
+          </dialog>
           <section class="os-card fu-today" id="fu-today" aria-label="Today"></section>
           <dialog id="fu-daily" class="fu-daily" aria-labelledby="fu-daily-title">
             <form method="dialog">
@@ -1841,7 +1863,7 @@
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
-    <script src="followups.js?v=4" defer></script>
+    <script src="followups.js?v=5" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

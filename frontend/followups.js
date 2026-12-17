@@ -19,12 +19,93 @@ async function loadFollowups() {
   fu.data = await request("/api/followups");
   renderFollowups();
   loadDaily().catch(() => {});
+  loadTarget().catch(() => {});
 }
+
+function renderTarget(t) {
+  const card = document.querySelector("#fu-target");
+  card.dataset.level = t.level;
+  document.querySelector("#fu-target-number").textContent = `${t.sent} / ${t.target}`;
+  const boxes = Object.entries(t.by_mailbox || {}).map(([a, n]) => `${a.split("@")[0]} ${n}`).join(" · ");
+  const words = { red: "Far from today's target", orange: "Getting there", yellow: "Almost there", green: "Target reached" };
+  document.querySelector("#fu-target-note").textContent =
+    `${words[t.level]}${t.left ? ` · ${t.left} more to go` : ""}${boxes ? ` · ${boxes}` : ""}. Follow-ups are not counted.`;
+  document.querySelector("#fu-target-fill").style.width = `${Math.min(100, Math.round((t.sent / Math.max(t.target, 1)) * 100))}%`;
+  const input = document.querySelector("#fu-target-input");
+  if (document.activeElement !== input) input.value = t.target;
+}
+
+async function loadTarget(refresh = false) {
+  renderTarget(await request(`/api/followups/target${refresh ? "?refresh=true" : ""}`));
+}
+
+document.querySelector("#fu-target-input").addEventListener("change", (event) => {
+  const value = Number(event.target.value);
+  if (!(value >= 1 && value <= 500)) return;
+  fuDo(() => fuPatch({ daily_target: value }), `Daily target: ${value} new emails.`).then(() => loadTarget());
+});
+
+/* New lead: the sheet's own columns, written as a new row at the bottom of the sheet. */
+async function openLeadForm() {
+  const dialog = document.querySelector("#fu-lead-dialog");
+  const box = document.querySelector("#fu-lead-fields");
+  showMessage("#fu-lead-message", "");
+  document.querySelector("#fu-lead-message").hidden = true;
+  if (!dialog.open) dialog.showModal();
+  try {
+    fu.form = await request("/api/followups/sheet/form");
+  } catch (error) {
+    box.innerHTML = `<p class="lh-warn">${escapeHtml(error.message)}</p>`;
+    return;
+  }
+  document.querySelector("#fu-lead-sheet").textContent = `Same columns as your sheet "${fu.form.sheet}". It goes in as a new row at the bottom.`;
+  box.innerHTML = fu.form.fields.map((f, i) => {
+    const type = "text";                     // links pasted without https must still go in
+    const list = f.choices.length ? `<datalist id="fu-c${i}">${f.choices.map((c) => `<option value="${escapeHtml(c)}">`).join("")}</datalist>` : "";
+    const value = f.kind === "date" ? fu.form.today : "";
+    return `<label>${escapeHtml(f.label)}${f.kind === "email" ? ' <span class="req">*</span>' : ""}
+      <input data-header="${escapeHtml(f.header)}" type="${type}" value="${escapeHtml(value)}" ${list ? `list="fu-c${i}"` : ""}
+        ${f.kind === "email" ? 'required placeholder="name@company.com"' : ""} autocomplete="off">${list}</label>`;
+  }).join("");
+  box.querySelector('input[required]')?.focus();
+}
+
+async function saveLead(keepOpen) {
+  const form = document.querySelector("#fu-lead-form");
+  if (!form.reportValidity()) return;
+  const values = {};
+  form.querySelectorAll("[data-header]").forEach((input) => { if (input.value.trim()) values[input.dataset.header] = input.value.trim(); });
+  const buttons = form.querySelectorAll("button");
+  buttons.forEach((b) => { b.disabled = true; });
+  try {
+    const result = await request("/api/followups/sheet/leads", { method: "POST", body: JSON.stringify({ values }) });
+    if (keepOpen) {
+      form.querySelectorAll("[data-header]").forEach((input) => { if (!/date/i.test(input.dataset.header)) input.value = ""; });
+      showMessage("#fu-lead-message", `Added ${result.email} to row ${result.row}. Type the next one.`);
+      form.querySelector("input[required]")?.focus();
+    } else {
+      document.querySelector("#fu-lead-dialog").close();
+      fuMessage(`Added ${result.email} to row ${result.row} of your sheet.`);
+    }
+    loadFollowups().catch(() => {});
+  } catch (error) {
+    showMessage("#fu-lead-message", error.message, true);
+  } finally {
+    buttons.forEach((b) => { b.disabled = false; });
+  }
+}
+
+document.querySelector("#fu-add-lead").addEventListener("click", () => { openLeadForm(); });
+document.querySelector("#fu-lead-form").addEventListener("submit", (event) => { event.preventDefault(); saveLead(false); });
+document.querySelector("#fu-lead-another").addEventListener("click", () => saveLead(true));
+document.querySelector("#fu-lead-close").addEventListener("click", () => document.querySelector("#fu-lead-dialog").close());
 
 function dailyTiles(d) {
   const tile = (label, value, note = "") => `<div><small>${label}</small><strong>${escapeHtml(String(value))}</strong>${note ? `<small class="muted">${escapeHtml(note)}</small>` : ""}</div>`;
   const boxes = Object.entries(d.yesterday_by_mailbox || {}).map(([a, n]) => `${a.split("@")[0]} ${n}`).join(" · ");
-  return tile("Emails sent yesterday", d.yesterday_sent, boxes) +
+  const t = d.target;
+  const goal = t ? `<div><small>New lead emails today (target)</small><strong class="lvl-${t.level}">${t.sent} / ${t.target}</strong><small class="muted">${t.left ? `${t.left} more to send today` : "Target reached"}</small></div>` : "";
+  return goal + tile("Emails sent yesterday", d.yesterday_sent, boxes) +
     tile("Follow-ups due today", d.due_today, (d.due_today_names || []).slice(0, 4).join(", ")) +
     tile("Waiting for your decision", d.waiting_total, `${d.waiting_followups} follow-ups · ${d.waiting_agents} agent requests`) +
     tile("Replies yesterday", d.replied_yesterday) +

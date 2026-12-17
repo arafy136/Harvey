@@ -46,6 +46,11 @@ class SettingsIn(Strict):
     every_minutes: int | None = None
     sheet_tab: str | None = Field(default=None, max_length=100)
     templates: list[str] | None = Field(default=None, max_length=5)
+    daily_target: int | None = None
+
+
+class LeadIn(Strict):
+    values: dict[str, str] = Field(max_length=40)
 
 
 class ItemPatch(Strict):
@@ -107,6 +112,27 @@ def read_sheet(principal: SessionPrincipal = OPERATE):
         _fail(error)
     return {**{k: v for k, v in result.items() if k != "leads"}, "leads": len(result["leads"]),
             "sample": result["leads"][:5]}
+
+
+@router.get("/target")
+def target(refresh: bool = False, principal: SessionPrincipal = OPERATE):
+    return followups.today_target(refresh=refresh)
+
+
+@router.get("/sheet/form")
+def sheet_form(principal: SessionPrincipal = OPERATE):
+    try:
+        return followups.sheet_form()
+    except ValueError as error:
+        _fail(error)
+
+
+@router.post("/sheet/leads")
+def add_lead(payload: LeadIn, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.add_lead(payload.values)
+    except ValueError as error:
+        _fail(error)
 
 
 @router.patch("/settings")

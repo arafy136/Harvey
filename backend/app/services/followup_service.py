@@ -55,6 +55,7 @@ DEFAULT_TEMPLATES = [
     "If anything changes, just reply to this email and I'll be glad to help.\n\nBest regards,",
 ]
 DEFAULT_WAITS = "24,72,168"
+DEFAULT_TARGET = 15                     # new-lead emails a day (follow-ups do not count)
 DEFAULTS = {"enabled": 0, "mode": "approve", "wait_hours": 72, "max_followups": 3, "daily_cap": 30,
             "send_start_hour": 9, "send_end_hour": 19, "every_minutes": 30, "sheet_tab": "",
             "templates": json.dumps(DEFAULT_TEMPLATES)}
@@ -91,6 +92,8 @@ def create_followup_tables(cursor):
     for column in ("daily_date", "daily_json"):
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    if "daily_target" not in have:
+        cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN daily_target INTEGER NOT NULL DEFAULT {DEFAULT_TARGET}")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_mailboxes (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -235,7 +238,8 @@ def update(values):
     current = settings()
     changes = {}
     numbers = {"wait_hours": (12, 720), "max_followups": (1, 5), "daily_cap": (1, 200), "send_start_hour": (0, 23),
-               "send_end_hour": (1, 24), "every_minutes": (10, 720)}
+               "send_end_hour": (1, 24), "every_minutes": (10, 720),
+               "daily_target": (1, 500)}
     for key, (low, high) in numbers.items():
         if values.get(key) is not None:
             number = int(values[key])
@@ -580,6 +584,76 @@ def compose(lead, step, current=None):
 def _suppressed(address):
     return _db("""SELECT 1 FROM outreach_suppressions WHERE status = 'active' AND identifier_type = 'email'
                   AND lower(identifier_value) = ?""", (address.lower(),), "one") is not None
+
+
+# ---------------------------------------------------------------- new leads typed into Harvey go into the sheet
+
+LINK_COLUMNS = re.compile(r"post|facebook|instagram|linkedin|website|url|link", re.I)
+FREE_TEXT_COLUMNS = re.compile(r"e-?mail|contact|phone|number|name|company|date|note", re.I)
+
+
+def sheet_form():
+    """The sheet's own headings for a new lead (Harvey's columns left out), with the values already used in
+    short-choice columns such as Status, so the owner can pick instead of typing."""
+    result = _sheet_call()
+    headers = [h for h in (result.get("headers") or [])]
+    rows = result.get("rows") or []
+    fields = []
+    for index, header in enumerate(headers):
+        label = str(header).strip()
+        if not label or label in HARVEY_COLUMNS:
+            continue
+        kind = ("email" if re.search(r"e-?mail", label, re.I) else "date" if re.fullmatch(r"date", label, re.I)
+                else "url" if LINK_COLUMNS.search(label) else "text")
+        choices = []
+        if kind == "text" and not FREE_TEXT_COLUMNS.search(label):
+            seen = [str(r[index]).strip() for r in rows if index < len(r) and str(r[index]).strip()]
+            distinct = list(dict.fromkeys(seen))
+            if 0 < len(distinct) <= 12:
+                choices = distinct
+        fields.append({"header": header, "label": label, "kind": kind, "choices": choices})
+    if not any(f["kind"] == "email" for f in fields):
+        raise FollowupError("Harvey could not find an Email column in the sheet.")
+    return {"sheet": result.get("sheet", ""), "fields": fields,
+            "today": datetime.now().strftime("%m/%d/%Y")}
+
+
+def add_lead(values):
+    """Add one lead as a new row at the bottom of the sheet, under the sheet's own headings."""
+    form = sheet_form()
+    by_header = {f["header"]: f for f in form["fields"]}
+    clean = {}
+    for header, value in (values or {}).items():
+        if header not in by_header:
+            continue
+        text = re.sub(r"\s+", " ", str(value or "")).strip()[:500]
+        if text[:1] in ("=", "+", "-", "@") and not EMAIL_RE.fullmatch(text):
+            text = "'" + text                    # never a formula in the owner's sheet
+        if text:
+            clean[header] = text
+    email_header = next(f["header"] for f in form["fields"] if f["kind"] == "email")
+    found = [a.lower() for a in EMAIL_RE.findall(clean.get(email_header, ""))]
+    if not found:
+        raise FollowupError("Type the lead's email address.")
+    taken = set()
+    for lead in read_sheet()["leads"]:
+        taken.update([lead["email"], *lead.get("other_emails", [])])
+    already = [a for a in found if a in taken]
+    if already:
+        raise FollowupError(f"{already[0]} is already in the sheet.")
+    for f in form["fields"]:
+        if f["kind"] == "date" and f["header"] not in clean:
+            clean[f["header"]] = form["today"]
+    result = _sheet_call({"append": clean})
+    row = int(result.get("row") or 0)
+    if not row:
+        raise FollowupError("The sheet did not add the row. Update the sheet's script (Follow-ups → Google Sheet).")
+    name = next((v for h, v in clean.items() if re.search(r"client name|^name$|contact name", str(h).strip(), re.I)), "")
+    company = next((v for h, v in clean.items() if re.search(r"company|business", str(h), re.I)), "")
+    _upsert_sheet_leads([{"email": found[0], "name": name, "company": company, "row": row,
+                          "other_emails": found[1:5], "owner_note": ""}])
+    _db("UPDATE followup_leads SET state = 'not_emailed' WHERE email = ? AND state = 'new'", (found[0],))
+    return {"row": row, "email": found[0]}
 
 
 def _upsert_sheet_leads(sheet_leads):
@@ -1191,6 +1265,75 @@ def _sent_on(day):
     return total, per_box, problems
 
 
+TARGET_CACHE = {}
+
+
+def _target_level(sent, target):
+    """red while far off, orange getting there, yellow nearly there, green done."""
+    share = sent / target if target else 1
+    return "green" if share >= 1 else "yellow" if share >= 0.8 else "orange" if share >= 0.5 else "red"
+
+
+def _new_emails_on(day):
+    """First emails to new people that left the owner's mailboxes on this local day: not replies, not forwards,
+    not follow-ups, and not only to our own colleagues."""
+    total, per_box, problems = 0, {}, []
+    stamp = day.strftime("%d-%b-%Y")
+    boxes = [m for m in list_mailboxes() if m["enabled"]]
+    own_domains = {m["address"].split("@", 1)[1].lower() for m in boxes}
+    fields = "(BODY.PEEK[HEADER.FIELDS (DATE SUBJECT TO CC IN-REPLY-TO)])"
+    for box in boxes:
+        try:
+            client = _open_imap(box)
+        except Exception as error:
+            problems.append(f"{box['address']}: {error if isinstance(error, FollowupError) else integration_service._safe_error(error)}")
+            continue
+        count = 0
+        try:
+            sent, _inboxes = _folders(client)
+            for folder in sent:
+                status, _ = client.select(_quote(folder), readonly=True)
+                if status != "OK":
+                    continue
+                status, data = client.search(None, "SENTON", stamp)
+                ids = (data[0] or b"").split() if status == "OK" else []
+                for chunk in range(0, len(ids), 50):
+                    status, rows = client.fetch(b",".join(ids[chunk:chunk + 50]).decode(), fields)
+                    for row in rows or []:
+                        if not isinstance(row, tuple):
+                            continue
+                        headers = email.message_from_bytes(row[1])
+                        subject = str(email.header.make_header(email.header.decode_header(headers.get("Subject") or "")))
+                        if headers.get("In-Reply-To") or re.match(r"\s*(re|fw|fwd|aw|sv)\s*:", subject, re.I):
+                            continue
+                        people = [a.lower() for _, a in getaddresses([headers.get("To") or "", headers.get("Cc") or ""]) if "@" in a]
+                        if any(a.split("@", 1)[1] not in own_domains for a in people):
+                            count += 1
+        except Exception as error:
+            problems.append(f"{box['address']}: {integration_service._safe_error(error)}")
+        finally:
+            try:
+                client.logout()
+            except Exception:
+                pass
+        per_box[box["address"]] = count
+        total += count
+    return total, per_box, problems
+
+
+def today_target(refresh=False):
+    """Today's new-lead emails against the daily target (follow-ups are not counted). Checked at most every 5 minutes."""
+    target = int(settings().get("daily_target") or DEFAULT_TARGET)
+    today = datetime.now().date()
+    cached = TARGET_CACHE.get("value")
+    if refresh or not cached or cached["date"] != today.isoformat() or time.time() - TARGET_CACHE.get("at", 0) > 300:
+        sent, per_box, problems = _new_emails_on(today)
+        cached = {"date": today.isoformat(), "sent": sent, "by_mailbox": per_box, "problems": problems}
+        TARGET_CACHE.update(value=cached, at=time.time())
+    sent = cached["sent"]
+    return {**cached, "target": target, "left": max(target - sent, 0), "level": _target_level(sent, target)}
+
+
 def daily_brief(refresh=False):
     """Yesterday's emails, today's follow-ups and what waits for the owner. Mailbox counts are kept for the day."""
     today = datetime.now().date()
@@ -1223,7 +1366,7 @@ def daily_brief(refresh=False):
             "due_today_names": [l["name"] or l["company"] or l["email"] for l in due_today][:12],
             "waiting_followups": waiting_followups, "waiting_agents": waiting_agents,
             "waiting_total": waiting_followups + waiting_agents, "approved_waiting": approved_waiting,
-            "agent_on": settings()["enabled"]}
+            "agent_on": settings()["enabled"], "target": today_target(refresh=refresh)}
 
 
 # ---------------------------------------------------------------- the agent
@@ -1301,6 +1444,14 @@ function doPost(e) {
   const headers = sheet.getRange(top, 1, 1, width).getDisplayValues()[0];
   const allowed = ["Harvey status", "Follow-ups sent", "Last email", "Next follow-up"];
   let written = 0;
+  // A new lead typed into Harvey: one row at the bottom, each value under its own heading.
+  if (body.append) {
+    const row = headers.map(function (h) { return Object.prototype.hasOwnProperty.call(body.append, h) ? String(body.append[h]) : ""; });
+    if (!row.some(String)) return reply({ error: "nothing to add" });
+    const at = Math.max(sheet.getLastRow(), top) + 1;
+    sheet.getRange(at, 1, 1, row.length).setValues([row]);
+    return reply({ ok: true, row: at });
+  }
   (body.updates || []).forEach(function (u) {
     if (allowed.indexOf(u.header) < 0 || !(u.row > top)) return;
     let column = headers.indexOf(u.header) + 1;

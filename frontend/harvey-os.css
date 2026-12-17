@@ -768,3 +768,19 @@ html.light .hv-hint,[data-theme="light"] .hv-hint{background:rgba(255,255,255,.9
 .fu-today strong{font-size:1.6rem;line-height:1.1}.fu-today .lh-warn{grid-column:1/-1;margin:0}
 .fu-daily{border:none;border-radius:16px;padding:1.4rem 1.6rem;max-width:620px;width:92vw;box-shadow:0 20px 60px rgba(0,0,0,.35)}
 .fu-daily::backdrop{background:rgba(5,10,30,.55)}.fu-daily h3{margin:.1rem 0 1rem}.fu-daily .fu-today{padding:0;margin-bottom:1rem}
+
+/* Daily new-lead email target: red far off, orange getting there, yellow nearly there, green done */
+.fu-target{display:grid;grid-template-columns:minmax(200px,1fr) 2fr auto;align-items:center;gap:1rem;padding:1rem 1.2rem;margin-bottom:1rem}
+.fu-target-count{display:grid;gap:.15rem}.fu-target-count small{font-size:.74rem;opacity:.8}
+.fu-target-count strong{font-size:2.4rem;line-height:1;font-variant-numeric:tabular-nums}
+.fu-target-bar{height:12px;border-radius:99px;background:rgba(127,127,127,.22);overflow:hidden}
+.fu-target-bar span{display:block;height:100%;width:0;border-radius:99px;transition:width .5s ease,background .3s}
+.fu-target label{display:grid;gap:.2rem;font-size:.74rem}.fu-target input{width:5.5rem}
+.fu-target[data-level=red] strong{color:#ff4d4f}.fu-target[data-level=red] .fu-target-bar span{background:#ff4d4f}
+.fu-target[data-level=orange] strong{color:#ff9a2e}.fu-target[data-level=orange] .fu-target-bar span{background:#ff9a2e}
+.fu-target[data-level=yellow] strong{color:#f5d000}.fu-target[data-level=yellow] .fu-target-bar span{background:#f5d000}
+.fu-target[data-level=green] strong{color:#22c55e}.fu-target[data-level=green] .fu-target-bar span{background:#22c55e}
+.fu-today .lvl-red{color:#ff4d4f}.fu-today .lvl-orange{color:#ff9a2e}.fu-today .lvl-yellow{color:#f5d000}.fu-today .lvl-green{color:#22c55e}
+.fu-lead{max-width:760px}.fu-lead-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:.7rem;margin:.6rem 0 1rem}
+.fu-lead-fields label{display:grid;gap:.25rem;font-size:.8rem}.fu-lead-fields .req{color:#ff4d4f}
+@media (max-width:760px){.fu-target{grid-template-columns:1fr}}
