@@ -60,27 +60,59 @@ async function openLeadForm() {
   }
   document.querySelector("#fu-lead-sheet").textContent = `Same columns as your sheet "${fu.form.sheet}". It goes in as a new row at the bottom.`;
   box.innerHTML = fu.form.fields.map((f, i) => {
-    const type = "text";                     // links pasted without https must still go in
     const list = f.choices.length ? `<datalist id="fu-c${i}">${f.choices.map((c) => `<option value="${escapeHtml(c)}">`).join("")}</datalist>` : "";
+    if (f.kind === "email" || f.kind === "phone") {
+      const what = f.kind === "email" ? "email" : "number";
+      return `<div class="fu-multi fu-wide" data-multi="${escapeHtml(f.header)}" data-kind="${f.kind}">
+        <label>${escapeHtml(f.label)}${f.kind === "email" ? ' <span class="req">*</span>' : ""}</label>
+        ${fuMultiRow(f.kind, true)}
+        <button type="button" class="fu-multi-add">+ Add another ${what}</button></div>`;
+    }
     const value = f.kind === "date" ? fu.form.today : "";
-    return `<label>${escapeHtml(f.label)}${f.kind === "email" ? ' <span class="req">*</span>' : ""}
-      <input data-header="${escapeHtml(f.header)}" type="${type}" value="${escapeHtml(value)}" ${list ? `list="fu-c${i}"` : ""}
-        ${f.kind === "email" ? 'required placeholder="name@company.com"' : ""} autocomplete="off">${list}</label>`;
+    return `<label>${escapeHtml(f.label)}
+      <input data-header="${escapeHtml(f.header)}" type="text" value="${escapeHtml(value)}" ${list ? `list="fu-c${i}"` : ""} autocomplete="off">${list}</label>`;
   }).join("");
   box.querySelector('input[required]')?.focus();
 }
+
+function fuMultiRow(kind, first) {
+  const hint = kind === "email" ? (first ? "name@company.com" : "another email") : (first ? "+1 555 123 4567" : "another number");
+  return `<div class="fu-multi-row"><input type="${kind === "email" ? "email" : "tel"}" placeholder="${hint}" autocomplete="off"
+    ${kind === "email" && first ? "required" : ""}>${first ? "" : '<button type="button" class="fu-multi-remove" aria-label="Remove">×</button>'}</div>`;
+}
+
+document.querySelector("#fu-lead-fields").addEventListener("click", (event) => {
+  const add = event.target.closest(".fu-multi-add");
+  if (add) {
+    const group = add.closest(".fu-multi");
+    if (group.querySelectorAll(".fu-multi-row").length >= 5) return;
+    add.insertAdjacentHTML("beforebegin", fuMultiRow(group.dataset.kind, false));
+    add.previousElementSibling.querySelector("input").focus();
+    return;
+  }
+  const remove = event.target.closest(".fu-multi-remove");
+  if (remove) remove.closest(".fu-multi-row").remove();
+});
 
 async function saveLead(keepOpen) {
   const form = document.querySelector("#fu-lead-form");
   if (!form.reportValidity()) return;
   const values = {};
   form.querySelectorAll("[data-header]").forEach((input) => { if (input.value.trim()) values[input.dataset.header] = input.value.trim(); });
+  form.querySelectorAll("[data-multi]").forEach((group) => {      // several emails or numbers: "a / b", like the sheet
+    const all = [...group.querySelectorAll("input")].map((input) => input.value.trim()).filter(Boolean);
+    const unique = [...new Set(all.map((v) => (group.dataset.kind === "email" ? v.toLowerCase() : v)))];
+    if (unique.length) values[group.dataset.multi] = unique.join(" / ");
+  });
   const buttons = form.querySelectorAll("button");
   buttons.forEach((b) => { b.disabled = true; });
   try {
     const result = await request("/api/followups/sheet/leads", { method: "POST", body: JSON.stringify({ values }) });
     if (keepOpen) {
       form.querySelectorAll("[data-header]").forEach((input) => { if (!/date/i.test(input.dataset.header)) input.value = ""; });
+      form.querySelectorAll(".fu-multi").forEach((group) => {
+        group.querySelectorAll(".fu-multi-row").forEach((row, n) => { if (n) row.remove(); else row.querySelector("input").value = ""; });
+      });
       showMessage("#fu-lead-message", `Added ${result.email} to row ${result.row}. Type the next one.`);
       form.querySelector("input[required]")?.focus();
     } else {

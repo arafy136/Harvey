@@ -604,6 +604,7 @@ def sheet_form():
         if not label or label in HARVEY_COLUMNS:
             continue
         kind = ("email" if re.search(r"e-?mail", label, re.I) else "date" if re.fullmatch(r"date", label, re.I)
+                else "phone" if re.search(r"contact|phone|mobile|whats ?app|cell", label, re.I)
                 else "url" if LINK_COLUMNS.search(label) else "text")
         choices = []
         if kind == "text" and not FREE_TEXT_COLUMNS.search(label):

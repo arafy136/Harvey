@@ -208,6 +208,10 @@ class FollowupTests(unittest.TestCase):
                 fu.add_lead({"Email": "BO@two.co"})                                         # already in the sheet
             with self.assertRaises(fu.FollowupError):
                 fu.add_lead({"Company": "No mail"})
+            fu.add_lead({"Email": "dee@three.co / Dee.Two@three.co"})                     # several emails in one cell
+            lead = next(l for l in fu.leads() if l["email"] == "dee@three.co")
+            self.assertIn("dee.two@three.co", lead["other_emails"])
+            self.assertEqual(posted[-1]["append"]["Email"], "dee@three.co / Dee.Two@three.co")
 
     def test_daily_target_counts_only_new_emails(self):
         now = datetime.now().astimezone()
