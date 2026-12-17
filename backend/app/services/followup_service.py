@@ -511,7 +511,10 @@ def _sheet_call(payload=None):
         if "doGet" in body or "doPost" in body:
             raise FollowupError("The deployment does not have Harvey's script. Paste the script, press Save, then "
                                 "Deploy → New deployment and paste the new link.") from None
-        raise FollowupError("The sheet's script did not answer as expected. Deploy it again as a Web app.") from None
+        said = re.sub(r"\s+", " ", re.sub(r"<[^>]+>", " ", body)).strip()
+        hint = re.search(r"((?:Exception|Error|TypeError|ReferenceError)[^.]{0,200})", said)
+        raise FollowupError("The sheet's script did not answer as expected" +
+                            (f": {hint.group(1)}" if hint else ". Deploy it again as a Web app.")) from None
     if result.get("error"):
         raise FollowupError(f"The sheet said: {result['error']}")
     return result
@@ -609,17 +612,37 @@ def sheet_form():
         kind = ("email" if re.search(r"e-?mail", label, re.I) else "date" if re.fullmatch(r"date", label, re.I)
                 else "phone" if re.search(r"contact|phone|mobile|whats ?app|cell", label, re.I)
                 else "url" if LINK_COLUMNS.search(label) else "text")
+        own_list = (result.get("choices") or {}).get(str(index)) or {}
         choices = []
+        if own_list.get("values"):
+            fields.append({"header": header, "label": label, "kind": "list", "choices": own_list["values"],
+                           "strict": bool(own_list.get("strict"))})
+            continue
         if kind == "text" and not FREE_TEXT_COLUMNS.search(label):
             seen = [str(r[index]).strip() for r in rows if index < len(r) and str(r[index]).strip()]
             distinct = list(dict.fromkeys(seen))
             if 0 < len(distinct) <= 12:
                 choices = distinct
-        fields.append({"header": header, "label": label, "kind": kind, "choices": choices})
+        fields.append({"header": header, "label": label, "kind": kind, "choices": choices, "strict": False})
     if not any(f["kind"] == "email" for f in fields):
         raise FollowupError("Harvey could not find an Email column in the sheet.")
     return {"sheet": result.get("sheet", ""), "fields": fields,
             "today": datetime.now().strftime("%m/%d/%Y")}
+
+
+HARVEY_JOB_TYPES = ["Website", "Shopify / E-commerce", "Branding", "Logo Design", "Graphic Design", "SEO",
+                    "Social Media Marketing (SMM)", "Paid Ads (PPC)", "UI/UX Design", "App Development",
+                    "Video Editing", "Content Writing", "Email Marketing", "Maintenance & Support"]
+
+
+def extend_sheet_list(header, values):
+    """Add choices to one column's own drop-down in the sheet (what is there already stays)."""
+    return _sheet_call({"extend_list": {"header": header, "values": list(values)}})
+
+
+def fill_row(row, values):
+    """Write values into the empty cells of one existing sheet row (never over the owner's text)."""
+    return _sheet_call({"fill": {"row": int(row), "values": dict(values)}})
 
 
 def add_lead(values):
@@ -635,6 +658,13 @@ def add_lead(values):
             text = "'" + text                    # never a formula in the owner's sheet
         if text:
             clean[header] = text
+    for f in form["fields"]:                     # the sheet's own drop-downs: only their values (any letter case)
+        value = clean.get(f["header"])
+        if value and f.get("strict"):
+            match = next((c for c in f["choices"] if c.lower() == value.lower()), None)
+            if match is None:
+                raise FollowupError(f"{f['label']}: '{value}' is not in your sheet's list ({', '.join(f['choices'])}).")
+            clean[f["header"]] = match
     # The email is often not found yet: any one detail is enough (the date Harvey fills in does not count).
     dates = {f["header"] for f in form["fields"] if f["kind"] == "date"}
     if not any(h not in dates for h in clean):
@@ -1560,7 +1590,51 @@ function doGet(e) {
   const sheet = pick(e.parameter.tab);
   const values = sheet.getDataRange().getDisplayValues();
   const top = headerRow(values);
-  return reply({ sheet: sheet.getName(), header_row: top, headers: values[top - 1] || [], rows: values.slice(top) });
+  const headers = values[top - 1] || [];
+  return reply({ sheet: sheet.getName(), header_row: top, headers: headers, rows: values.slice(top),
+                 choices: listChoices(sheet, Math.max(sheet.getLastRow(), top) + 1, headers.length) });
+}
+
+// The sheet's own drop-downs (data validation lists) for one row, by column: {index: {values, strict}}.
+function listChoices(sheet, row, width) {
+  const out = {};
+  if (!width) return out;
+  let rules = sheet.getRange(row, 1, 1, width).getDataValidations()[0];
+  if (!rules.some(function (r) { return r; }) && row - 1 > 1) rules = sheet.getRange(row - 1, 1, 1, width).getDataValidations()[0];
+  rules.forEach(function (rule, i) {
+    if (!rule) return;
+    const type = rule.getCriteriaType();
+    const args = rule.getCriteriaValues();
+    let list = null;
+    if (type == SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) list = args[0];
+    else if (type == SpreadsheetApp.DataValidationCriteria.VALUE_IN_RANGE) {
+      list = [].concat.apply([], args[0].getDisplayValues()).filter(String);
+    }
+    if (list) out[i] = { values: list.map(String), strict: !rule.getAllowInvalid() };
+  });
+  return out;
+}
+
+// Write one row, cell by cell checked against the sheet's own drop-downs first; on any error nothing stays.
+function writeRow(sheet, at, headers, values, onlyEmpty) {
+  const choices = listChoices(sheet, at, headers.length);
+  for (let i = 0; i < headers.length; i++) {
+    const v = values[i];
+    const c = choices[i];
+    if (v && c && c.strict && c.values.indexOf(v) < 0) {
+      return { error: headers[i] + ': "' + v + '" is not in the sheet\'s list (' + c.values.join(", ") + ")" };
+    }
+  }
+  const range = sheet.getRange(at, 1, 1, headers.length);
+  const before = range.getValues()[0];
+  const next = before.map(function (old, i) { return values[i] && (!onlyEmpty || old === "") ? values[i] : old; });
+  try {
+    range.setValues([next]);
+  } catch (err) {
+    range.setValues([before]);
+    return { error: String(err.message || err) };
+  }
+  return null;
 }
 
 // The row with the column names: the first of the top 10 rows that has an Email column (row 1 if none).
@@ -1581,11 +1655,29 @@ function doPost(e) {
   const allowed = ["Harvey status", "Follow-ups sent", "Last email", "Next follow-up"];
   let written = 0;
   // A new lead typed into Harvey: one row at the bottom, each value under its own heading.
-  if (body.append) {
-    const row = headers.map(function (h) { return Object.prototype.hasOwnProperty.call(body.append, h) ? String(body.append[h]) : ""; });
+  // Add choices to one column's own drop-down list; the values already there stay, in their order.
+  if (body.extend_list) {
+    const column = headers.indexOf(body.extend_list.header) + 1;
+    if (column === 0) return reply({ error: "no such column" });
+    const probe = sheet.getRange(Math.max(sheet.getLastRow(), top) + 1, column).getDataValidation() ||
+                  sheet.getRange(Math.max(sheet.getLastRow(), top + 1), column).getDataValidation();
+    if (!probe || probe.getCriteriaType() != SpreadsheetApp.DataValidationCriteria.VALUE_IN_LIST) return reply({ error: "that column has no list" });
+    const now = probe.getCriteriaValues()[0].map(String);
+    const lower = now.map(function (v) { return v.toLowerCase(); });
+    const added = (body.extend_list.values || []).map(String).filter(function (v) { return v && lower.indexOf(v.toLowerCase()) < 0; });
+    if (!added.length) return reply({ ok: true, values: now });
+    const rule = probe.copy().requireValueInList(now.concat(added), probe.getCriteriaValues()[1] !== false).build();
+    sheet.getRange(top + 1, column, sheet.getMaxRows() - top, 1).setDataValidation(rule);
+    return reply({ ok: true, values: now.concat(added) });
+  }
+  if (body.append || body.fill) {
+    const given = body.append || body.fill.values || {};
+    const row = headers.map(function (h) { return Object.prototype.hasOwnProperty.call(given, h) ? String(given[h]) : ""; });
     if (!row.some(String)) return reply({ error: "nothing to add" });
-    const at = Math.max(sheet.getLastRow(), top) + 1;
-    sheet.getRange(at, 1, 1, row.length).setValues([row]);
+    const at = body.append ? Math.max(sheet.getLastRow(), top) + 1 : Number(body.fill.row);
+    if (!(at > top)) return reply({ error: "bad row" });
+    const failed = writeRow(sheet, at, headers, row, !body.append);
+    if (failed) return reply(failed);
     return reply({ ok: true, row: at });
   }
   (body.updates || []).forEach(function (u) {

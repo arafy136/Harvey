@@ -180,6 +180,22 @@ class FollowupTests(unittest.TestCase):
         self.assertIn("<b>Subject:</b> Logo ideas for Bakery Co", page)
         self.assertTrue(any(p["Content-ID"] == "<sig1@harvey>" for p in message.walk()))
 
+    def test_new_lead_keeps_to_the_sheets_own_dropdown(self):
+        sheet = {"headers": ["Date", "Company", "Job", "Email"], "rows": [], "header_row": 1,
+                 "choices": {"2": {"values": ["Website", "Logo Design"], "strict": True}}}
+        sent = []
+        def call(payload=None):
+            if payload: sent.append(payload); return {"ok": True, "row": 2}
+            return sheet
+        with mock.patch.object(fu, "_sheet_call", side_effect=call):
+            job = next(f for f in fu.sheet_form()["fields"] if f["label"] == "Job")
+            self.assertEqual((job["kind"], job["choices"], job["strict"]), ("list", ["Website", "Logo Design"], True))
+            with self.assertRaises(fu.FollowupError):
+                fu.add_lead({"Company": "Acme", "Job": "Plumbing"})
+            self.assertEqual(sent, [])                       # nothing half-written
+            fu.add_lead({"Company": "Acme", "Job": "logo design"})
+        self.assertEqual(sent[0]["append"]["Job"], "Logo Design")   # the sheet's own spelling
+
     def test_new_lead_goes_into_the_sheet_under_its_own_headings(self):
         headers = ["Date", "Company", "Client Name", "Email", "Status", "Harvey status", ""]
         rows = [["11/11/2026", "Old Co", "Ann", "ann@old.co", "With Design", "x", ""],

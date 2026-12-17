@@ -121,6 +121,10 @@ async function openLeadForm() {
         <button type="button" class="fu-multi-add">+ Add another ${what}</button></div>`;
     }
     if (/^job( ?type)?$/i.test(f.label.trim())) return fuJobSelect(f);
+    if (f.kind === "list" && f.strict) {                   // the sheet's own drop-down: only its values
+      return `<label>${escapeHtml(f.label)}<select data-header="${escapeHtml(f.header)}" class="fu-job">
+        <option value="">Choose…</option>${f.choices.map((c) => `<option value="${escapeHtml(c)}">${escapeHtml(c)}</option>`).join("")}</select></label>`;
+    }
     const value = f.kind === "date" ? fu.form.today : "";
     return `<label>${escapeHtml(f.label)}
       <input data-header="${escapeHtml(f.header)}" type="text" value="${escapeHtml(value)}" ${list ? `list="fu-c${i}"` : ""} autocomplete="off">${list}</label>`;
@@ -136,11 +140,20 @@ const FU_JOB_TYPES = [
   ["Email marketing", "🟪"], ["Maintenance & support", "⚪"],
 ];
 
+const FU_DOTS = ["🔵", "🟢", "🟣", "🟠", "🔴", "🟡", "🟤", "⚫", "🔷", "🟩", "🟥", "🟨", "🟪", "⚪"];
+
 function fuJobSelect(f) {
+  const option = (value, dot) => `<option value="${escapeHtml(value)}">${dot} ${escapeHtml(value)}</option>`;
+  if (f.kind === "list" && f.strict) {                     // the sheet has its own Job list: use exactly that
+    const dot = (name, n) => (FU_JOB_TYPES.find(([known]) => known.toLowerCase().startsWith(name.toLowerCase().split(/[ /]/)[0])) || [])[1] || FU_DOTS[n % FU_DOTS.length];
+    return `<label>Job type
+      <select data-header="${escapeHtml(f.header)}" class="fu-job">
+        <option value="">Choose…</option>${f.choices.map((c, n) => option(c, dot(c, n))).join("")}
+      </select></label>`;
+  }
   const known = new Set(FU_JOB_TYPES.map(([name]) => name.toLowerCase()));
   const extra = f.choices.filter((c) => !known.has(c.toLowerCase()) &&
     !FU_JOB_TYPES.some(([name]) => name.toLowerCase().startsWith(c.toLowerCase())));
-  const option = (value, dot) => `<option value="${escapeHtml(value)}">${dot} ${escapeHtml(value)}</option>`;
   return `<label>Job type
     <select data-header="${escapeHtml(f.header)}" class="fu-job">
       <option value="">Choose…</option>
