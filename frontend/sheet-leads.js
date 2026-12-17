@@ -91,7 +91,7 @@ function renderSheetLeads() {
     const open = sl.open.has(lead.row);
     const details = open ? `<tr class="sl-detail"><td colspan="7"><dl>${Object.entries(lead.values).filter(([, v]) => v)
       .map(([h, v]) => `<div><dt>${escapeHtml(h)}</dt><dd>${/^https?:\/\//i.test(v) ? slLink(v, escapeHtml(v.length > 70 ? `${v.slice(0, 70)}…` : v)) : escapeHtml(v)}</dd></div>`).join("")}
-      <div><dt>Sheet row</dt><dd>${lead.row}</dd></div>${lead.subject ? `<div><dt>Thread</dt><dd>${escapeHtml(lead.subject)}</dd></div>` : ""}
+      <div><dt>Sheet row</dt><dd>${lead.row} · <button type="button" class="sl-edit-link" data-sl-edit="${lead.row}">Edit this lead</button></dd></div>${lead.subject ? `<div><dt>Thread</dt><dd>${escapeHtml(lead.subject)}</dd></div>` : ""}
       ${lead.stop_reason ? `<div><dt>Why stopped</dt><dd>${escapeHtml(lead.stop_reason)}</dd></div>` : ""}</dl></td></tr>` : "";
     return `<tr class="sl-row${open ? " open" : ""}" data-sl-row="${lead.row}">
       <td class="sl-date">${lead.date ? escapeHtml(slShowDay(lead.date)) : "—"}</td>
@@ -101,7 +101,7 @@ function renderSheetLeads() {
       <td>${lead.emails_found.map((e) => `<div>${escapeHtml(e)}</div>`).join("") || '<span class="muted">no email</span>'}${phone ? `<small class="muted">${escapeHtml(phone)}</small>` : ""}</td>
       <td><ul class="sl-emails">${emails}</ul></td>
       <td>${slChip(lead.state)}${lead.next_at ? `<small class="muted">next ${escapeHtml(slShowTime(lead.next_at))}</small>` : ""}</td>
-      <td class="sl-more">${open ? "▾" : "▸"}</td></tr>${details}`;
+      <td class="sl-more"><button type="button" class="sl-edit" data-sl-edit="${lead.row}" title="Edit this lead" aria-label="Edit ${escapeHtml(company || client || "lead")}">✎</button>${open ? "▾" : "▸"}</td></tr>${details}`;
   }).join("");
   view("#sl-body").html = body || `<tr><td colspan="7" class="empty-state">No leads ${sl.by === "added" ? "added" : "emailed"} in this period.
     ${sl.range !== "all" || sl.q || sl.state ? `<button type="button" class="button quiet" style="margin-left:8px" data-sl-all>Show all ${d.leads.length} leads</button>` : ""}</td></tr>`;
@@ -131,6 +131,17 @@ document.querySelector("#sl-body").addEventListener("click", (e) => {
     Object.assign(sl, { range: "all", day: "", q: "", state: "" });
     document.querySelector("#sl-day").value = ""; document.querySelector("#sl-search").value = ""; document.querySelector("#sl-state").value = "";
     renderSheetLeads();
+    return;
+  }
+  const edit = e.target.closest("[data-sl-edit]");
+  if (edit) {
+    const lead = sl.data.leads.find((l) => l.row === Number(edit.dataset.slEdit));
+    if (lead) {
+      openLeadForm({ row: lead.row, values: lead.values, done: (result) => {
+        slMessage(`Saved ${result.label} in row ${result.row} of your sheet.${result.email && lead.state === "no_email" ? " Follow-ups can start now that it has an email." : ""}`);
+        loadSheetLeads(true).catch((error) => slMessage(error.message, true));
+      } });
+    }
     return;
   }
   const row = e.target.closest("[data-sl-row]");

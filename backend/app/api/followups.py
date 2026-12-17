@@ -54,6 +54,11 @@ class LeadIn(Strict):
     values: dict[str, str] = Field(max_length=40)
 
 
+class LeadEdit(Strict):
+    values: dict[str, str] = Field(max_length=40)
+    expect: dict[str, str] = Field(default_factory=dict, max_length=40)
+
+
 class ItemPatch(Strict):
     subject: str | None = Field(default=None, max_length=200)
     body: str | None = Field(default=None, max_length=8000)
@@ -152,6 +157,14 @@ def sheet_form(principal: SessionPrincipal = OPERATE):
 def add_lead(payload: LeadIn, principal: SessionPrincipal = OUTREACH):
     try:
         return followups.add_lead(payload.values)
+    except ValueError as error:
+        _fail(error)
+
+
+@router.patch("/sheet/leads/{row}")
+def edit_lead(row: int, payload: LeadEdit, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.edit_lead(row, payload.values, payload.expect)
     except ValueError as error:
         _fail(error)
 

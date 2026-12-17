@@ -98,7 +98,12 @@ document.querySelector("#fu-target-input").addEventListener("change", (event) =>
 });
 
 /* New lead: the sheet's own columns, written as a new row at the bottom of the sheet. */
-async function openLeadForm() {
+async function openLeadForm(edit = null) {
+  fu.editing = edit;                             // {row, values}: an existing sheet row, or null for a new lead
+  document.querySelector("#fu-lead-title").textContent = edit ? `Edit lead · sheet row ${edit.row}` : "Add a lead to your sheet";
+  document.querySelector("#fu-lead-save").textContent = edit ? "Save changes" : "Add to sheet";
+  document.querySelector("#fu-lead-eyebrow").textContent = edit ? "EDIT LEAD" : "NEW LEAD";
+  document.querySelector("#fu-lead-another").hidden = Boolean(edit);
   const dialog = document.querySelector("#fu-lead-dialog");
   const box = document.querySelector("#fu-lead-fields");
   showMessage("#fu-lead-message", "");
@@ -110,7 +115,9 @@ async function openLeadForm() {
     box.innerHTML = `<p class="lh-warn">${escapeHtml(error.message)}</p>`;
     return;
   }
-  document.querySelector("#fu-lead-sheet").textContent = `Same columns as your sheet "${fu.form.sheet}". Fill in whatever you have; the email can wait. It goes in as a new row at the bottom.`;
+  document.querySelector("#fu-lead-sheet").textContent = edit
+    ? `Row ${edit.row} of your sheet "${fu.form.sheet}". Add what you found or fix what changed; empty a box to clear it in the sheet.`
+    : `Same columns as your sheet "${fu.form.sheet}". Fill in whatever you have; the email can wait. It goes in as a new row at the bottom.`;
   box.innerHTML = fu.form.fields.map((f, i) => {
     const list = f.choices.length ? `<datalist id="fu-c${i}">${f.choices.map((c) => `<option value="${escapeHtml(c)}">`).join("")}</datalist>` : "";
     if (f.kind === "email" || f.kind === "phone") {
@@ -129,7 +136,27 @@ async function openLeadForm() {
     return `<label>${escapeHtml(f.label)}
       <input data-header="${escapeHtml(f.header)}" type="text" value="${escapeHtml(value)}" ${list ? `list="fu-c${i}"` : ""} autocomplete="off">${list}</label>`;
   }).join("");
+  if (edit) fuFillLeadForm(box, edit.values || {});
   box.querySelector("input:not([value])")?.focus();
+}
+
+/* Edit: put the row's own values in the form. Several emails or numbers ("a / b") get a box each. */
+function fuFillLeadForm(box, values) {
+  box.querySelectorAll("[data-header]").forEach((input) => {
+    const value = values[input.dataset.header] ?? "";
+    if (input.tagName === "SELECT" && value && ![...input.options].some((o) => o.value === value)) {
+      input.insertAdjacentHTML("beforeend", `<option value="${escapeHtml(value)}">◽ ${escapeHtml(value)}</option>`);
+    }
+    input.value = value;
+  });
+  box.querySelectorAll("[data-multi]").forEach((group) => {
+    const parts = String(values[group.dataset.multi] ?? "").split(/\s*(?:\/|,|;|\n)\s*/).map((v) => v.trim()).filter(Boolean).slice(0, 5);
+    const add = group.querySelector(".fu-multi-add");
+    parts.forEach((part, n) => {
+      if (n) add.insertAdjacentHTML("beforebegin", fuMultiRow(group.dataset.kind, false));
+      group.querySelectorAll(".fu-multi-row input")[n].value = part;
+    });
+  });
 }
 
 /* Job type: a pick list, each with its own coloured dot. The sheet gets the plain name. */
@@ -184,22 +211,36 @@ document.querySelector("#fu-lead-fields").addEventListener("click", (event) => {
 async function saveLead(keepOpen) {
   const form = document.querySelector("#fu-lead-form");
   if (!form.reportValidity()) return;
+  const editing = fu.editing;
   const details = [...form.querySelectorAll("[data-header], [data-multi] input")]
     .filter((input) => !/^date$/i.test((input.dataset.header || "").trim()) && input.value.trim());
-  if (!details.length) {
+  if (!details.length && !editing) {
     showMessage("#fu-lead-message", "Fill in at least one detail: a name, company, phone, link or email.", true);
     return;
   }
   const values = {};
-  form.querySelectorAll("[data-header]").forEach((input) => { if (input.value.trim()) values[input.dataset.header] = input.value.trim(); });
+  form.querySelectorAll("[data-header]").forEach((input) => { if (input.value.trim() || editing) values[input.dataset.header] = input.value.trim(); });
   form.querySelectorAll("[data-multi]").forEach((group) => {      // several emails or numbers: "a / b", like the sheet
     const all = [...group.querySelectorAll("input")].map((input) => input.value.trim()).filter(Boolean);
     const unique = [...new Set(all.map((v) => (group.dataset.kind === "email" ? v.toLowerCase() : v)))];
-    if (unique.length) values[group.dataset.multi] = unique.join(" / ");
+    if (unique.length || editing) values[group.dataset.multi] = unique.join(" / ");
   });
+  if (editing) {                                 // only what changed goes to the sheet
+    Object.keys(values).forEach((h) => { if (values[h] === String(editing.values[h] ?? "").trim()) delete values[h]; });
+    if (!Object.keys(values).length) { showMessage("#fu-lead-message", "Nothing changed yet.", true); return; }
+  }
   const buttons = form.querySelectorAll("button");
   buttons.forEach((b) => { b.disabled = true; });
   try {
+    if (editing) {
+      const result = await request(`/api/followups/sheet/leads/${editing.row}`,
+        { method: "PATCH", body: JSON.stringify({ values, expect: editing.values }) });
+      document.querySelector("#fu-lead-dialog").close();
+      fu.editing = null;
+      if (typeof editing.done === "function") editing.done(result);
+      else fuMessage(`Saved ${result.label} in row ${result.row} of your sheet.`);
+      return;
+    }
     const result = await request("/api/followups/sheet/leads", { method: "POST", body: JSON.stringify({ values }) });
     if (keepOpen) {
       form.querySelectorAll("[data-header]").forEach((input) => { if (!/date/i.test(input.dataset.header)) input.value = ""; });
@@ -222,6 +263,7 @@ async function saveLead(keepOpen) {
 }
 
 document.querySelector("#fu-add-lead").addEventListener("click", () => { openLeadForm(); });
+document.querySelector("#fu-lead-dialog").addEventListener("close", () => { fu.editing = null; });
 document.querySelector("#fu-lead-form").addEventListener("submit", (event) => { event.preventDefault(); saveLead(false); });
 document.querySelector("#fu-lead-another").addEventListener("click", () => saveLead(true));
 document.querySelector("#fu-lead-close").addEventListener("click", () => document.querySelector("#fu-lead-dialog").close());

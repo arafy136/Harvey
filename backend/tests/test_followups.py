@@ -234,6 +234,38 @@ class FollowupTests(unittest.TestCase):
             fu.add_lead({"Company": "Acme", "Job": "logo design"})
         self.assertEqual(sent[0]["append"]["Job"], "Logo Design")   # the sheet's own spelling
 
+    def test_editing_a_lead_adds_what_was_found_later(self):
+        headers = ["Date", "Company", "Email", "Contact", "Harvey status"]
+        rows = [["12/1/2026", "Old Co", "ann@old.co", "", "Waiting for reply"],
+                ["12/2/2026", "No Mail Co", "", "", ""]]
+        posted = []
+
+        def sheet(payload=None):
+            if payload is None:
+                return {"sheet": "Rafay", "header_row": 1, "headers": headers, "rows": rows}
+            posted.append(payload)
+            return {"ok": True, "row": payload["edit"]["row"]}
+        fu._db("INSERT INTO followup_leads (email, company, sheet_row, state, first_sent_at) VALUES "
+               "('ann@old.co', 'Old Co', 2, 'waiting', '2026-12-01 10:00:00')")
+        with mock.patch.object(fu, "_sheet_call", side_effect=sheet):
+            # a second email and a phone found later: the address the follow-ups use stays first
+            fu.edit_lead(2, {"Company": "Old Co", "Email": "bob@old.co / ann@old.co", "Contact": "+1 555",
+                             "Harvey status": "hacked"}, {"Company": "Old Co", "Email": "ann@old.co"})
+            sent = posted[-1]["edit"]
+            self.assertEqual(sent["values"], {"Company": "Old Co", "Email": "bob@old.co / ann@old.co", "Contact": "'+1 555"})   # a phone, not a formula
+            self.assertEqual(sent["expect"], {"Company": "Old Co", "Email": "ann@old.co"})   # the sheet checks the row first
+            lead = fu._db("SELECT * FROM followup_leads WHERE email = 'ann@old.co'", (), "one")
+            self.assertEqual((lead["state"], json.loads(lead["other_emails"])), ("waiting", ["bob@old.co"]))
+            # the lead without an email gets one: follow-ups can start
+            fu.edit_lead(3, {"Email": "cy@nomail.co"})
+            self.assertEqual(fu._db("SELECT state, sheet_row FROM followup_leads WHERE email = 'cy@nomail.co'", (), "one")["sheet_row"], 3)
+            with self.assertRaises(fu.FollowupError):                     # already in another row
+                fu.edit_lead(3, {"Email": "ann@old.co"})
+        with mock.patch.object(fu, "_sheet_call", side_effect=lambda p=None: {"changed": True} if p else
+                               {"sheet": "Rafay", "header_row": 1, "headers": headers, "rows": rows}):
+            with self.assertRaisesRegex(fu.FollowupError, "changed in the sheet"):
+                fu.edit_lead(2, {"Company": "New name"}, {"Company": "Old Co"})
+
     def test_new_lead_goes_into_the_sheet_under_its_own_headings(self):
         headers = ["Date", "Company", "Client Name", "Email", "Status", "Harvey status", ""]
         rows = [["11/11/2026", "Old Co", "Ann", "ann@old.co", "With Design", "x", ""],

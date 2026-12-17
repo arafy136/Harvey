@@ -677,9 +677,9 @@ def fill_row(row, values):
     return _sheet_call({"fill": {"row": int(row), "values": dict(values)}})
 
 
-def add_lead(values):
-    """Add one lead as a new row at the bottom of the sheet, under the sheet's own headings."""
-    form = sheet_form()
+def _clean_values(form, values, keep_empty=False):
+    """The owner's typed values, only for the sheet's own columns: one line each, never a formula, and a
+    drop-down column only takes its own list's values (any letter case, written in the sheet's spelling)."""
     by_header = {f["header"]: f for f in form["fields"]}
     clean = {}
     for header, value in (values or {}).items():
@@ -688,15 +688,85 @@ def add_lead(values):
         text = re.sub(r"\s+", " ", str(value or "")).strip()[:500]
         if text[:1] in ("=", "+", "-", "@") and not EMAIL_RE.fullmatch(text):
             text = "'" + text                    # never a formula in the owner's sheet
-        if text:
+        if text or keep_empty:
             clean[header] = text
-    for f in form["fields"]:                     # the sheet's own drop-downs: only their values (any letter case)
+    for f in form["fields"]:
         value = clean.get(f["header"])
         if value and f.get("strict"):
             match = next((c for c in f["choices"] if c.lower() == value.lower()), None)
             if match is None:
                 raise FollowupError(f"{f['label']}: '{value}' is not in your sheet's list ({', '.join(f['choices'])}).")
             clean[f["header"]] = match
+    return clean
+
+
+def _emails_in(form, clean):
+    email_header = next(f["header"] for f in form["fields"] if f["kind"] == "email")
+    typed = clean.get(email_header, "")
+    found = list(dict.fromkeys(a.lower() for a in EMAIL_RE.findall(typed)))
+    if typed and not found:
+        raise FollowupError(f"'{typed[:60]}' does not look like an email address.")
+    return email_header, found
+
+
+def _name_company(clean):
+    name = next((v for h, v in clean.items() if re.search(r"client name|^name$|contact name", str(h).strip(), re.I)), "")
+    company = next((v for h, v in clean.items() if re.search(r"company|business", str(h), re.I)), "")
+    return name, company
+
+
+def edit_lead(row, values, expect=None):
+    """Change one lead row already in the sheet: details found later (a second email, a phone, the website)
+    or a correction. Only the sheet's own columns change; Harvey's four columns stay Harvey's.
+
+    `expect` is the row as the page showed it. If the sheet's row no longer holds that lead (rows were
+    sorted, added or removed in the sheet meanwhile), nothing is written and the owner is asked to read again.
+    """
+    row = int(row)
+    form = sheet_form()
+    clean = _clean_values(form, values, keep_empty=True)
+    if not clean:
+        raise FollowupError("Nothing to change.")
+    dates = {f["header"] for f in form["fields"] if f["kind"] == "date"}
+    email_header, found = _emails_in(form, clean)
+    if found:
+        taken = {}
+        for lead in read_sheet()["leads"]:
+            for address in [lead["email"], *lead.get("other_emails", [])]:
+                taken.setdefault(address, lead["row"])
+        already = [a for a in found if taken.get(a, row) != row]
+        if already:
+            raise FollowupError(f"{already[0]} is already in the sheet (row {taken[already[0]]}).")
+    shown = {f["header"] for f in form["fields"]}
+    expect = {h: str(v or "") for h, v in (expect or {}).items() if h in shown}
+    result = _sheet_call({"edit": {"row": row, "values": clean, "expect": expect}})
+    if result.get("changed"):
+        raise FollowupError("That row changed in the sheet since Harvey read it. Press 'Read sheet again' and edit it once more.")
+    if int(result.get("row") or 0) != row:
+        raise FollowupError("The sheet's script is older than this feature. Update it (Follow-ups → Google Sheet) and try again.")
+    old = _db("SELECT * FROM followup_leads WHERE sheet_row = ? ORDER BY id", (row,), "all")
+    if found:
+        current = next((dict(l) for l in old if l["email"] in found), None)
+        if current:                               # the address the follow-ups use stays first
+            found = [current["email"], *[a for a in found if a != current["email"]]]
+        name, company = _name_company(clean)
+        _upsert_sheet_leads([{"email": found[0], "name": name, "company": company, "row": row,
+                              "other_emails": found[1:5], "owner_note": (current or {}).get("owner_note") or ""}])
+        _db("UPDATE followup_leads SET state = 'not_emailed' WHERE email = ? AND state = 'new'", (found[0],))
+    for lead in old:                              # an address taken out of the row, never written to: forget it
+        if lead["email"] not in found and lead["state"] in ("new", "not_emailed") and not lead["first_sent_at"]:
+            _db("DELETE FROM followup_leads WHERE id = ?", (lead["id"],))
+    GOAL_CACHE.clear()
+    LEADS_CACHE.clear()
+    name, company = _name_company(clean)
+    label = company or name or (found[0] if found else "") or next((v for h, v in clean.items() if v and h not in dates), f"row {row}")
+    return {"row": row, "email": found[0] if found else "", "label": label[:80]}
+
+
+def add_lead(values):
+    """Add one lead as a new row at the bottom of the sheet, under the sheet's own headings."""
+    form = sheet_form()
+    clean = _clean_values(form, values)
     # The email is often not found yet: any one detail is enough (the date Harvey fills in does not count).
     dates = {f["header"] for f in form["fields"] if f["kind"] == "date"}
     if not any(h not in dates for h in clean):
@@ -1874,6 +1944,46 @@ function doPost(e) {
     const rule = probe.copy().requireValueInList(now.concat(added), probe.getCriteriaValues()[1] !== false).build();
     sheet.getRange(top + 1, column, sheet.getMaxRows() - top, 1).setDataValidation(rule);
     return reply({ ok: true, values: now.concat(added) });
+  }
+  // Edit one lead row: only the cells whose text changed are written (the owner's formats and dates stay),
+  // and only if the row still holds the lead Harvey showed (rows may have moved in the sheet meanwhile).
+  if (body.edit) {
+    const at = Number(body.edit.row);
+    if (!(at > top) || at > sheet.getLastRow()) return reply({ error: "bad row" });
+    const range = sheet.getRange(at, 1, 1, headers.length);
+    const shown = range.getDisplayValues()[0];
+    const expect = body.edit.expect || {};
+    for (const h in expect) {
+      const i = headers.indexOf(h);
+      if (i >= 0 && String(shown[i]).trim() !== String(expect[h]).trim()) return reply({ changed: true, header: h });
+    }
+    const given = body.edit.values || {};
+    const choices = listChoices(sheet, at, headers.length);
+    const before = range.getValues()[0];
+    let changed = 0;
+    const next = before.map(function (old, i) {
+      const h = headers[i];
+      if (!h || allowed.indexOf(h) >= 0 || !Object.prototype.hasOwnProperty.call(given, h)) return old;
+      const v = String(given[h]);
+      if (v.trim() === String(shown[i]).trim()) return old;
+      changed++;
+      return v;
+    });
+    for (let i = 0; i < headers.length; i++) {
+      const v = next[i], c = choices[i];
+      if (next[i] !== before[i] && v !== "" && c && c.strict && c.values.indexOf(String(v)) < 0) {
+        return reply({ error: headers[i] + ': "' + v + '" is not in the sheet\'s list (' + c.values.join(", ") + ")" });
+      }
+    }
+    if (changed) {
+      try {
+        range.setValues([next]);
+      } catch (err) {
+        range.setValues([before]);
+        return reply({ error: String(err.message || err) });
+      }
+    }
+    return reply({ ok: true, row: at, changed_cells: changed });
   }
   if (body.append || body.fill) {
     const given = body.append || body.fill.values || {};
