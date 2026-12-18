@@ -304,3 +304,34 @@ html[data-theme="dark"] .sl-seg button[aria-pressed="true"] { color: #0b1120; }
 .sl-detail dd { margin: .1rem 0 0; word-break: break-word; }
 .sl-detail a { color: var(--pro-accent); }
 @media (max-width: 1100px) { .sl-summary { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* Leads page: All leads / Deal board tabs, and the board */
+.sl-tabs { display: inline-flex; gap: .25rem; padding: .25rem; margin-bottom: 1rem; border: 1px solid var(--pro-line); border-radius: 12px; background: var(--pro-surface); }
+.sl-tabs button { border: 0; background: transparent; color: var(--pro-ink-2); font: inherit; font-weight: 600; font-size: .88rem; padding: .5rem 1rem; border-radius: 9px; cursor: pointer; }
+.sl-tabs button[aria-selected="true"] { background: var(--pro-accent); color: #fff; }
+.sl-tab-count { display: inline-block; min-width: 1.3rem; margin-left: .3rem; padding: 0 .35rem; border-radius: 99px; background: rgba(255,255,255,.25); font-size: .74rem; }
+.sl-tabs button[aria-selected="false"] .sl-tab-count { background: var(--pro-accent-soft); color: var(--pro-accent); }
+.sl-tab-count:empty { display: none; }
+.sl-board-hint { margin: 0 0 .8rem; font-size: .84rem; }
+.sl-board { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(250px, 1fr); gap: .8rem; overflow-x: auto; padding-bottom: .8rem; align-items: start; }
+.sl-col { background: var(--pro-surface); border: 1px solid var(--pro-line); border-radius: var(--pro-radius); padding: .6rem; min-height: 320px; transition: border-color .15s, background .15s; }
+.sl-col.over { border-color: var(--pro-accent); background: var(--pro-accent-soft); }
+.sl-col header { display: flex; justify-content: space-between; align-items: center; margin: .1rem .2rem .6rem; }
+.sl-col header b { color: var(--pro-muted); font-size: .85rem; }
+.sl-col-replied { border-top: 3px solid var(--pro-accent); }
+.sl-col-won { border-top: 3px solid var(--pro-good); }
+.sl-col-lost { border-top: 3px solid var(--pro-line-strong); }
+.sl-col-body { display: grid; gap: .55rem; }
+.sl-col-empty { margin: 0; padding: 1.2rem .5rem; text-align: center; color: var(--pro-muted); font-size: .8rem; border: 1px dashed var(--pro-line-strong); border-radius: 10px; }
+.sl-card { display: grid; gap: .2rem; padding: .7rem .75rem; border-radius: 11px; background: var(--pro-surface-strong); border: 1px solid var(--pro-line); box-shadow: var(--pro-shadow); cursor: grab; font-size: .84rem; color: var(--pro-ink); }
+.sl-card.dragging { opacity: .5; }
+.sl-card-top { display: flex; justify-content: space-between; gap: .5rem; align-items: baseline; }
+.sl-card-top small { white-space: nowrap; color: var(--pro-ink-2); }
+.sl-card-thread { color: var(--pro-ink-2); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sl-card-note { margin: .2rem 0 0; padding: .4rem .5rem; border-radius: 8px; background: var(--pro-inset); color: var(--pro-ink-2); font-size: .8rem; white-space: pre-wrap; }
+.sl-card-actions { display: flex; gap: .4rem; margin-top: .35rem; }
+.sl-card-actions select { flex: 1; min-width: 0; font: inherit; font-size: .78rem; padding: .3rem .4rem; border-radius: 8px; border: 1px solid var(--pro-line-strong); background: var(--pro-surface-strong); color: var(--pro-ink); }
+.sl-card-actions .button { padding: .3rem .6rem; font-size: .76rem; }
+.sl-note-edit { display: grid; gap: .35rem; margin-top: .35rem; }
+.sl-note-edit textarea { font: inherit; font-size: .8rem; min-height: 64px; padding: .4rem; border-radius: 8px; border: 1px solid var(--pro-line-strong); background: var(--pro-surface-strong); color: var(--pro-ink); resize: vertical; }
+.sl-note-edit[hidden] { display: none; }

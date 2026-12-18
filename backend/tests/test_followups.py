@@ -384,6 +384,23 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual(fu.next_send_time(current, datetime(2026, 12, 18, 7, 5)), datetime(2026, 12, 18, 9, 0))
         self.assertEqual(fu.next_send_time(current, datetime(2026, 12, 18, 12, 0)), datetime(2026, 12, 18, 12, 0))
 
+    def test_deal_board(self):
+        fu.run_cycle()
+        lead = lambda e: fu._db("SELECT * FROM followup_leads WHERE email = ?", (e,), "one")
+        self.assertEqual(fu.lead_stage(dict(lead("max@max.io"))), "replied")       # wrote back: first column by itself
+        self.assertEqual(fu.lead_stage(dict(lead("tom@rio.com"))), "")             # still waiting: not on the board
+        moved = fu.set_stage(lead("max@max.io")["id"], "call", "Call on Monday 3pm")
+        self.assertEqual((moved["stage"], lead("max@max.io")["stage_note"]), ("call", "Call on Monday 3pm"))
+        self.assertIn("Call booked", fu._sheet_values(dict(lead("max@max.io")))["Harvey status"])
+        # answered on WhatsApp: put on the board by hand, and its follow-ups stop
+        anna = lead("anna@bakery.co")["id"]
+        self.assertTrue(fu.queue("waiting_approval"))
+        fu.set_stage(anna, "replied")
+        self.assertEqual((lead("anna@bakery.co")["state"], lead("anna@bakery.co")["stop_reason"]), ("replied", "board"))
+        self.assertEqual([q for q in fu.queue("waiting_approval") if q["lead_id"] == anna], [])
+        with self.assertRaises(fu.FollowupError):
+            fu.set_stage(anna, "nonsense")
+
     def test_never_a_new_email(self):
         fu.run_cycle()
         item = fu.queue()[0]

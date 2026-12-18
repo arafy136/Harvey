@@ -3,7 +3,7 @@
 
 pageViews["sheet-leads"] = document.querySelector("#sheet-leads-page");
 
-const sl = { data: null, by: "added", range: "month", day: "", q: "", state: "", open: new Set() };
+const sl = { data: null, by: "added", range: "month", day: "", q: "", state: "", open: new Set(), view: "table", boardQ: "" };
 const SL_STATES = { ...fuStates, no_email: ["No email in sheet", "warn"], not_checked: ["Not checked yet", ""] };
 
 function slChip(key) {
@@ -113,7 +113,149 @@ function renderSheetLeads() {
 async function loadSheetLeads(refresh = false) {
   sl.data = await request(`/api/followups/all-leads${refresh ? "?refresh=true" : ""}`);
   renderSheetLeads();
+  renderBoard();
 }
+
+/* Deal board: a lead that replies lands in the first column; the owner drags it on from there. */
+const SL_STAGE_TONES = { replied: "info", talking: "info", call: "warn", proposal: "warn", negotiation: "warn", won: "ok", lost: "" };
+
+function slName(lead) {
+  const company = slPick(lead, /^company|business/i);
+  const client = slPick(lead, /client name|^name$|contact name/i);
+  return { company, client, title: company || client || lead.emails_found[0] || `Row ${lead.row}` };
+}
+
+function slAgo(t) {
+  if (!t) return "";
+  const days = Math.floor((Date.now() - slUtc(t)) / 86400000);
+  return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
+}
+
+function renderBoard() {
+  const d = sl.data;
+  if (!d) return;
+  const stages = d.stages || [];
+  const on = d.leads.filter((l) => l.stage && l.lead_id);
+  document.querySelector("#sl-board-count").textContent = on.length ? String(on.length) : "";
+  const q = sl.boardQ.trim().toLowerCase();
+  const shown = on.filter((l) => !q || slText(l).includes(q));
+  view("#sl-board").html = stages.map((st) => {
+    const cards = shown.filter((l) => l.stage === st.key)
+      .sort((a, b) => String(b.stage_at || b.replied_at || "").localeCompare(String(a.stage_at || a.replied_at || "")));
+    return `<section class="sl-col sl-col-${st.key}" data-sl-col="${st.key}" aria-label="${escapeHtml(st.label)}">
+      <header><span class="os-chip ${SL_STAGE_TONES[st.key] || ""}">${escapeHtml(st.label.toUpperCase())}</span><b>${cards.length}</b></header>
+      <div class="sl-col-body">${cards.map((l) => slCard(l, stages)).join("") || '<p class="sl-col-empty">Drop a lead here</p>'}</div>
+    </section>`;
+  }).join("");
+  const off = d.leads.filter((l) => l.lead_id && !l.stage).map((l) => [l.lead_id, slName(l).title]);
+  document.querySelector("#sl-board-add").innerHTML = '<option value="">Choose a lead…</option>' +
+    off.map(([id, title]) => `<option value="${id}">${escapeHtml(title)}</option>`).join("");
+}
+
+function slCard(lead, stages) {
+  const { company, client, title } = slName(lead);
+  const job = slPick(lead, /^job( ?type)?$/i);
+  const site = slPick(lead, /web ?site/i);
+  const post = slPick(lead, /job ?post|post link/i);
+  const last = lead.emails[lead.emails.length - 1];
+  return `<article class="sl-card" draggable="true" data-sl-card="${lead.lead_id}">
+    <div class="sl-card-top"><strong>${escapeHtml(title)}</strong>${slJobDot(job) ? `<small>${slJobDot(job)}</small>` : ""}</div>
+    ${company && client ? `<small class="muted">${escapeHtml(client)}</small>` : ""}
+    <small class="muted">${escapeHtml(lead.emails_found[0] || "")}</small>
+    ${lead.subject ? `<small class="sl-card-thread">✉ ${escapeHtml(lead.subject)}</small>` : ""}
+    <small class="muted">${lead.replied_at ? `Replied ${escapeHtml(slAgo(lead.replied_at))}` : ""}${lead.stage_at && lead.stage !== "replied" ? ` · moved ${escapeHtml(slAgo(lead.stage_at))}` : ""}${last ? ` · last email ${escapeHtml(slShowTime(last.at))}` : ""}</small>
+    ${lead.stage_note ? `<p class="sl-card-note">${escapeHtml(lead.stage_note)}</p>` : ""}
+    <span class="sl-links">${slLink(post, "Job post ↗")}${slLink(site, "Website ↗")}</span>
+    <div class="sl-card-actions">
+      <select data-sl-move="${lead.lead_id}" aria-label="Move ${escapeHtml(title)}">
+        ${stages.map((st) => `<option value="${st.key}"${st.key === lead.stage ? " selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}
+        <option value="">Take off the board</option></select>
+      <button type="button" class="button quiet" data-sl-note="${lead.lead_id}">${lead.stage_note ? "Edit note" : "Add note"}</button>
+    </div>
+    <div class="sl-note-edit" data-sl-note-box="${lead.lead_id}" hidden>
+      <textarea maxlength="500" placeholder="What did they say? Next step?">${escapeHtml(lead.stage_note || "")}</textarea>
+      <button type="button" class="button primary" data-sl-note-save="${lead.lead_id}">Save note</button>
+    </div>
+  </article>`;
+}
+
+async function slMove(leadId, stage, note) {
+  const lead = sl.data.leads.find((l) => l.lead_id === Number(leadId));
+  const before = lead ? { stage: lead.stage, stage_note: lead.stage_note } : null;
+  if (lead) { if (stage !== undefined) lead.stage = stage; if (note !== undefined) lead.stage_note = note; renderBoard(); }
+  try {
+    const body = { stage: stage !== undefined ? stage : lead.stage };
+    if (note !== undefined) body.note = note;
+    const saved = await request(`/api/followups/leads/${leadId}/stage`, { method: "PATCH", body: JSON.stringify(body) });
+    if (lead) Object.assign(lead, { stage: saved.stage, stage_at: saved.stage_at, stage_note: saved.stage_note || "", state: saved.state, replied_at: saved.replied_at });
+    renderBoard();
+    renderSheetLeads();
+    const label = (sl.data.stages.find((s) => s.key === saved.stage) || {}).label;
+    slMessage(note !== undefined && stage === undefined ? "Note saved." : label ? `${lead ? slName(lead).title : "Lead"} → ${label}.` : "Taken off the board.");
+  } catch (error) {
+    if (lead && before) { Object.assign(lead, before); renderBoard(); }
+    slMessage(error.message, true);
+  }
+}
+
+function slShowView(name) {
+  sl.view = name;
+  document.querySelector("#sl-table-view").hidden = name !== "table";
+  document.querySelector("#sl-board-view").hidden = name !== "board";
+  document.querySelectorAll("[data-sl-view]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.slView === name)));
+}
+
+document.querySelectorAll("[data-sl-view]").forEach((b) => b.addEventListener("click", () => { slShowView(b.dataset.slView); renderBoard(); }));
+document.querySelector("#sl-board-search").addEventListener("input", (e) => { sl.boardQ = e.target.value; renderBoard(); });
+document.querySelector("#sl-board-refresh").addEventListener("click", () => loadSheetLeads(true).then(() => slMessage("Read again.")).catch((e) => slMessage(e.message, true)));
+document.querySelector("#sl-board-add").addEventListener("change", (e) => {
+  const id = e.target.value;
+  if (id) slMove(id, "replied");
+});
+const slBoard = document.querySelector("#sl-board");
+slBoard.addEventListener("change", (e) => {
+  const id = e.target.closest("[data-sl-move]")?.dataset.slMove;
+  if (id) slMove(id, e.target.value);
+});
+slBoard.addEventListener("click", (e) => {
+  const noteId = e.target.closest("[data-sl-note]")?.dataset.slNote;
+  if (noteId) {
+    const box = slBoard.querySelector(`[data-sl-note-box="${noteId}"]`);
+    box.hidden = !box.hidden;
+    if (!box.hidden) box.querySelector("textarea").focus();
+    return;
+  }
+  const saveId = e.target.closest("[data-sl-note-save]")?.dataset.slNoteSave;
+  if (saveId) slMove(saveId, undefined, slBoard.querySelector(`[data-sl-note-box="${saveId}"] textarea`).value.trim());
+});
+slBoard.addEventListener("dragstart", (e) => {
+  const card = e.target.closest("[data-sl-card]");
+  if (!card) return;
+  e.dataTransfer.setData("text/plain", card.dataset.slCard);
+  e.dataTransfer.effectAllowed = "move";
+  card.classList.add("dragging");
+});
+slBoard.addEventListener("dragend", (e) => e.target.closest?.("[data-sl-card]")?.classList.remove("dragging"));
+slBoard.addEventListener("dragover", (e) => {
+  const col = e.target.closest("[data-sl-col]");
+  if (!col) return;
+  e.preventDefault();
+  slBoard.querySelectorAll(".sl-col.over").forEach((c) => c !== col && c.classList.remove("over"));
+  col.classList.add("over");
+});
+slBoard.addEventListener("dragleave", (e) => {
+  const col = e.target.closest("[data-sl-col]");
+  if (col && !col.contains(e.relatedTarget)) col.classList.remove("over");
+});
+slBoard.addEventListener("drop", (e) => {
+  const col = e.target.closest("[data-sl-col]");
+  if (!col) return;
+  e.preventDefault();
+  col.classList.remove("over");
+  const id = e.dataTransfer.getData("text/plain");
+  const lead = sl.data.leads.find((l) => l.lead_id === Number(id));
+  if (id && lead && lead.stage !== col.dataset.slCol) slMove(id, col.dataset.slCol);
+});
 
 const slMessage = (text, isError = false) => showMessage("#sl-message", text, isError);
 

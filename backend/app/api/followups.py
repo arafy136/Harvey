@@ -210,6 +210,19 @@ def edit(item_id: int, payload: ItemPatch, principal: SessionPrincipal = OUTREAC
         _fail(error)
 
 
+class StageIn(Strict):
+    stage: str = Field(default="", max_length=20)
+    note: str | None = Field(default=None, max_length=500)
+
+
+@router.patch("/leads/{lead_id}/stage")
+def move_stage(lead_id: int, payload: StageIn, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.set_stage(lead_id, payload.stage, payload.note)
+    except ValueError as error:
+        _fail(error)
+
+
 @router.post("/leads/{lead_id}/stop")
 def stop(lead_id: int, principal: SessionPrincipal = OUTREACH):
     followups.stop_lead(lead_id)

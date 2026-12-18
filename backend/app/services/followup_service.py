@@ -136,9 +136,11 @@ def create_followup_tables(cursor):
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
     have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_leads)")}
-    for column in ("other_emails", "owner_note", "stop_reason"):
+    for column in ("other_emails", "owner_note", "stop_reason", "stage", "stage_note"):
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_leads ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    if "stage_at" not in have:
+        cursor.execute("ALTER TABLE followup_leads ADD COLUMN stage_at TEXT")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1023,6 +1025,52 @@ def skip_item(item_id):
     return _item(item_id)
 
 
+# The deal board: a lead that replies lands in the first column; the owner moves it on from there.
+STAGES = [
+    ("replied", "Replied"),
+    ("talking", "In conversation"),
+    ("call", "Call booked"),
+    ("proposal", "Proposal sent"),
+    ("negotiation", "Negotiation"),
+    ("won", "Won"),
+    ("lost", "Lost / not a fit"),
+]
+STAGE_KEYS = [key for key, _ in STAGES]
+
+
+def lead_stage(lead):
+    """The board column of a lead: the one the owner chose, else Replied once they wrote back, else none."""
+    stage = (lead.get("stage") or "").strip()
+    if stage in STAGE_KEYS:
+        return stage
+    return "replied" if lead.get("state") == "replied" else ""
+
+
+def set_stage(lead_id, stage, note=None):
+    """Move a lead on the board. Putting a lead that never replied by email on the board (they answered on
+    the phone or WhatsApp) counts as a reply: its follow-ups stop. An empty stage takes it off the board."""
+    lead = _db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one")
+    if not lead:
+        raise FollowupError("Lead not found.")
+    lead = dict(lead)
+    stage = (stage or "").strip()
+    if stage and stage not in STAGE_KEYS:
+        raise FollowupError("Unknown board column.")
+    values = {"stage": stage, "stage_at": _iso(_now())}
+    if note is not None:
+        values["stage_note"] = str(note).strip()[:500]
+    if stage and lead["state"] != "replied":
+        values.update(state="replied", replied_at=lead.get("replied_at") or _iso(_now()), stop_reason="board")
+        _cancel(lead_id, "Moved to the deal board")
+    _set_lead(lead_id, **values)
+    LEADS_CACHE.clear()
+    try:
+        write_back()                              # the sheet's Harvey status shows the board column too
+    except FollowupError:
+        pass
+    return {**lead, **values, "stage": lead_stage({**lead, **values})}
+
+
 def stop_lead(lead_id):
     _set_lead(lead_id, state="stopped", stop_reason="owner")
     _cancel(lead_id, "Stopped by the owner")
@@ -1366,6 +1414,9 @@ def _sheet_values(lead):
     status = {"replied": "Replied", "done": "No reply after follow-ups", "stopped": stopped,
               "not_emailed": "Not emailed yet", "waiting": "Waiting for reply", "due": "Follow-up due",
               "new": "Checking"}.get(state, state)
+    stage = lead_stage(lead)
+    if state == "replied" and stage and stage != "replied":
+        status = f"Replied · {dict(STAGES)[stage]}"                 # where the deal stands on the board
     if waiting:
         status = "Follow-up waiting for approval"
     local = lambda moment: moment.astimezone().strftime("%m/%d/%Y %H:%M") if moment else ""
@@ -1712,10 +1763,14 @@ def all_leads(refresh=False):
             "mailbox": (lead.get("mailbox") or "") if lead else "",
             "subject": (lead.get("subject") or "") if lead else "",
             "stop_reason": (lead.get("stop_reason") or "") if lead else "",
+            "stage": lead_stage(lead) if lead else "",
+            "stage_at": (lead.get("stage_at") or "") if lead else "",
+            "stage_note": (lead.get("stage_note") or "") if lead else "",
             "emails": emails,
         })
     out.sort(key=lambda r: (r["date"], r["row"]), reverse=True)
     data = {"sheet": result.get("sheet", ""), "columns": [headers[i] for i in shown],
+            "stages": [{"key": k, "label": label} for k, label in STAGES],
             "date_column": headers[date_col] if date_col is not None else None, "leads": out,
             "read_at": _iso(_now())}
     LEADS_CACHE.update(data=data, at=time.time())

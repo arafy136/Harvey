@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
-    <link rel="stylesheet" href="harvey-pro.css?v=8">
+    <link rel="stylesheet" href="harvey-pro.css?v=9">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1422,6 +1422,11 @@
             </div>
           </header>
           <p id="sl-message" class="form-message" role="status" hidden></p>
+          <div class="sl-tabs" role="tablist" aria-label="Leads view">
+            <button type="button" role="tab" data-sl-view="table" aria-selected="true">All leads</button>
+            <button type="button" role="tab" data-sl-view="board" aria-selected="false">Deal board <span class="sl-tab-count" id="sl-board-count"></span></button>
+          </div>
+          <div id="sl-table-view">
           <section class="os-card sl-tools">
             <div class="sl-seg" role="group" aria-label="Show by">
               <button type="button" data-sl-by="added" aria-pressed="true">Lead added</button>
@@ -1450,6 +1455,17 @@
             </div>
             <small id="sl-read" class="muted"></small>
           </section>
+          </div>
+          <div id="sl-board-view" hidden>
+            <section class="os-card sl-tools sl-board-tools">
+              <label class="sl-field sl-grow">Search the board <input type="search" id="sl-board-search" placeholder="Company, client, email…" autocomplete="off"></label>
+              <label class="sl-field sl-grow">Put a lead on the board (they answered by phone, WhatsApp…)
+                <select id="sl-board-add"><option value="">Choose a lead…</option></select></label>
+              <button type="button" class="button quiet" id="sl-board-refresh">Read again</button>
+            </section>
+            <p class="muted sl-board-hint">Anyone who writes back lands in <b>Replied</b> by itself and their follow-ups stop. Drag a card to the next column as the deal moves, or use its menu.</p>
+            <div class="sl-board" id="sl-board" aria-label="Deal board"></div>
+          </div>
         </section>
         <section id="followups-page" class="page-view" hidden aria-labelledby="followups-title">
           <header class="page-header">
@@ -1934,7 +1950,7 @@
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
     <script src="followups.js?v=16" defer></script>
-    <script src="sheet-leads.js?v=3" defer></script>
+    <script src="sheet-leads.js?v=4" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>
