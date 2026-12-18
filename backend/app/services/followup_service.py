@@ -976,7 +976,13 @@ def queue(status=None, limit=200):
     if status:
         sql += " WHERE q.status = ?"
         args = (status,)
-    return [dict(r) for r in _db(sql + " ORDER BY q.id DESC LIMIT ?", (*args, limit), "all")]
+    items = [dict(r) for r in _db(sql + " ORDER BY q.id DESC LIMIT ?", (*args, limit), "all")]
+    if any(i["status"] == "approved" for i in items):
+        at = next_send_time().strftime("%Y-%m-%dT%H:%M:%S")       # local time, when the next send happens
+        for i in items:
+            if i["status"] == "approved":
+                i["goes_out_at"] = at
+    return items
 
 
 def leads(limit=500):
@@ -1022,18 +1028,32 @@ def stop_lead(lead_id):
     _cancel(lead_id, "Stopped by the owner")
 
 
-def approve(item_id):
-    """The owner's approval: send it now (inside the sending window and daily limit) or with the next run."""
+def next_send_time(current=None, now=None):
+    """When an approved follow-up goes out: now inside the sending hours, else the next start of them."""
+    current = current or settings()
+    now = now or datetime.now()
+    start = now.replace(hour=current["send_start_hour"], minute=0, second=0, microsecond=0)
+    if current["send_start_hour"] <= now.hour < current["send_end_hour"]:
+        return now
+    return start if now < start else start + timedelta(days=1)
+
+
+def approve(item_id, now=False):
+    """The owner's approval: send it now (inside the sending window and daily limit) or with the next run.
+    `now` is the owner saying "send it now" outside the sending hours; the daily limit still holds."""
     item = _item(item_id)
     if item["status"] == "sent":
         raise FollowupError("This follow-up was already sent.")
     _db("UPDATE followup_queue SET status = 'approved', error = '' WHERE id = ?", (item_id,))
-    if send_item(item_id, quiet=True):
+    if send_item(item_id, quiet=not now, any_hour=now):
         try:
             write_back()
         except FollowupError:
             pass
-    return _item(item_id)
+    item = _item(item_id)
+    if item["status"] == "approved":
+        item["goes_out_at"] = next_send_time().strftime("%Y-%m-%dT%H:%M:%S")
+    return item
 
 
 def _item(item_id):
@@ -1067,7 +1087,7 @@ def _still_quiet(box, item):
             pass
 
 
-def send_item(item_id, current=None, quiet=False):
+def send_item(item_id, current=None, quiet=False, any_hour=False):
     """Send one approved follow-up in its thread, then file it in the mailbox's Sent folder. True when sent."""
     current = current or settings()
     item = _item(item_id)
@@ -1076,7 +1096,7 @@ def send_item(item_id, current=None, quiet=False):
     if _suppressed(item["to_email"]):
         _db("UPDATE followup_queue SET status = 'skipped', error = 'On the do-not-contact list' WHERE id = ?", (item_id,))
         return False
-    if not _in_window(current):
+    if not any_hour and not _in_window(current):
         if quiet:
             return False
         raise FollowupError(f"Follow-ups go out between {current['send_start_hour']}:00 and {current['send_end_hour']}:00.")

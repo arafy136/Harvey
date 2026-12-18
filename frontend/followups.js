@@ -319,6 +319,21 @@ function renderFollowups() {
           <button type="button" class="button quiet" data-fu-act="skip">Skip</button></div>
       </article>`).join("") : '<p class="empty-state">Nothing waiting.</p>';
   }
+  const approved = queue.filter((q) => q.status === "approved");
+  document.querySelector("#fu-approved-card").hidden = !approved.length;
+  document.querySelector("#fu-approved-count").textContent = approved.length ? `${approved.length}` : "";
+  if (approved.length) {
+    const at = approved[0].goes_out_at ? new Date(approved[0].goes_out_at) : null;
+    document.querySelector("#fu-approved-note").textContent = !s.enabled
+      ? `The agent is off, so these wait. Tick "Agent on", or press Send now.`
+      : `Follow-ups go out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00.${at ? ` These go out ${fuWhenLocal(at)}.` : ""} Press Send now to send one right away.`;
+    view("#fu-approved").html = approved.map((q) => `
+      <article class="fu-item fu-approved" data-fu-item="${q.id}">
+        <div class="lh-row"><strong>${escapeHtml(q.name || q.company || q.to_email)}</strong><small class="muted">${escapeHtml(q.company || "")} · follow-up ${q.step} · to ${escapeHtml(q.to_all || q.to_email)}${q.cc_all ? ` · cc ${escapeHtml(q.cc_all)}` : ""} · from ${escapeHtml(q.mailbox || "")}</small></div>
+        <div class="lh-row"><small>${escapeHtml(q.subject)}</small>
+          <button type="button" class="button primary" data-fu-now="${q.id}">Send now</button></div>
+      </article>`).join("");
+  }
   const failed = queue.filter((q) => q.status === "failed").slice(0, 5);
   if (failed.length) fuMessage(`Could not send: ${failed.map((q) => `${q.to_email} (${q.error})`).join("; ")}`, true);
 
@@ -390,8 +405,29 @@ document.querySelector("#fu-queue").addEventListener("click", async (event) => {
     const item = await request(`/api/followups/queue/${id}/approve`, { method: "POST" });
     const s = fu.data.settings;
     fuMessage(item.status === "sent" ? `Sent to ${item.to_email}.`
-      : s.enabled ? `Approved. It goes out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00.`
+      : s.enabled ? `Approved, not sent yet: follow-ups go out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00, so this one goes out ${fuWhenLocal(new Date(item.goes_out_at || Date.now()))}. It is under "Approved, waiting to send", where Send now sends it right away.`
       : `Approved, but the agent is off: tick "Agent on" so it goes out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00.`, !s.enabled && item.status !== "sent");
+  });
+});
+
+function fuWhenLocal(at) {
+  const now = new Date();
+  const time = at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  if (at - now < 60000) return "on the next check, within a few minutes";
+  const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
+  if (at.toDateString() === now.toDateString()) return `today at ${time}`;
+  if (at.toDateString() === tomorrow.toDateString()) return `tomorrow at ${time}`;
+  return `${at.toLocaleDateString([], { weekday: "short", day: "numeric", month: "short" })} at ${time}`;
+}
+
+document.querySelector("#fu-approved").addEventListener("click", async (event) => {
+  const id = event.target.closest("[data-fu-now]")?.dataset.fuNow;
+  if (!id) return;
+  event.target.disabled = true;
+  await fuDo(async () => {
+    const item = await request(`/api/followups/queue/${id}/approve?now=true`, { method: "POST" });
+    fuMessage(item.status === "sent" ? `Sent to ${item.to_all || item.to_email}. It is in your Outlook Sent folder in about a minute.`
+      : `Not sent: ${item.error || "try again"}`, item.status !== "sent");
   });
 });
 

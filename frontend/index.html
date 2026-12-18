@@ -1474,6 +1474,12 @@
             <div id="fu-queue"><p class="empty-state">Nothing waiting.</p></div>
           </section>
 
+          <section class="os-card" id="fu-approved-card" hidden>
+            <header class="os-card-head"><h3>Approved, waiting to send</h3><span id="fu-approved-count" class="os-chip"></span></header>
+            <p class="muted" id="fu-approved-note"></p>
+            <div id="fu-approved"></div>
+          </section>
+
           <section class="os-card">
             <header class="os-card-head"><h3>Leads</h3><small class="muted">from your sheet and mailboxes</small></header>
             <div class="fu-table-wrap"><table class="fu-table"><thead><tr><th>Lead</th><th>From</th><th>Emails sent</th><th>Last email</th><th>Next follow-up</th><th>State</th><th></th></tr></thead>
@@ -1927,7 +1933,7 @@
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
-    <script src="followups.js?v=14" defer></script>
+    <script src="followups.js?v=15" defer></script>
     <script src="sheet-leads.js?v=3" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>

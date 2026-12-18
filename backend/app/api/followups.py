@@ -187,9 +187,9 @@ def run_now(principal: SessionPrincipal = OUTREACH):
 
 
 @router.post("/queue/{item_id}/approve")
-def approve(item_id: int, principal: SessionPrincipal = OUTREACH):
+def approve(item_id: int, now: bool = False, principal: SessionPrincipal = OUTREACH):
     try:
-        return followups.approve(item_id)
+        return followups.approve(item_id, now=now)
     except ValueError as error:
         _fail(error)
 

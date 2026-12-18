@@ -367,6 +367,25 @@ class FollowupTests(unittest.TestCase):
             done = fu.month_goal(refresh=True, today=date(2026, 12, 17))
         self.assertEqual((done["level"], done["coach"]["mood"]), ("green", "done"))
 
+    def test_approved_after_hours_waits_unless_sent_now(self):
+        fu.run_cycle()
+        item = fu.queue()[0]
+        with mock.patch.object(fu, "_in_window", return_value=False):
+            waiting = fu.approve(item["id"])
+            self.assertEqual(waiting["status"], "approved")            # outside the sending hours: it waits
+            self.assertEqual(FakeSmtp.sent, [])
+            self.assertTrue(waiting["goes_out_at"])                     # and the page can say when
+            self.assertEqual(fu.queue("approved")[0]["goes_out_at"], waiting["goes_out_at"])
+            sent = fu.approve(item["id"], now=True)                     # the owner: send it now
+        self.assertEqual(sent["status"], "sent")
+        self.assertEqual(len(FakeSmtp.sent), 1)
+
+    def test_next_send_time(self):
+        current = {"send_start_hour": 9, "send_end_hour": 19}
+        self.assertEqual(fu.next_send_time(current, datetime(2026, 12, 18, 23, 18)), datetime(2026, 12, 19, 9, 0))
+        self.assertEqual(fu.next_send_time(current, datetime(2026, 12, 18, 7, 5)), datetime(2026, 12, 18, 9, 0))
+        self.assertEqual(fu.next_send_time(current, datetime(2026, 12, 18, 12, 0)), datetime(2026, 12, 18, 12, 0))
+
     def test_never_a_new_email(self):
         fu.run_cycle()
         item = fu.queue()[0]
