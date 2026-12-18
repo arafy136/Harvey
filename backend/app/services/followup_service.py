@@ -1043,6 +1043,8 @@ def lead_stage(lead):
     stage = (lead.get("stage") or "").strip()
     if stage in STAGE_KEYS:
         return stage
+    if stage == "off":                            # the owner took it off the board
+        return ""
     return "replied" if lead.get("state") == "replied" else ""
 
 
@@ -1059,16 +1061,50 @@ def set_stage(lead_id, stage, note=None):
     values = {"stage": stage, "stage_at": _iso(_now())}
     if note is not None:
         values["stage_note"] = str(note).strip()[:500]
-    if stage and lead["state"] != "replied":
+    if not stage:
+        if lead.get("stop_reason") == "board":    # put on the board by hand: undo that, follow-ups carry on
+            values.update(stage="", stage_note="", state="new", replied_at=None, stop_reason="")
+            _db("""UPDATE followup_queue SET status = 'waiting_approval', error = ''
+                   WHERE lead_id = ? AND status = 'skipped' AND error = 'Moved to the deal board'""", (lead_id,))
+        else:
+            values["stage"] = "off"               # a real reply: it stays replied, just not on the board
+    elif lead["state"] != "replied":
         values.update(state="replied", replied_at=lead.get("replied_at") or _iso(_now()), stop_reason="board")
         _cancel(lead_id, "Moved to the deal board")
     _set_lead(lead_id, **values)
+    if values.get("state") == "new":
+        try:
+            _recheck(lead_id)                     # back to where its emails say it is (waiting, due…)
+        except Exception:
+            pass                                  # the next round puts it right
     LEADS_CACHE.clear()
     try:
         write_back()                              # the sheet's Harvey status shows the board column too
     except FollowupError:
         pass
     return {**lead, **values, "stage": lead_stage({**lead, **values})}
+
+
+def _recheck(lead_id):
+    """Look one lead up again in every mailbox and set its state from what the threads show."""
+    lead = dict(_db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one"))
+    boxes = [m for m in list_mailboxes() if m["enabled"]]
+    clients = {}
+    try:
+        for box in boxes:
+            try:
+                clients[box["id"]] = _open_imap(box)
+            except Exception:
+                continue
+        found = [t for t in (_thread(box, clients[box["id"]], lead["email"], _addresses(lead))
+                             for box in boxes if box["id"] in clients) if t]
+        _decide(lead, found, settings(), {"replied": 0, "due": 0, "sent": 0, "waiting": 0, "not_emailed": 0, "done": 0})
+    finally:
+        for client in clients.values():
+            try:
+                client.logout()
+            except Exception:
+                pass
 
 
 def stop_lead(lead_id):

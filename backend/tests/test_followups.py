@@ -400,6 +400,14 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual([q for q in fu.queue("waiting_approval") if q["lead_id"] == anna], [])
         with self.assertRaises(fu.FollowupError):
             fu.set_stage(anna, "nonsense")
+        # taken off the board again: it was only there by hand, so the follow-ups carry on
+        fu.set_stage(anna, "")
+        self.assertEqual((lead("anna@bakery.co")["state"], lead("anna@bakery.co")["stop_reason"]), ("due", ""))
+        self.assertTrue([q for q in fu.queue("waiting_approval") if q["lead_id"] == anna])
+        self.assertEqual(fu.lead_stage(dict(lead("anna@bakery.co"))), "")
+        # a lead that really replied stays replied, just off the board
+        fu.set_stage(lead("max@max.io")["id"], "")
+        self.assertEqual((lead("max@max.io")["state"], fu.lead_stage(dict(lead("max@max.io")))), ("replied", ""))
 
     def test_never_a_new_email(self):
         fu.run_cycle()

@@ -117,7 +117,6 @@ async function loadSheetLeads(refresh = false) {
 }
 
 /* Deal board: a lead that replies lands in the first column; the owner drags it on from there. */
-const SL_STAGE_TONES = { replied: "info", talking: "info", call: "warn", proposal: "warn", negotiation: "warn", won: "ok", lost: "" };
 
 function slName(lead) {
   const company = slPick(lead, /^company|business/i);
@@ -143,10 +142,15 @@ function renderBoard() {
     const cards = shown.filter((l) => l.stage === st.key)
       .sort((a, b) => String(b.stage_at || b.replied_at || "").localeCompare(String(a.stage_at || a.replied_at || "")));
     return `<section class="sl-col sl-col-${st.key}" data-sl-col="${st.key}" aria-label="${escapeHtml(st.label)}">
-      <header><span class="os-chip ${SL_STAGE_TONES[st.key] || ""}">${escapeHtml(st.label.toUpperCase())}</span><b>${cards.length}</b></header>
+      <header><span class="sl-col-title">${escapeHtml(st.label)}</span><b>${cards.length}</b></header>
       <div class="sl-col-body">${cards.map((l) => slCard(l, stages)).join("") || '<p class="sl-col-empty">Drop a lead here</p>'}</div>
     </section>`;
   }).join("");
+  const per = Object.fromEntries(stages.map((st) => [st.key, on.filter((l) => l.stage === st.key).length]));
+  const open = on.length - (per.won || 0) - (per.lost || 0);
+  view("#sl-board-stats").html = on.length
+    ? `<span>On the board<b>${on.length}</b></span><span>Open deals<b>${open}</b></span><span>Calls booked<b>${per.call || 0}</b></span><span>Proposals out<b>${per.proposal || 0}</b></span><span>Won<b>${per.won || 0}</b></span>`
+    : "<span>Nobody has replied yet. Replies land here by themselves.</span>";
   const off = d.leads.filter((l) => l.lead_id && !l.stage).map((l) => [l.lead_id, slName(l).title]);
   document.querySelector("#sl-board-add").innerHTML = '<option value="">Choose a lead…</option>' +
     off.map(([id, title]) => `<option value="${id}">${escapeHtml(title)}</option>`).join("");
@@ -159,13 +163,12 @@ function slCard(lead, stages) {
   const post = slPick(lead, /job ?post|post link/i);
   const last = lead.emails[lead.emails.length - 1];
   return `<article class="sl-card" draggable="true" data-sl-card="${lead.lead_id}">
-    <div class="sl-card-top"><strong>${escapeHtml(title)}</strong>${slJobDot(job) ? `<small>${slJobDot(job)}</small>` : ""}</div>
-    ${company && client ? `<small class="muted">${escapeHtml(client)}</small>` : ""}
-    <small class="muted">${escapeHtml(lead.emails_found[0] || "")}</small>
-    ${lead.subject ? `<small class="sl-card-thread">✉ ${escapeHtml(lead.subject)}</small>` : ""}
-    <small class="muted">${lead.replied_at ? `Replied ${escapeHtml(slAgo(lead.replied_at))}` : ""}${lead.stage_at && lead.stage !== "replied" ? ` · moved ${escapeHtml(slAgo(lead.stage_at))}` : ""}${last ? ` · last email ${escapeHtml(slShowTime(last.at))}` : ""}</small>
+    <div class="sl-card-top"><strong>${escapeHtml(title)}</strong>${slJobDot(job) ? `<span class="sl-card-job">${slJobDot(job)}</span>` : ""}</div>
+    <div class="sl-card-who">${company && client ? `<span>${escapeHtml(client)}</span>` : ""}${lead.emails_found[0] ? `<span>${escapeHtml(lead.emails_found[0])}</span>` : ""}</div>
+    ${lead.subject ? `<div class="sl-card-thread" title="${escapeHtml(lead.subject)}">✉ ${escapeHtml(lead.subject)}</div>` : ""}
+    <div class="sl-card-when">${[lead.replied_at ? `Replied ${escapeHtml(slAgo(lead.replied_at))}` : "", lead.stage_at && lead.stage !== "replied" ? `moved here ${escapeHtml(slAgo(lead.stage_at))}` : "", last ? `last email ${escapeHtml(slShowTime(last.at))}` : ""].filter(Boolean).join(" · ")}</div>
     ${lead.stage_note ? `<p class="sl-card-note">${escapeHtml(lead.stage_note)}</p>` : ""}
-    <span class="sl-links">${slLink(post, "Job post ↗")}${slLink(site, "Website ↗")}</span>
+    ${slLink(post, "") || slLink(site, "") ? `<span class="sl-links">${slLink(post, "Job post ↗")}${slLink(site, "Website ↗")}</span>` : ""}
     <div class="sl-card-actions">
       <select data-sl-move="${lead.lead_id}" aria-label="Move ${escapeHtml(title)}">
         ${stages.map((st) => `<option value="${st.key}"${st.key === lead.stage ? " selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}
@@ -202,6 +205,7 @@ function slShowView(name) {
   sl.view = name;
   document.querySelector("#sl-table-view").hidden = name !== "table";
   document.querySelector("#sl-board-view").hidden = name !== "board";
+  document.querySelector("#sheet-leads-page").classList.toggle("sl-board-mode", name === "board");
   document.querySelectorAll("[data-sl-view]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.slView === name)));
 }
 
