@@ -1723,8 +1723,8 @@ def month_goal(refresh=False, today=None):
 
 
 def coach(goal, today=None):
-    """Harvey talks to the owner like a sharp partner: tells the truth, teases a little, then gives a calm plan.
-    The wording changes every day; the numbers always come from the sheet."""
+    """Harvey talks to the owner like a best friend who roasts him: sarcastic, a little insulting, never cruel,
+    then a calm plan. The wording changes every day; the numbers always come from the sheet."""
     import math
     import random
     today = today or datetime.now().date()
@@ -1733,44 +1733,56 @@ def coach(goal, today=None):
     month, n, t, left, days, per_day = g["month_name"], g["found"], g["target"], g["left"], g["days_left"], g["per_day"]
     if n >= t:
         mood = "done"
-        headline = pick([f"Boss, {t} done! {month} ka target hamari jeb mein hai. 🏆",
-                         f"{n}/{t}. Boss, yeh hoti hai baat. Target cross! 🎉"])
-        tease = pick(["Ab yeh mat sochna ke aaram ka waqt hai, extra leads bonus hoti hain. 😏",
-                      "Main impressed hoon. Lekin follow-ups bhi bhejni hain, sirf leads se paisa nahi aata."])
+        headline = pick([f"Boss, {t} done! {month} ka target jeb mein. Kisne socha tha tum se ho jayega? Main ne to nahi. 🏆",
+                         f"{n}/{t}. Wah Boss, aaj pehli dafa tum pe fakhr ho raha hai. Aadat mat banana. 🎉",
+                         f"Target cross! Boss, screenshot le lo, aisa din tumhari life mein roz nahi aata. 😎"])
+        tease = pick(["Ab yeh mat sochna ke aaram ka waqt hai. Tumhara aaram dekh ke hi to main darta hoon. 😏",
+                      "Leads aa gayin, mubarak. Ab paisa bhi aana chahiye, warna yeh sirf ek mehngi Excel sheet hai.",
+                      "Itna khush mat ho, client ne abhi 'yes' nahi bola. Leads trophy nahi hoti, Boss."])
         plan = "Ab focus: in leads ko reply tak le jao. Har roz follow-ups check karo aur jo reply kare usse call book karo."
     elif g["gap"] <= 0:
         mood = "ahead"
-        headline = pick([f"Boss, hum pace se aage hain: {n}/{t}. Isi speed ko pakad ke rakho. 💪",
-                         f"{n} leads aur {days} din baaki. Boss, aaj bhi aisa hi din chahiye."])
-        tease = pick(["Zyada khush mat ho, ek slow din aur saara lead gaya. 😉",
-                      "Achha chal raha hai, lekin main dekh raha hoon. Kal bhi utni hi chahiye."])
+        headline = pick([f"Boss, hum pace se aage hain: {n}/{t}. Mujhe khud yaqeen nahi ho raha. 💪",
+                         f"{n} leads aur {days} din baaki. Boss, kisi ne tumhara account hack kar liya kya? Itna achha kaam? 🤨",
+                         f"Aage chal rahe ho, Boss. Chalo, ek dafa ke liye roast cancel. Sirf ek dafa."])
+        tease = pick(["Zyada hawa mein mat urna, ek slow din aur tum wapas apni purani aukaat pe. 😉",
+                      "Achha chal raha hai, lekin main tumhe jaanta hoon. Kal 'thoda tired hoon' wala din aane wala hai. Mat aane dena.",
+                      "Pace achhi hai. Ab isko maintain karna, warna agle hafte main phir se taane maarunga. 😏"])
         plan = f"Plan: roz kam se kam {max(per_day, 1)} leads. Aaj ka quota pehle 2 ghante mein khatam karo, phir follow-ups."
     else:
         behind = g["gap"]
         far = g["level"] in ("red", "orange")
         mood = "far_behind" if far else "behind"
         if far:
-            headline = pick([f"Boss, sach sunna padega: {n}/{t} hain aur {days} din bache hain. Hum {behind} leads peeche hain.",
-                             f"Boss, {month} ka aadha guzar gaya aur hum sirf {n} pe hain. Target {t} hai, hum yeh achieve karenge, lekin aaj se.",
-                             f"{left} leads abhi baaki hain aur sirf {days} din. Boss, yeh mushkil hai, namumkin nahi."])
-            scold = pick([f"Seedhi baat: is pace ({g['pace']}/din) pe month {g['projected']} pe khatam hoga, {t} pe nahi. Yeh chalega nahi.",
-                          f"{g['last_7_days']} leads pichle 7 din mein. Boss, itne mein to coffee ki list ban jaati hai. 😤",
-                          "Sheet khol ke dekho, khaali din zyada hain aur leads kam. Excuses ka column sheet mein nahi hai."])
+            headline = pick([f"Boss, {n}/{t}. {days} din bache hain aur tum {behind} leads peeche ho. Yeh target hai ya tumhara mazaak? 🙃",
+                             f"Boss, {month} aadha guzar gaya aur tum {n} pe atke ho. Itni speed se to main bhi so ke leads nikaal loon. 😴",
+                             f"{left} leads baaki, sirf {days} din. Boss, target {t} tha, {t // 10} nahi. Ginti aati hai na? 😑",
+                             f"Boss, {n} leads? Yeh target nahi, tumhari attendance lag rahi hai. Tum aaye, baithe, chale gaye. 🙄"])
+            scold = pick([f"Is pace ({g['pace']}/din) pe month {g['projected']} pe khatam hoga, {t} pe nahi. Calculator bhi tum pe hans raha hai. 🧮",
+                          f"Pichle 7 din mein {g['last_7_days']} leads. Boss, itni to meri ammi WhatsApp groups se nikaal leti hain. 😤",
+                          "Sheet khol ke dekho: khaali din zyada, leads kam. Excuses ka column hota to tum topper hote.",
+                          f"Target ke liye roz {per_day} chahiye aur tum {g['pace']} pe ho. Yeh 'hustle' nahi, yeh picnic hai. 🧺"])
         else:
-            headline = pick([f"Boss, thoda peeche hain: {n}/{t}. {behind} leads ka farq hai, cover ho jayega.",
-                             f"{n} leads, {days} din. Boss, hum zyada door nahi, bas aaj dheel nahi deni."])
-            scold = pick(["Kal thoda dheela din tha. Aaj usko cover karna hai.",
-                          f"Pace {g['pace']}/din hai, chahiye {per_day}/din. Farq chhota hai, lekin roz badhta hai."])
+            headline = pick([f"Boss, {n}/{t}. Sirf {behind} leads peeche ho. Itna sa farq bhi tum se cover nahi hota? 😏",
+                             f"{n} leads, {days} din. Boss, door nahi ho, bas apni susti se door raho."])
+            scold = pick(["Kal ka din dekh ke laga tum chhutti pe the. Aaj chhutti cancel. 😒",
+                          f"Pace {g['pace']}/din, chahiye {per_day}/din. Farq chhota hai, lekin tumhari tarah roz bada hota ja raha hai."])
         if g["today"] == 0:
-            tease = pick(["Aur haan, aaj abhi tak ek bhi lead nahi aayi. Sheet akeli feel kar rahi hai. 😏",
-                          "Aaj ka score: 0. Main intezar kar raha hoon, Boss. ⏳",
-                          "Upwork khula hai, sheet khuli hai, bas aap ka haath chalna baaki hai. 😄"])
+            tease = pick(["Aaj abhi tak ek bhi lead nahi. Sheet itni akeli hai ke usne mujhe 'hi' bhej diya. 😏",
+                          "Aaj ka score: 0. Boss, zero bhi tumhe dekh ke sharma raha hai. ⏳",
+                          "Upwork khula hai, sheet khuli hai, sirf tumhari aankhein band hain. Uth jao. 😄",
+                          "Aaj 0 leads. Instagram pe kitni reels dekhi? Wahi number leads mein chahiye tha. 📱"])
+        elif g["today"] >= per_day:
+            tease = pick([f"Aaj {g['today']} ho gayin, aaj ka quota poora. Dekha? Jab dimaag lagate ho to ho jaata hai. Roz kyun nahi? 🤷",
+                          f"Aaj {g['today']}/{per_day}. Theek hai, aaj maaf kiya. Pichle dinon ka hisaab abhi baaki hai. 😏",
+                          f"Aaj ka kaam ho gaya, {g['today']} leads. Ab chai pe mat baith jaana, ek do extra nikaal lo to pichla gap bhare."])
         else:
-            tease = pick([f"Aaj {g['today']} aa chuki hain. Achha start, lekin {per_day} chahiye. Ruko mat.",
-                          f"Aaj ki {g['today']} dekh li. Theek hai, ab baqi {max(per_day - g['today'], 0)} bhi le aao."])
-        plan = (f"Ghabrana nahi, calm reh ke plan pe chalo: roz {per_day} leads x {days} din = {per_day * days}, "
+            tease = pick([f"Aaj {g['today']} aayi hain. Taali bajaun? Chahiye {per_day} thi. Abhi khush hone ka haq nahi. 👏",
+                          f"Aaj ki {g['today']} dekh li. Cute. Ab baqi {max(per_day - g['today'], 0)} bhi le aao, phir baat karenge.",
+                          f"{g['today']} leads aur tum aise relax kar rahe ho jaise target hit ho gaya. Wapas kaam pe. 😑"])
+        plan = (f"Chalo, roast khatam, ab calm ho ke plan pe chalo: roz {per_day} leads x {days} din = {per_day * days}, "
                 f"jo {left} ke liye kaafi hai. Har 2 ghante mein {max(1, math.ceil(per_day / 4))} lead: "
-                "pehle Upwork ki fresh posts, phir LinkedIn. Ek ek karke, ho jayega.")
+                "pehle Upwork ki fresh posts, phir LinkedIn. Ek ek karke, ho jayega. Main saath hoon.")
         return {"mood": mood, "headline": headline, "lines": [scold, tease, plan]}
     return {"mood": mood, "headline": headline, "lines": [tease, plan]}
 
