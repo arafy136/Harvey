@@ -1038,9 +1038,9 @@ def next_send_time(current=None, now=None):
     return start if now < start else start + timedelta(days=1)
 
 
-def approve(item_id, now=False):
-    """The owner's approval: send it now (inside the sending window and daily limit) or with the next run.
-    `now` is the owner saying "send it now" outside the sending hours; the daily limit still holds."""
+def approve(item_id, now=True):
+    """The owner's approval sends it right away, at any hour (the sending hours only pace automatic mode);
+    the daily limit still holds. `now=False` leaves it for the next run inside the sending hours."""
     item = _item(item_id)
     if item["status"] == "sent":
         raise FollowupError("This follow-up was already sent.")

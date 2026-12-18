@@ -323,10 +323,7 @@ function renderFollowups() {
   document.querySelector("#fu-approved-card").hidden = !approved.length;
   document.querySelector("#fu-approved-count").textContent = approved.length ? `${approved.length}` : "";
   if (approved.length) {
-    const at = approved[0].goes_out_at ? new Date(approved[0].goes_out_at) : null;
-    document.querySelector("#fu-approved-note").textContent = !s.enabled
-      ? `The agent is off, so these wait. Tick "Agent on", or press Send now.`
-      : `Follow-ups go out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00.${at ? ` These go out ${fuWhenLocal(at)}.` : ""} Press Send now to send one right away.`;
+    document.querySelector("#fu-approved-note").textContent = "These were approved but could not go out yet (for example today's limit was reached). Press Send now to try again.";
     view("#fu-approved").html = approved.map((q) => `
       <article class="fu-item fu-approved" data-fu-item="${q.id}">
         <div class="lh-row"><strong>${escapeHtml(q.name || q.company || q.to_email)}</strong><small class="muted">${escapeHtml(q.company || "")} · follow-up ${q.step} · to ${escapeHtml(q.to_all || q.to_email)}${q.cc_all ? ` · cc ${escapeHtml(q.cc_all)}` : ""} · from ${escapeHtml(q.mailbox || "")}</small></div>
@@ -403,10 +400,8 @@ document.querySelector("#fu-queue").addEventListener("click", async (event) => {
     await request(`/api/followups/queue/${id}`, { method: "PATCH", body: JSON.stringify({
       subject: card.querySelector('[name="subject"]').value, body: card.querySelector('[name="body"]').value }) });
     const item = await request(`/api/followups/queue/${id}/approve`, { method: "POST" });
-    const s = fu.data.settings;
-    fuMessage(item.status === "sent" ? `Sent to ${item.to_email}.`
-      : s.enabled ? `Approved, not sent yet: follow-ups go out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00, so this one goes out ${fuWhenLocal(new Date(item.goes_out_at || Date.now()))}. It is under "Approved, waiting to send", where Send now sends it right away.`
-      : `Approved, but the agent is off: tick "Agent on" so it goes out between ${s.send_start_hour}:00 and ${s.send_end_hour}:00.`, !s.enabled && item.status !== "sent");
+    fuMessage(item.status === "sent" ? `Sent to ${item.to_all || item.to_email}. It shows in your Outlook Sent folder in about a minute.`
+      : `Approved, but not sent: ${item.error || `${item.mailbox || "the mailbox"} may have reached today's limit`}. It is under "Approved, waiting to send".`, item.status !== "sent");
   });
 });
 
