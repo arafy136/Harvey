@@ -17,6 +17,7 @@ import re
 import secrets
 import smtplib
 import ssl
+import logging
 import threading
 import time
 import urllib.error
@@ -1626,6 +1627,21 @@ def watch_sent(force=False):
             except Exception:
                 pass
         WATCH_LOCK.release()
+
+
+async def run_live_watch(interval_seconds=45):
+    """Keep the live Sent-folder check running in the background, whether or not Harvey's window is open
+    (a minimised window may stop asking). Quiet when no mailbox is connected."""
+    import asyncio
+    while True:
+        try:
+            if any(m["enabled"] for m in list_mailboxes()):
+                await asyncio.to_thread(watch_sent)
+        except asyncio.CancelledError:
+            raise
+        except Exception:
+            logging.getLogger(__name__).exception("Live Sent-folder check failed")
+        await asyncio.sleep(interval_seconds)
 
 
 def all_leads(refresh=False):
