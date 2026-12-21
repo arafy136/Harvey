@@ -332,6 +332,7 @@ html[data-theme="dark"] .sl-seg button[aria-pressed="true"] { color: #0b1120; }
   min-height: calc(100vh - 330px); max-height: calc(100vh - 230px);
   background: var(--pro-surface); border: 1px solid var(--pro-line); border-top: 4px solid var(--stage);
   border-radius: var(--pro-radius); padding: .85rem .75rem .75rem; box-shadow: var(--pro-shadow); transition: border-color .15s, background .15s; }
+.sl-col-elsewhere { --stage: #14b8a6; }
 .sl-col-talking { --stage: #0891b2; }
 .sl-col-call { --stage: #7c3aed; }
 .sl-col-proposal { --stage: #d97706; }

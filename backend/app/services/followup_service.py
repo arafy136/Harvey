@@ -429,7 +429,7 @@ def _thread(row, client, address, addresses=None):
         for who in senders:
             for m in _search(client, folder, ["FROM", _quote(who), "SINCE", since]):
                 if m["date"] > first and not m["auto"] and not AUTO_REPLY.match(m["subject"]):
-                    replies.append(m)
+                    replies.append({**m, "folder": folder})
         for one in addresses:
             for m in _search(client, folder, ["TEXT", _quote(one), "SINCE", since]):
                 sender = " ".join(f"{n} {a}" for n, a in m["from"])
@@ -437,6 +437,9 @@ def _thread(row, client, address, addresses=None):
                 if m["date"] > first and BOUNCE_FROM.search(sender) and key not in seen_bounces:
                     seen_bounces.add(key)
                     bounced |= _failed_recipients(client, folder, m, addresses)
+    if replies:                                   # what the first reply says decides its board column
+        earliest = min(replies, key=lambda m: m["date"])
+        earliest["text"] = _reply_text(client, earliest["folder"], earliest["message_id"])
     bounced -= {str(row["address"]).lower()}                       # the report may name our own mailbox too
     emailed = {a for m in ours for a in m["to"] if a in {x.lower() for x in addresses}}
     return {"mailbox_id": row["id"], "ours": ours, "replies": replies, "bounced_addresses": sorted(bounced),
@@ -911,7 +914,11 @@ def _decide(lead, found, current, counts):
               "first_sent_at": _iso(first["date"]), "last_sent_at": _iso(last["date"]), "sent_count": sent_count}
     replies = [r for f in found for r in f["replies"]]
     if replies:
-        _set_lead(lead_id, state="replied", replied_at=_iso(min(r["date"] for r in replies)), **values)
+        earliest = min(replies, key=lambda r: r["date"])
+        if not (lead.get("stage") or "") and OTHER_CHANNEL.search(earliest.get("text") or ""):
+            values["stage"] = "elsewhere"          # "please reach us on Upwork": a reply, but not a conversation here
+            values["stage_at"] = _iso(_now())
+        _set_lead(lead_id, state="replied", replied_at=_iso(earliest["date"]), **values)
         _cancel(lead_id)
         counts["replied"] += 1
         return
@@ -1028,6 +1035,7 @@ def skip_item(item_id):
 # The deal board: a lead that replies lands in the first column; the owner moves it on from there.
 STAGES = [
     ("replied", "Replied"),
+    ("elsewhere", "Upwork / other channel"),     # they replied, but want to be reached on Upwork or another platform
     ("talking", "In conversation"),
     ("call", "Call booked"),
     ("proposal", "Proposal sent"),
@@ -1036,6 +1044,34 @@ STAGES = [
     ("lost", "Lost / not a fit"),
 ]
 STAGE_KEYS = [key for key, _ in STAGES]
+# A reply that asks to keep talking on Upwork (or another platform) instead of by email.
+OTHER_CHANNEL = re.compile(r"\b(?:upwork|fiverr|freelancer\.com|peopleperhour|toptal|guru\.com|contra"
+                           r"|(?:within|through|via|on) (?:the|our) (?:platform|portal|job (?:post|listing))"
+                           r"|apply (?:on|through|via) (?:the|our) )", re.I)
+
+
+def _reply_text(client, folder, message_id, limit=6000):
+    """The plain text of one reply (what they wrote, before the quoted email), for sorting it on the board."""
+    if not message_id:
+        return ""
+    try:
+        if client.select(_quote(folder), readonly=True)[0] != "OK":
+            return ""
+        status, data = client.search(None, "HEADER", "Message-ID", _quote(message_id))
+        ids = (data[0] or b"").split() if status == "OK" else []
+        if not ids:
+            return ""
+        status, rows = client.fetch(ids[-1].decode(), "(BODY.PEEK[]<0.60000>)")
+        raw = b"".join(r[1] for r in rows or [] if isinstance(r, tuple))
+        message = email.message_from_bytes(raw, policy=email.policy.default)
+        part = message.get_body(("plain", "html"))
+        text = part.get_content() if part else ""
+        if part and part.get_content_type() == "text/html":
+            text = re.sub(r"<[^>]+>", " ", text)
+        text = re.split(r"(?im)^\s*(?:on .{5,80} wrote:|from:\s|-{2,}\s*original message)", text)[0]
+        return html_lib.unescape(text)[:limit]
+    except Exception:
+        return ""
 
 
 def lead_stage(lead):

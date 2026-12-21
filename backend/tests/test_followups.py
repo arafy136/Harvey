@@ -384,6 +384,19 @@ class FollowupTests(unittest.TestCase):
         self.assertEqual(fu.next_send_time(current, datetime(2026, 12, 18, 7, 5)), datetime(2026, 12, 18, 9, 0))
         self.assertEqual(fu.next_send_time(current, datetime(2026, 12, 18, 12, 0)), datetime(2026, 12, 18, 12, 0))
 
+    def test_a_reply_that_asks_for_upwork_goes_to_its_own_column(self):
+        now = datetime.now(timezone.utc)
+        FakeImap.folders["INBOX"][0] = header(now - timedelta(hours=50), "Re: Branding for Max", "Max <max@max.io>",
+                                              "ar@thenovatek.com", "<x@max.io>", "Content-Type: text/plain\r\n") + (
+            b"Thanks! We manage all applications through Upwork, please keep enquiries within the platform.\r\n\r\n"
+            b"On Mon, Ray Reid wrote:\r\n> our pitch\r\n")
+        fu.run_cycle()
+        max_lead = fu._db("SELECT * FROM followup_leads WHERE email = 'max@max.io'", (), "one")
+        self.assertEqual((max_lead["state"], fu.lead_stage(dict(max_lead))), ("replied", "elsewhere"))
+        self.assertIn("elsewhere", fu.STAGE_KEYS)
+        # an ordinary reply still lands in Replied
+        self.assertFalse(fu.OTHER_CHANNEL.search("Sounds good, can you send a quote?"))
+
     def test_deal_board(self):
         fu.run_cycle()
         lead = lambda e: fu._db("SELECT * FROM followup_leads WHERE email = ?", (e,), "one")

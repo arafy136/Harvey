@@ -147,9 +147,9 @@ function renderBoard() {
     </section>`;
   }).join("");
   const per = Object.fromEntries(stages.map((st) => [st.key, on.filter((l) => l.stage === st.key).length]));
-  const open = on.length - (per.won || 0) - (per.lost || 0);
+  const open = on.length - (per.won || 0) - (per.lost || 0) - (per.elsewhere || 0);
   view("#sl-board-stats").html = on.length
-    ? `<span>On the board<b>${on.length}</b></span><span>Open deals<b>${open}</b></span><span>Calls booked<b>${per.call || 0}</b></span><span>Proposals out<b>${per.proposal || 0}</b></span><span>Won<b>${per.won || 0}</b></span>`
+    ? `<span>On the board<b>${on.length}</b></span><span>Open deals<b>${open}</b></span><span>Want Upwork / other channel<b>${per.elsewhere || 0}</b></span><span>Calls booked<b>${per.call || 0}</b></span><span>Proposals out<b>${per.proposal || 0}</b></span><span>Won<b>${per.won || 0}</b></span>`
     : "<span>Nobody has replied yet. Replies land here by themselves.</span>";
   const off = d.leads.filter((l) => l.lead_id && !l.stage).map((l) => [l.lead_id, slName(l).title]);
   document.querySelector("#sl-board-add").innerHTML = '<option value="">Choose a lead…</option>' +
