@@ -125,6 +125,7 @@ class FollowupTests(unittest.TestCase):
         mock.patch.object(fu.integration_service, "_open_smtp_connection", side_effect=lambda *a, **k: FakeSmtp()).start()
         mock.patch.object(fu, "_in_window", return_value=True).start()
         mock.patch.object(fu, "_signature_for", return_value=None).start()
+        mock.patch.object(fu, "_autoconfig", return_value=None).start()
         self.addCleanup(mock.patch.stopall)
         FakeImap.appended, FakeSmtp.sent = [], []
         fu.TARGET_CACHE.clear()
@@ -479,6 +480,76 @@ class FollowupTests(unittest.TestCase):
                 fu._ai_brief("x")
         self.assertIn("Gemini is switched off.", str(caught.exception))
         fu.SUMMARY_JOBS.clear()
+
+    def test_staff_work_their_own_leads_and_mailbox(self):
+        from datetime import date
+        from app.services import auth_service
+        ali = auth_service.create_user("ali@nova.test", "a-long-password-2", role="sales", name="Ali")
+        now = datetime.now(timezone.utc)
+        # Ali connects his own mailbox; Harvey finds the server itself, trying the next guess when one fails
+        tried = []
+        def connect(config, password):
+            tried.append(config["imap_host"])
+            if config["imap_host"] == "mail.nova.test":
+                raise OSError("no such host")
+        with mock.patch.object(fu.integration_service, "_test_cpanel_connection", side_effect=connect), \
+             mock.patch.object(fu, "_autoconfig", return_value=("imap.nova-mail.test", 993, "smtp.nova-mail.test", 465)):
+            fu.add_mailbox("ali@nova.test", "pw", sender_name="Ali", owner_id=ali.id, signature_html="<p>Ali<script>x()</script></p>")
+        self.assertEqual(tried, ["mail.nova.test", "imap.nova-mail.test"])
+        box = fu._db("SELECT * FROM followup_mailboxes WHERE address = 'ali@nova.test'", (), "one")
+        self.assertEqual((box["owner_id"], box["imap_host"], box["signature_html"]), (ali.id, "imap.nova-mail.test", "<p>Ali</p>"))
+        with self.assertRaises(fu.FollowupError):
+            fu.add_mailbox("ali@nova.test", "pw")                       # someone else's mailbox
+        self.assertEqual([m["address"] for m in fu.list_mailboxes(ali.id)], ["ali@nova.test"])
+        # his leads live in Harvey: no sheet
+        result = fu.add_native_lead(ali.id, {"Company": "Sun Bakery", "Client Name": "Sue", "Email": "sue@sun.test",
+                                             "Job Type": "Website", "Website": "https://sun.test"})
+        self.assertEqual(result["email"], "sue@sun.test")
+        nomail = fu.add_native_lead(ali.id, {"Company": "No Mail Co", "Contact": "+1 555 0100"})
+        self.assertEqual(nomail["email"], "")
+        with self.assertRaises(fu.FollowupError):
+            fu.add_native_lead(ali.id, {"Email": "anna@bakery.co"})       # already the owner's lead
+        sue = fu._db("SELECT * FROM followup_leads WHERE email = 'sue@sun.test'", (), "one")
+        self.assertEqual((sue["owner_id"], sue["source"], sue["state"]), (ali.id, "harvey", "not_emailed"))
+        # Ali emails Sue from Outlook: Harvey finds it in his mailbox, not the owner's
+        FakeImap.folders["INBOX.Sent"].append(header(now - timedelta(hours=30), "Website for Sun Bakery",
+                                                     "Ali <ali@nova.test>", "sue@sun.test", "<s1@nova.test>"))
+        fu.run_cycle()
+        sue = fu._db("SELECT * FROM followup_leads WHERE email = 'sue@sun.test'", (), "one")
+        self.assertEqual((sue["mailbox_id"], sue["state"]), (box["id"], "due"))
+        anna = fu._db("SELECT * FROM followup_leads WHERE email = 'anna@bakery.co'", (), "one")
+        self.assertNotEqual(anna["mailbox_id"], box["id"])               # the owner's lead stays in the owner's mailbox
+        # each person sees their own follow-ups; the owner sees everyone's
+        theirs = fu.queue(owner=ali.id)
+        self.assertTrue(theirs and all(q["owner_id"] == ali.id for q in theirs))
+        self.assertGreater(len(fu.queue(owner=fu.ALL)), len(theirs))
+        item = theirs[0]["id"]
+        self.assertEqual(fu.item_owner(item), ali.id)
+        # the email found later goes in
+        no_mail_id = fu._db("SELECT id FROM followup_leads WHERE company = 'No Mail Co'", (), "one")["id"]
+        fu.edit_native_lead(no_mail_id, {"Email": "hi@nomail.test"})
+        self.assertEqual(fu._db("SELECT email, state FROM followup_leads WHERE id = ?", (no_mail_id,), "one")["state"], "not_emailed")
+        # his board and table: only his leads, under the usual columns
+        board = fu.board_for(ali)
+        self.assertEqual(sorted(l["values"].get("Company", "") for l in board["leads"]), ["No Mail Co", "Sun Bakery"])
+        self.assertIn("Email", board["columns"])
+        everyone = fu.all_leads(refresh=True)
+        sun = next(l for l in everyone["leads"] if l["values"].get("Company") == "Sun Bakery")
+        self.assertEqual((sun["owner_name"], sun["emails"][0]["kind"]), ("Ali", "First email"))
+        # his own goal counts the leads he added; the owner's counts the sheet
+        today = datetime.now().date()
+        self.assertEqual(fu.month_goal(owner=ali.id, today=today)["found"], 2)
+        # his board order is his own
+        self.assertEqual(fu.set_board_columns(ali.id, ["won", "replied"])[:3], ["won", "replied", "elsewhere"])
+        self.assertEqual(fu.board_columns(9999)[0], "replied")
+        fu.set_card_order([no_mail_id, sue["id"]])
+        self.assertEqual(fu._db("SELECT board_pos FROM followup_leads WHERE id = ?", (sue["id"],), "one")["board_pos"], 1.0)
+        # what the owner sees about Ali
+        ali_stats = next(p for p in fu.team_stats()["people"] if p["id"] == ali.id)
+        self.assertEqual((ali_stats["leads_added"], ali_stats["first_emails"], ali_stats["mailboxes"]), (2, 1, ["ali@nova.test"]))
+        self.assertEqual(ali_stats["recent"][0]["email"], "sue@sun.test")
+        self.assertTrue(fu.can_work(ali, sue["id"]))
+        self.assertFalse(fu.can_work(ali, anna["id"]))
 
     def test_deal_board(self):
         fu.run_cycle()

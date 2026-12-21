@@ -32,11 +32,13 @@ class MailboxIn(Strict):
     imap_port: int = Field(default=993, ge=1, le=65535)
     smtp_host: str = Field(default="", max_length=255)
     smtp_port: int = Field(default=465, ge=1, le=65535)
+    signature_html: str | None = Field(default=None, max_length=20000)
 
 
 class MailboxPatch(Strict):
     enabled: bool | None = None
     sender_name: str | None = Field(default=None, max_length=80)
+    signature_html: str | None = Field(default=None, max_length=20000)
 
 
 class SheetIn(Strict):
@@ -71,33 +73,61 @@ class ItemPatch(Strict):
     body: str | None = Field(default=None, max_length=8000)
 
 
+def _item_mine(principal, item_id):
+    if followups.is_admin(principal.user):
+        return
+    try:
+        owner = followups.item_owner(item_id)
+    except ValueError as error:
+        _fail(error)
+    if owner != principal.user.id:
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This follow-up is not yours.")
+
+
 def _fail(error):
     raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(error)) from None
 
 
+def _who(principal):
+    return followups.mine(principal.user)
+
+
+def _sees(principal):
+    return followups.view_of(principal.user)
+
+
 @router.get("")
-def overview(principal: SessionPrincipal = OPERATE):
-    return {"settings": followups.settings(), "mailboxes": followups.list_mailboxes(),
-            "queue": followups.queue(limit=100), "leads": followups.leads()}
+def overview(principal: SessionPrincipal = WORK):
+    current = followups.settings()
+    if not followups.is_admin(principal.user):
+        current = {k: current[k] for k in ("enabled", "mode", "waits", "send_start_hour", "send_end_hour",
+                                           "daily_target", "monthly_target", "max_followups") if k in current}
+    return {"settings": current, "mailboxes": followups.list_mailboxes(_sees(principal)),
+            "queue": followups.queue(limit=100, owner=_sees(principal)), "leads": followups.leads(owner=_sees(principal)),
+            "me": {"admin": followups.is_admin(principal.user)}}
 
 
 @router.get("/daily")
-def daily(refresh: bool = False, principal: SessionPrincipal = OPERATE):
-    return followups.daily_brief(refresh=refresh)
+def daily(refresh: bool = False, principal: SessionPrincipal = WORK):
+    return followups.daily_brief(refresh=refresh, owner=_who(principal))
 
 
 @router.post("/mailboxes")
-def add_mailbox(payload: MailboxIn, principal: SessionPrincipal = OUTREACH):
+def add_mailbox(payload: MailboxIn, principal: SessionPrincipal = WORK):
     try:
-        return followups.add_mailbox(**payload.model_dump())
+        followups.add_mailbox(**payload.model_dump(), owner_id=_who(principal))
+        return followups.list_mailboxes(_sees(principal))
     except ValueError as error:
         _fail(error)
 
 
 @router.patch("/mailboxes/{mailbox_id}")
-def patch_mailbox(mailbox_id: int, payload: MailboxPatch, principal: SessionPrincipal = OUTREACH):
+def patch_mailbox(mailbox_id: int, payload: MailboxPatch, principal: SessionPrincipal = WORK):
     try:
-        return followups.set_mailbox(mailbox_id, **payload.model_dump())
+        if not followups.is_admin(principal.user) and followups.mailbox_owner(mailbox_id) != principal.user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="That mailbox is not yours.")
+        followups.set_mailbox(mailbox_id, **payload.model_dump())
+        return followups.list_mailboxes(_sees(principal))
     except ValueError as error:
         _fail(error)
 
@@ -128,28 +158,55 @@ def read_sheet(principal: SessionPrincipal = OPERATE):
 
 
 @router.get("/target")
-def target(refresh: bool = False, principal: SessionPrincipal = OPERATE):
-    return followups.today_target(refresh=refresh)
+def target(refresh: bool = False, principal: SessionPrincipal = WORK):
+    return followups.today_target(refresh=refresh, owner=_who(principal))
 
 
 @router.get("/live")
-def live(principal: SessionPrincipal = OPERATE):
+def live(principal: SessionPrincipal = WORK):
     """What is new in the Sent folders since the last look (emails sent from Outlook show up here)."""
     result = followups.watch_sent()
-    return {**result, "target": followups.today_target() if result.get("new_emails") else None}
+    return {**result, "target": followups.today_target(owner=_who(principal)) if result.get("new_emails") else None}
 
 
 @router.get("/all-leads")
 def all_leads(refresh: bool = False, principal: SessionPrincipal = OPERATE):
     try:
-        return followups.all_leads(refresh=refresh)
+        return {**followups.all_leads(refresh=refresh), "column_order": followups.board_columns(principal.user.id)}
     except ValueError as error:
         _fail(error)
 
 
 @router.get("/goal")
-def goal(refresh: bool = False, principal: SessionPrincipal = OPERATE):
-    return followups.month_goal(refresh=refresh)
+def goal(refresh: bool = False, principal: SessionPrincipal = WORK):
+    return followups.month_goal(refresh=refresh, owner=_who(principal))
+
+
+@router.get("/my-form")
+def my_form(principal: SessionPrincipal = WORK):
+    """The new-lead form for leads kept in Harvey (staff have no Google Sheet)."""
+    return followups.native_form()
+
+
+@router.post("/my-leads")
+def add_my_lead(payload: LeadIn, principal: SessionPrincipal = WORK):
+    if followups.is_admin(principal.user):
+        _fail("Your leads go in your Google Sheet. This form is for staff.")
+    try:
+        return followups.add_native_lead(principal.user.id, payload.values)
+    except ValueError as error:
+        _fail(error)
+
+
+@router.patch("/my-leads/{lead_id}")
+def edit_my_lead(lead_id: int, payload: LeadEdit, principal: SessionPrincipal = WORK):
+    try:
+        owner = followups.lead_owner(lead_id)
+        if not followups.is_admin(principal.user) and owner["owner_id"] != principal.user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This lead is not yours.")
+        return followups.edit_native_lead(lead_id, payload.values)
+    except ValueError as error:
+        _fail(error)
 
 
 @router.get("/sheet/form")
@@ -194,7 +251,8 @@ def run_now(principal: SessionPrincipal = OUTREACH):
 
 
 @router.post("/queue/{item_id}/approve")
-def approve(item_id: int, now: bool = True, principal: SessionPrincipal = OUTREACH):
+def approve(item_id: int, now: bool = True, principal: SessionPrincipal = WORK):
+    _item_mine(principal, item_id)
     try:
         return followups.approve(item_id, now=now)
     except ValueError as error:
@@ -202,7 +260,8 @@ def approve(item_id: int, now: bool = True, principal: SessionPrincipal = OUTREA
 
 
 @router.post("/queue/{item_id}/skip")
-def skip(item_id: int, principal: SessionPrincipal = OUTREACH):
+def skip(item_id: int, principal: SessionPrincipal = WORK):
+    _item_mine(principal, item_id)
     try:
         return followups.skip_item(item_id)
     except ValueError as error:
@@ -210,7 +269,8 @@ def skip(item_id: int, principal: SessionPrincipal = OUTREACH):
 
 
 @router.patch("/queue/{item_id}")
-def edit(item_id: int, payload: ItemPatch, principal: SessionPrincipal = OUTREACH):
+def edit(item_id: int, payload: ItemPatch, principal: SessionPrincipal = WORK):
+    _item_mine(principal, item_id)
     try:
         return followups.edit_item(item_id, **payload.model_dump())
     except ValueError as error:
@@ -246,9 +306,35 @@ def board(refresh: bool = False, principal: SessionPrincipal = WORK):
     try:
         if refresh:
             followups.LEADS_CACHE.clear()
-        return followups.board_for(principal.user)
+        return {**followups.board_for(principal.user), "column_order": followups.board_columns(principal.user.id)}
     except ValueError as error:
         _fail(error)
+
+
+class ColumnsIn(Strict):
+    columns: list[str] = Field(max_length=20)
+
+
+@router.put("/board/columns")
+def save_columns(payload: ColumnsIn, principal: SessionPrincipal = WORK):
+    return {"column_order": followups.set_board_columns(principal.user.id, payload.columns)}
+
+
+class OrderIn(Strict):
+    lead_ids: list[int] = Field(max_length=500)
+
+
+@router.put("/board/order")
+def save_order(payload: OrderIn, principal: SessionPrincipal = WORK):
+    for lead_id in payload.lead_ids:
+        _mine(principal, lead_id)
+    followups.set_card_order(payload.lead_ids)
+    return {"ok": True}
+
+
+@router.get("/team/stats")
+def stats(principal: SessionPrincipal = OUTREACH):
+    return followups.team_stats()
 
 
 class AssignIn(Strict):
@@ -302,6 +388,7 @@ def meeting(lead_id: int, payload: MeetingIn, principal: SessionPrincipal = WORK
 
 
 @router.post("/leads/{lead_id}/stop")
-def stop(lead_id: int, principal: SessionPrincipal = OUTREACH):
+def stop(lead_id: int, principal: SessionPrincipal = WORK):
+    _mine(principal, lead_id)
     followups.stop_lead(lead_id)
     return {"ok": True}

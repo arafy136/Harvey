@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
-    <link rel="stylesheet" href="harvey-pro.css?v=13">
+    <link rel="stylesheet" href="harvey-pro.css?v=14">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1397,7 +1397,7 @@
               <small id="hm-goal-note" class="muted">Reading your sheet…</small>
             </div>
             <div class="hm-goal-stats" id="hm-goal-stats"></div>
-            <label class="hm-goal-edit">Monthly target<input id="hm-goal-input" type="number" min="1" max="5000"></label>
+            <label class="hm-goal-edit" data-admin-only>Monthly target<input id="hm-goal-input" type="number" min="1" max="5000"></label>
           </section>
           <section class="os-card hm-coach" id="hm-coach" aria-live="polite">
             <span class="hm-coach-mark" aria-hidden="true">H</span>
@@ -1407,7 +1407,7 @@
             <div class="fu-target-count"><small>New lead emails today</small><strong id="fu-target-number">–</strong><small id="fu-target-note" class="muted">Counting your Sent folders…</small></div>
             <div class="fu-target-bar" aria-hidden="true"><span id="fu-target-fill"></span></div>
             <div class="lh-row">
-              <label>Daily target<input id="fu-target-input" type="number" min="1" max="500"></label>
+              <label data-admin-only>Daily target<input id="fu-target-input" type="number" min="1" max="500"></label>
               <button type="button" class="button primary" id="fu-add-lead">+ New lead</button>
             </div>
           </section>
@@ -1442,6 +1442,7 @@
               <button type="button" data-sl-range="all">All</button>
             </div>
             <label class="sl-field">Day <input type="date" id="sl-day"></label>
+            <label class="sl-field" data-admin-only>Whose <select id="sl-who"><option value="">Everyone</option></select></label>
             <label class="sl-field sl-grow">Search <input type="search" id="sl-search" placeholder="Company, client, email…" autocomplete="off"></label>
             <label class="sl-field">Status <select id="sl-state"></select></label>
             <button type="button" class="button quiet" id="sl-refresh">Read sheet again</button>
@@ -1458,17 +1459,18 @@
           </section>
           </div>
           <div id="sl-team-view" hidden>
+            <section class="os-card sl-team-stats" id="sl-team-stats"></section>
             <div class="sl-team">
               <section class="os-card sl-team-list">
                 <header><div><p class="eyebrow">YOUR TEAM</p><h3>Who works your leads</h3>
-                  <p class="muted">Sales staff sign in with their own email and see only the leads you give them: the deal board, the emails, notes and meetings. Nothing else in Harvey.</p></div></header>
+                  <p class="muted">Sales staff sign in with their own email and work like you do: add leads (in Harvey, no Google Sheet), connect their own mailbox, approve their follow-ups, and run the deal board. They see only their own leads and the ones you give them; you see everyone's.</p></div></header>
                 <div id="sl-team-rows"><p class="empty-state">Loading your team…</p></div>
               </section>
               <form class="os-card sl-team-add" id="sl-team-form" autocomplete="off">
                 <p class="eyebrow">ADD A PERSON</p><h3>New staff account</h3>
                 <label>Name<input name="name" maxlength="80" required placeholder="e.g. Ali Khan"></label>
                 <label>Email (they sign in with it)<input name="email" type="email" maxlength="254" required></label>
-                <label>Role<select name="role"><option value="sales">Sales: only the leads given to them</option><option value="operator">Operator: reads business data</option></select></label>
+                <label>Role<select name="role"><option value="sales">Sales: their own leads, mailbox and follow-ups</option><option value="operator">Operator: reads business data</option></select></label>
                 <label>Password (at least 12 characters)<input name="password" type="password" minlength="12" maxlength="1024" required autocomplete="new-password"></label>
                 <p class="muted sl-team-hint">Give them the password yourself; they can't change it yet, you can set a new one here any time.</p>
                 <button class="button primary" type="submit">Create account</button>
@@ -1508,7 +1510,7 @@
           <p id="fu-message" class="form-message" role="status" hidden></p>
           <section class="os-card fu-status">
             <div><h3 id="fu-state">Follow-ups are off</h3><small id="fu-last" class="muted"></small></div>
-            <div class="lh-row">
+            <div class="lh-row" data-admin-only>
               <label class="fu-switch"><input type="checkbox" id="fu-enabled"> Agent on</label>
               <select id="fu-mode" aria-label="Sending mode"><option value="approve">I approve each one</option><option value="auto">Send automatically</option></select>
               <button type="button" class="button primary" id="fu-run">Check now</button>
@@ -1539,16 +1541,19 @@
               <form id="fu-mailbox-form" class="fu-form">
                 <label>Email address<input name="address" type="email" maxlength="254" required placeholder="ar@thenovatek.com"></label>
                 <label>Password <small>(kept in Windows Credential Manager, never in the database)</small><input name="password" type="password" maxlength="500" required autocomplete="new-password"></label>
-                <label>Default sender name <small>(used only when the first email had none)</small><input name="sender_name" maxlength="80" placeholder="Ray Reid"></label>
-                <details><summary>Server settings</summary>
-                  <div class="lh-row"><label>IMAP host<input name="imap_host" maxlength="255" placeholder="mail.yourdomain.com"></label><label>Port<input name="imap_port" type="number" value="993"></label></div>
-                  <div class="lh-row"><label>SMTP host<input name="smtp_host" maxlength="255" placeholder="mail.yourdomain.com"></label><label>Port<input name="smtp_port" type="number" value="465"></label></div>
+                <label>Your name as it shows on emails<input name="sender_name" maxlength="80" placeholder="Ray Reid"></label>
+                <label>Your email signature <small>(optional: in Outlook open a sent email, copy your signature and paste it here)</small>
+                  <div class="fu-signature" contenteditable="true" data-signature role="textbox" aria-multiline="true"></div></label>
+                <p class="muted fu-mail-help">Harvey finds the mail server by itself, the way Outlook's own setup does. Use the same mailbox you have in Outlook: what you send from Outlook shows up in Harvey within a minute. In Outlook classic set Send/Receive to every 1 minute (Ctrl+Alt+S).</p>
+                <details><summary>Server settings (only if Harvey can't find them)</summary>
+                  <div class="lh-row"><label>IMAP host<input name="imap_host" maxlength="255" placeholder="found by itself"></label><label>Port<input name="imap_port" type="number" value="993"></label></div>
+                  <div class="lh-row"><label>SMTP host<input name="smtp_host" maxlength="255" placeholder="found by itself"></label><label>Port<input name="smtp_port" type="number" value="465"></label></div>
                 </details>
                 <button type="submit" class="button">Check and add mailbox</button>
               </form>
             </section>
 
-            <section class="os-card">
+            <section class="os-card" data-admin-only>
               <header class="os-card-head"><h3>Google Sheet</h3><span id="fu-sheet-state" class="os-chip"></span></header>
               <ol class="fu-steps">
                 <li>Open your leads sheet → <strong>Extensions → Apps Script</strong>.</li>
@@ -1566,7 +1571,7 @@
             </section>
           </section>
 
-          <details class="os-card lh-settings">
+          <details class="os-card lh-settings" data-admin-only>
             <summary><h3>Timing and messages</h3></summary>
             <form id="fu-settings-form" class="fu-form">
               <div class="lh-row">
@@ -1974,13 +1979,13 @@
             </form>
           </dialog>
     </main>
-    <script src="app.js?v=team-20261221" defer></script>
+    <script src="app.js?v=team-20261221b" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
-    <script src="followups.js?v=16" defer></script>
-    <script src="sheet-leads.js?v=8" defer></script>
+    <script src="followups.js?v=17" defer></script>
+    <script src="sheet-leads.js?v=9" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

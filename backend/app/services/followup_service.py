@@ -115,8 +115,12 @@ def create_followup_tables(cursor):
             last_error TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
-    if "sent_seen" not in {row[1] for row in cursor.execute("PRAGMA table_info(followup_mailboxes)")}:
-        cursor.execute("ALTER TABLE followup_mailboxes ADD COLUMN sent_seen TEXT NOT NULL DEFAULT ''")
+    box_columns = {row[1] for row in cursor.execute("PRAGMA table_info(followup_mailboxes)")}
+    for column in ("sent_seen", "signature_html"):
+        if column not in box_columns:
+            cursor.execute(f"ALTER TABLE followup_mailboxes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    if "owner_id" not in box_columns:                       # NULL: the owner's (admin's) own mailbox
+        cursor.execute("ALTER TABLE followup_mailboxes ADD COLUMN owner_id INTEGER")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_leads (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -147,6 +151,23 @@ def create_followup_tables(cursor):
             cursor.execute(f"ALTER TABLE followup_leads ADD COLUMN {column} TEXT")
     if "assigned_to" not in have:
         cursor.execute("ALTER TABLE followup_leads ADD COLUMN assigned_to INTEGER")
+    if "owner_id" not in have:                              # NULL: the owner's (admin's) sheet lead
+        cursor.execute("ALTER TABLE followup_leads ADD COLUMN owner_id INTEGER")
+    if "source" not in have:                                # 'sheet' or 'harvey' (added in Harvey, no sheet)
+        cursor.execute("ALTER TABLE followup_leads ADD COLUMN source TEXT NOT NULL DEFAULT 'sheet'")
+    if "details" not in have:
+        cursor.execute("ALTER TABLE followup_leads ADD COLUMN details TEXT NOT NULL DEFAULT ''")
+    if "added_at" not in have:
+        cursor.execute("ALTER TABLE followup_leads ADD COLUMN added_at TEXT")
+    if "board_pos" not in have:
+        cursor.execute("ALTER TABLE followup_leads ADD COLUMN board_pos REAL")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS user_prefs (
+            user_id INTEGER NOT NULL,
+            key TEXT NOT NULL,
+            value TEXT NOT NULL DEFAULT '',
+            PRIMARY KEY (user_id, key)
+        )""")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_activity (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -217,6 +238,38 @@ def _iso(moment):
 
 def _parse(text):
     return datetime.strptime(text, "%Y-%m-%d %H:%M:%S").replace(tzinfo=timezone.utc) if text else None
+
+
+# ---------------------------------------------------------------- whose work: the owner (admin) and the staff
+
+ALL = "all"                       # every person's work (what an admin's lists show)
+NO_EMAIL = "@no-email.harvey"     # stands in for a lead added before its email was found
+
+
+def is_admin(user):
+    return user is None or str(getattr(user.role, "value", user.role)) == "admin"
+
+
+def mine(user):
+    """Whose own work this person does: None is the owner's (admin's) workspace, else the staff member's id."""
+    return None if is_admin(user) else user.id
+
+
+def view_of(user):
+    """What this person's lists show: an admin sees everyone's, staff only their own."""
+    return ALL if is_admin(user) else user.id
+
+
+def _own(owner, column="owner_id"):
+    if owner == ALL:
+        return "1 = 1", ()
+    if owner is None:
+        return f"{column} IS NULL", ()
+    return f"{column} = ?", (owner,)
+
+
+def _same_owner(a, b):
+    return (a.get("owner_id") or None) == (b.get("owner_id") or None)
 
 
 # ---------------------------------------------------------------- settings
@@ -307,39 +360,148 @@ def _mailbox_config(row):
             "smtp_host": row["smtp_host"], "smtp_port": row["smtp_port"]}
 
 
-def list_mailboxes():
-    return [dict(r) for r in _db("SELECT * FROM followup_mailboxes ORDER BY id", fetch="all")]
+def list_mailboxes(owner=ALL):
+    where, args = _own(owner, "m.owner_id")
+    rows = [dict(r) for r in _db(f"""SELECT m.*, u.display_name AS owner_name, u.email AS owner_email
+                                     FROM followup_mailboxes m LEFT JOIN users u ON u.id = m.owner_id
+                                     WHERE {where} ORDER BY m.owner_id IS NOT NULL, m.id""", args, "all")]
+    for row in rows:
+        row["has_signature"] = bool(row.get("signature_html"))
+        row.pop("signature_html", None)
+    return rows
 
 
-def add_mailbox(address, password, sender_name="", imap_host="", imap_port=993, smtp_host="", smtp_port=465):
+def _mailbox_rows(owner=ALL):
+    where, args = _own(owner)
+    return [dict(r) for r in _db(f"SELECT * FROM followup_mailboxes WHERE enabled = 1 AND {where} ORDER BY id", args, "all")]
+
+
+# Where the big mail services keep IMAP and SMTP. Anything else is looked up (Thunderbird's list of providers,
+# then the domain's own autoconfig file), and cPanel's usual mail.<domain> is tried last.
+KNOWN_MAIL = {
+    "gmail.com": ("imap.gmail.com", 993, "smtp.gmail.com", 465), "googlemail.com": ("imap.gmail.com", 993, "smtp.gmail.com", 465),
+    "yahoo.com": ("imap.mail.yahoo.com", 993, "smtp.mail.yahoo.com", 465),
+    "zoho.com": ("imap.zoho.com", 993, "smtp.zoho.com", 465), "icloud.com": ("imap.mail.me.com", 993, "smtp.mail.me.com", 587),
+    "outlook.com": ("outlook.office365.com", 993, "smtp-mail.outlook.com", 587),
+    "hotmail.com": ("outlook.office365.com", 993, "smtp-mail.outlook.com", 587),
+    "live.com": ("outlook.office365.com", 993, "smtp-mail.outlook.com", 587),
+}
+MAIL_HELP = {
+    "imap.gmail.com": "Gmail needs an app password: Google Account → Security → 2-Step Verification → App passwords.",
+    "outlook.office365.com": "Microsoft (Outlook.com / Microsoft 365) mailboxes no longer accept a plain password over IMAP; "
+                             "Harvey can't connect those yet. A company (cPanel) mailbox works.",
+    "imap.mail.yahoo.com": "Yahoo needs an app password from Account security.",
+}
+
+
+def _autoconfig(domain):
+    """Ask the public mail-settings lists for this domain's IMAP and SMTP servers."""
+    urls = [f"https://autoconfig.thunderbird.net/v1.1/{urllib.parse.quote(domain)}",
+            f"https://autoconfig.{domain}/mail/config-v1.1.xml"]
+    for url in urls:
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "HarveyMailSetup/1.0"}), timeout=6) as r:
+                text = r.read(200_000).decode("utf-8", "replace")
+        except Exception:
+            continue
+        servers = {}
+        for kind in ("incomingServer", "outgoingServer"):
+            for block in re.findall(rf'<{kind}\s+type="(imap|smtp)">(.*?)</{kind}>', text, re.S):
+                host = re.search(r"<hostname>([^<]+)</hostname>", block[1])
+                port = re.search(r"<port>(\d+)</port>", block[1])
+                if host and port and block[0] not in servers:
+                    servers[block[0]] = (host.group(1).replace("%EMAILDOMAIN%", domain).strip(), int(port.group(1)))
+        if "imap" in servers and "smtp" in servers:
+            return (servers["imap"][0], servers["imap"][1], servers["smtp"][0], servers["smtp"][1])
+    return None
+
+
+def mail_candidates(address):
+    """The server settings worth trying for this address, best guess first. The public lists are asked only
+    when the usual cPanel names don't work."""
+    domain = address.split("@", 1)[1].lower()
+    if domain in KNOWN_MAIL:
+        yield KNOWN_MAIL[domain]
+        return
+    tried = [(f"mail.{domain}", 993, f"mail.{domain}", 465)]
+    yield tried[0]
+    looked = _autoconfig(domain)
+    for option in ([looked] if looked else []) + [(domain, 993, domain, 465), (f"mail.{domain}", 993, f"mail.{domain}", 587)]:
+        if option not in tried:
+            tried.append(option)
+            yield option
+
+
+def add_mailbox(address, password, sender_name="", imap_host="", imap_port=993, smtp_host="", smtp_port=465,
+                owner_id=None, signature_html=None):
+    """Connect a mailbox. Without server names Harvey finds them itself (the way Outlook's own setup does) and
+    keeps the first that lets it sign in to both IMAP and SMTP."""
     address = str(address or "").strip().lower()
     if not EMAIL_RE.fullmatch(address):
         raise FollowupError("Enter the mailbox's full email address.")
     if not password:
         raise FollowupError("Enter the mailbox password.")
-    domain = address.split("@", 1)[1]
-    imap_host = integration_service._validate_host(imap_host or f"mail.{domain}", "IMAP host")
-    smtp_host = integration_service._validate_host(smtp_host or f"mail.{domain}", "SMTP host")
-    config = {"account_email": address, "imap_host": imap_host, "smtp_host": smtp_host,
-              "imap_port": integration_service._validate_port(imap_port, "IMAP port"),
-              "smtp_port": integration_service._validate_port(smtp_port, "SMTP port")}
-    try:
-        integration_service._test_cpanel_connection(config, password)
-    except Exception as error:
-        raise FollowupError(integration_service._safe_error(error)) from None
+    taken = _db("SELECT owner_id FROM followup_mailboxes WHERE address = ?", (address,), "one")
+    if taken and (taken["owner_id"] or None) != (owner_id or None):
+        raise FollowupError("Someone else on the team has already connected this mailbox.")
+    if imap_host or smtp_host:
+        domain = address.split("@", 1)[1]
+        candidates = [(imap_host or f"mail.{domain}", imap_port, smtp_host or imap_host or f"mail.{domain}", smtp_port)]
+    else:
+        candidates = mail_candidates(address)
+    problem, config = "", None
+    for i_host, i_port, s_host, s_port in candidates:
+        try:
+            trial = {"account_email": address,
+                     "imap_host": integration_service._validate_host(i_host, "IMAP host"),
+                     "smtp_host": integration_service._validate_host(s_host, "SMTP host"),
+                     "imap_port": integration_service._validate_port(i_port, "IMAP port"),
+                     "smtp_port": integration_service._validate_port(s_port, "SMTP port")}
+            integration_service._test_cpanel_connection(trial, password)
+            config = trial
+            break
+        except Exception as error:
+            text = integration_service._safe_error(error) if not isinstance(error, ValueError) else str(error)
+            hint = MAIL_HELP.get(i_host, "")
+            if not problem or re.search(r"auth|login|password|credential", text, re.I):
+                problem = f"{text} {hint}".strip()
+    if not config:
+        raise FollowupError(problem or "Harvey could not reach this mailbox. Check the address and password.")
     keyring.set_password(MAILBOX_SECRET, address, password)
-    _db("""INSERT INTO followup_mailboxes (address, sender_name, imap_host, imap_port, smtp_host, smtp_port)
-           VALUES (?, ?, ?, ?, ?, ?)
+    _db("""INSERT INTO followup_mailboxes (address, sender_name, imap_host, imap_port, smtp_host, smtp_port, owner_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?)
            ON CONFLICT(address) DO UPDATE SET sender_name = excluded.sender_name, imap_host = excluded.imap_host,
              imap_port = excluded.imap_port, smtp_host = excluded.smtp_host, smtp_port = excluded.smtp_port,
              enabled = 1, status = 'connected', last_error = ''""",
-        (address, str(sender_name or "").strip()[:80], imap_host, config["imap_port"], smtp_host, config["smtp_port"]))
-    return list_mailboxes()
+        (address, str(sender_name or "").strip()[:80], config["imap_host"], config["imap_port"], config["smtp_host"],
+         config["smtp_port"], owner_id))
+    if signature_html is not None:
+        _db("UPDATE followup_mailboxes SET signature_html = ? WHERE address = ?", (_clean_signature(signature_html), address))
+    return list_mailboxes(owner_id if owner_id else ALL)
 
 
-def set_mailbox(mailbox_id, enabled=None, sender_name=None):
+def _clean_signature(html):
+    """A pasted signature: scripts and event handlers out, kept short."""
+    html = str(html or "").strip()[:20000]
+    html = re.sub(r"(?is)<(script|style|iframe|object)[^>]*>.*?</\1>", "", html)
+    html = re.sub(r"(?i)\son\w+\s*=\s*(\"[^\"]*\"|'[^']*'|[^\s>]+)", "", html)
+    if html and not re.search(r"<[a-z][^>]*>", html, re.I):
+        html = "<br>".join(html_lib.escape(line) for line in html.splitlines())
+    return html
+
+
+def mailbox_owner(mailbox_id):
+    row = _db("SELECT owner_id FROM followup_mailboxes WHERE id = ?", (mailbox_id,), "one")
+    if not row:
+        raise FollowupError("Mailbox not found.")
+    return row["owner_id"]
+
+
+def set_mailbox(mailbox_id, enabled=None, sender_name=None, signature_html=None):
     if not _db("SELECT 1 FROM followup_mailboxes WHERE id = ?", (mailbox_id,), "one"):
         raise FollowupError("Mailbox not found.")
+    if signature_html is not None:
+        _db("UPDATE followup_mailboxes SET signature_html = ? WHERE id = ?", (_clean_signature(signature_html), mailbox_id))
     if enabled is not None:
         _db("UPDATE followup_mailboxes SET enabled = ? WHERE id = ?", (1 if enabled else 0, mailbox_id))
     if sender_name is not None:
@@ -854,12 +1016,12 @@ def run_cycle(send=True):
             _upsert_sheet_leads(read_sheet()["leads"])
         except FollowupError as error:
             notes.append(str(error))
-    boxes = [m for m in list_mailboxes() if m["enabled"]]
+    boxes = _mailbox_rows(ALL)
     if not boxes:
         raise FollowupError("Add at least one mailbox for follow-ups.")
     leads = [dict(r) for r in _db("""SELECT * FROM followup_leads WHERE state NOT IN ('replied', 'done')
-                                     AND NOT (state = 'stopped' AND stop_reason IN ('owner', 'bounce', 'reply'))""",
-                                  fetch="all")]
+                                     AND NOT (state = 'stopped' AND stop_reason IN ('owner', 'bounce', 'reply'))
+                                     AND email NOT LIKE ?""", (f"%{NO_EMAIL}",), "all")]
     threads = {lead["id"]: [] for lead in leads}
     for box in boxes:
         try:
@@ -870,7 +1032,7 @@ def run_cycle(send=True):
             notes.append(f"{box['address']}: {message}")
             continue
         try:
-            for lead in leads:
+            for lead in [one for one in leads if _same_owner(one, box)]:   # each person's leads in their own mailboxes
                 found = _thread(box, client, lead["email"], _addresses(lead))
                 if found:
                     threads[lead["id"]].append(found)
@@ -994,14 +1156,14 @@ def _cancel(lead_id, why="They replied or asked to stop"):
 
 # ---------------------------------------------------------------- the queue
 
-def queue(status=None, limit=200):
-    sql = """SELECT q.*, l.name, l.company, l.state AS lead_state, m.address AS mailbox
+def queue(status=None, limit=200, owner=ALL):
+    where, args = _own(owner, "l.owner_id")
+    sql = f"""SELECT q.*, l.name, l.company, l.state AS lead_state, l.owner_id, m.address AS mailbox
              FROM followup_queue q JOIN followup_leads l ON l.id = q.lead_id
-             LEFT JOIN followup_mailboxes m ON m.id = q.mailbox_id"""
-    args = ()
+             LEFT JOIN followup_mailboxes m ON m.id = q.mailbox_id WHERE {where}"""
     if status:
-        sql += " WHERE q.status = ?"
-        args = (status,)
+        sql += " AND q.status = ?"
+        args = (*args, status)
     items = [dict(r) for r in _db(sql + " ORDER BY q.id DESC LIMIT ?", (*args, limit), "all")]
     if any(i["status"] == "approved" for i in items):
         at = next_send_time().strftime("%Y-%m-%dT%H:%M:%S")       # local time, when the next send happens
@@ -1011,17 +1173,28 @@ def queue(status=None, limit=200):
     return items
 
 
-def leads(limit=500):
-    rows = [dict(r) for r in _db("""SELECT l.*, m.address AS mailbox FROM followup_leads l
-                                    LEFT JOIN followup_mailboxes m ON m.id = l.mailbox_id
-                                    ORDER BY COALESCE(l.last_sent_at, l.updated_at) DESC LIMIT ?""", (limit,), "all")]
+def leads(limit=500, owner=ALL):
+    where, args = _own(owner, "l.owner_id")
+    rows = [dict(r) for r in _db(f"""SELECT l.*, m.address AS mailbox FROM followup_leads l
+                                    LEFT JOIN followup_mailboxes m ON m.id = l.mailbox_id WHERE {where}
+                                    ORDER BY COALESCE(l.last_sent_at, l.updated_at) DESC LIMIT ?""", (*args, limit), "all")]
     current = settings()
     for row in rows:
         last = _parse(row["last_sent_at"])
         step = max(1, row["sent_count"] or 1)
         row["next_at"] = _iso(last + timedelta(hours=wait_for(current, step))) \
             if last and row["state"] in ("waiting", "due") else None
+        if row["email"].endswith(NO_EMAIL):                 # a Harvey lead still without an address
+            row.update(email="", state="no_email")
     return rows
+
+
+def item_owner(item_id):
+    row = _db("""SELECT l.owner_id FROM followup_queue q JOIN followup_leads l ON l.id = q.lead_id WHERE q.id = ?""",
+              (item_id,), "one")
+    if not row:
+        raise FollowupError("That follow-up is gone.")
+    return row["owner_id"]
 
 
 def edit_item(item_id, subject=None, body=None):
@@ -1155,7 +1328,7 @@ def set_stage(lead_id, stage, note=None, by=None):
 def _recheck(lead_id):
     """Look one lead up again in every mailbox and set its state from what the threads show."""
     lead = dict(_db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one"))
-    boxes = [m for m in list_mailboxes() if m["enabled"]]
+    boxes = [m for m in _mailbox_rows(ALL) if _same_owner(m, lead)]
     clients = {}
     try:
         for box in boxes:
@@ -1185,7 +1358,7 @@ def conversation(lead_id):
     wanted = {a.lower() for a in addresses}
     senders = list(addresses) + sorted({a.split("@", 1)[1] for a in addresses} - FREE_MAIL)
     found = {}
-    for box in [m for m in list_mailboxes() if m["enabled"]]:
+    for box in [m for m in _mailbox_rows(ALL) if _same_owner(m, lead)]:
         try:
             client = _open_imap(box)
         except Exception:
@@ -1448,8 +1621,8 @@ def can_work(user, lead_id):
     """An admin works every lead; anyone else only the leads given to them."""
     if user is None or str(getattr(user.role, "value", user.role)) == "admin":
         return True
-    row = _db("SELECT assigned_to FROM followup_leads WHERE id = ?", (lead_id,), "one")
-    return bool(row) and row["assigned_to"] == user.id
+    row = _db("SELECT assigned_to, owner_id FROM followup_leads WHERE id = ?", (lead_id,), "one")
+    return bool(row) and user.id in (row["assigned_to"], row["owner_id"])
 
 
 def log_activity(lead_id, user, kind, text):
@@ -1519,8 +1692,179 @@ def board_for(user):
     data = all_leads()
     if str(getattr(user.role, "value", user.role)) == "admin":
         return data
-    mine = [lead for lead in data["leads"] if lead["lead_id"] and lead["assigned_to"] == user.id]
-    return {**data, "leads": mine}
+    mine = [lead for lead in data["leads"] if lead["lead_id"] and user.id in (lead["assigned_to"], lead.get("owner_id"))]
+    columns = [c for c in data["columns"] if any(c in lead["values"] for lead in mine)] or \
+        list(_native_columns(data["columns"]).values())
+    return {**data, "leads": mine, "columns": columns, "sheet": ""}
+
+
+# ---------------------------------------------------------------- leads added in Harvey (no Google Sheet)
+
+NATIVE_FIELDS = [
+    # key, label, kind, the sheet columns it lines up with
+    ("company", "Company", "text", r"company|business"),
+    ("client", "Client Name", "text", r"client name|^name$|contact name"),
+    ("email", "Email", "email", r"e-?mail"),
+    ("phone", "Contact", "phone", r"^(?!.*name).*(contact|phone|mobile|whats ?app|cell)"),
+    ("job_type", "Job Type", "list", r"^job( ?type)?$"),
+    ("website", "Website", "url", r"web ?site"),
+    ("job_post", "Job Post", "url", r"job ?post|post link"),
+    ("notes", "Notes", "text", r"note|remark"),
+]
+
+
+def _native_columns(columns):
+    """Which column each Harvey-lead field shows under: the sheet's own heading when there is one."""
+    mapping = {}
+    for key, label, _kind, pattern in NATIVE_FIELDS:
+        mapping[key] = next((c for c in columns if re.search(pattern, str(c).strip(), re.I)), label)
+    return mapping
+
+
+def native_form():
+    """The new-lead form for leads kept in Harvey: the same shape as the sheet's form."""
+    fields = [{"header": label, "label": label, "kind": kind,
+               "choices": HARVEY_JOB_TYPES if key == "job_type" else [], "strict": False}
+              for key, label, kind, _ in NATIVE_FIELDS]
+    return {"sheet": "", "native": True, "fields": fields, "today": datetime.now().strftime("%m/%d/%Y")}
+
+
+def _native_clean(values):
+    by_label = {label: key for key, label, *_ in NATIVE_FIELDS}
+    clean = {}
+    for label, value in (values or {}).items():
+        key = by_label.get(label)
+        if key:
+            clean[key] = re.sub(r"\s+", " ", str(value or "")).strip()[:500]
+    typed = clean.get("email", "")
+    found = list(dict.fromkeys(a.lower() for a in EMAIL_RE.findall(typed)))
+    if typed and not found:
+        raise FollowupError(f"'{typed[:60]}' does not look like an email address.")
+    return clean, found
+
+
+def _email_taken(addresses, but=None):
+    for address in addresses:
+        row = _db("""SELECT l.id, l.owner_id, u.display_name, u.email AS user_email FROM followup_leads l
+                     LEFT JOIN users u ON u.id = l.owner_id WHERE (l.email = ? OR l.other_emails LIKE ?) AND l.id != ?""",
+                  (address, f'%"{address}"%', but or 0), "one")
+        if row:
+            who = row["display_name"] or (row["user_email"] or "").split("@")[0] if row["owner_id"] else "the owner's sheet"
+            raise FollowupError(f"{address} is already a lead ({who}).")
+
+
+def add_native_lead(owner_id, values):
+    """A staff member's new lead, kept in Harvey: no Google Sheet involved."""
+    clean, found = _native_clean(values)
+    if not any(v for k, v in clean.items()):
+        raise FollowupError("Fill in at least one detail: a name, company, phone, link or email.")
+    _email_taken(found)
+    email = found[0] if found else f"{secrets.token_hex(6)}{NO_EMAIL}"
+    _db("""INSERT INTO followup_leads (email, name, company, other_emails, owner_id, source, details, added_at, state)
+           VALUES (?, ?, ?, ?, ?, 'harvey', ?, ?, ?)""",
+        (email, clean.get("client", "")[:120], clean.get("company", "")[:160], json.dumps(found[1:5]), owner_id,
+         json.dumps(clean), _iso(_now()), "not_emailed" if found else "new"))
+    LEADS_CACHE.clear()
+    GOAL_CACHE.clear()
+    label = found[0] if found else (clean.get("company") or clean.get("client") or next(v for v in clean.values() if v))
+    return {"row": None, "email": found[0] if found else "", "label": label[:80]}
+
+
+def edit_native_lead(lead_id, values):
+    lead = _db("SELECT * FROM followup_leads WHERE id = ? AND source = 'harvey'", (lead_id,), "one")
+    if not lead:
+        raise FollowupError("Lead not found.")
+    lead = dict(lead)
+    clean, found = _native_clean(values)
+    try:
+        details = json.loads(lead.get("details") or "{}")
+    except ValueError:
+        details = {}
+    details.update(clean)
+    _email_taken(found, but=lead_id)
+    changes = {"details": json.dumps(details), "name": details.get("client", "")[:120], "company": details.get("company", "")[:160]}
+    if "email" in clean:
+        if found and lead["email"].endswith(NO_EMAIL):
+            changes.update(email=found[0], other_emails=json.dumps(found[1:5]), state="not_emailed")
+        elif found:
+            keep = [lead["email"]] if not lead["email"].endswith(NO_EMAIL) else []
+            changes["other_emails"] = json.dumps([a for a in found if a not in keep][:5])
+            if lead["email"] not in found and not lead["first_sent_at"]:
+                changes.update(email=found[0], other_emails=json.dumps(found[1:5]))
+    _set_lead(lead_id, **changes)
+    LEADS_CACHE.clear()
+    return {"row": None, "email": found[0] if found else "", "label": (details.get("company") or details.get("client") or "Lead")[:80],
+            "changed_cells": len(clean)}
+
+
+def lead_owner(lead_id):
+    row = _db("SELECT owner_id, assigned_to FROM followup_leads WHERE id = ?", (lead_id,), "one")
+    if not row:
+        raise FollowupError("Lead not found.")
+    return dict(row)
+
+
+# ---------------------------------------------------------------- the board's order, each person's own
+
+def board_columns(user_id):
+    row = _db("SELECT value FROM user_prefs WHERE user_id = ? AND key = 'board_columns'", (user_id,), "one")
+    try:
+        saved = json.loads(row["value"]) if row else []
+    except ValueError:
+        saved = []
+    keys = [k for k in saved if k in STAGE_KEYS]
+    return keys + [k for k in STAGE_KEYS if k not in keys]
+
+
+def set_board_columns(user_id, keys):
+    keys = [k for k in dict.fromkeys(keys or []) if k in STAGE_KEYS]
+    _db("""INSERT INTO user_prefs (user_id, key, value) VALUES (?, 'board_columns', ?)
+           ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value""", (user_id, json.dumps(keys)))
+    return board_columns(user_id)
+
+
+def set_card_order(lead_ids):
+    """The cards of one column, top to bottom."""
+    for position, lead_id in enumerate(lead_ids):
+        _set_lead(int(lead_id), board_pos=float(position))
+    LEADS_CACHE.clear()
+
+
+# ---------------------------------------------------------------- what each person did (for the owner)
+
+def team_stats(today=None):
+    today = today or datetime.now().date()
+    month_start = datetime.combine(today.replace(day=1), datetime.min.time()).astimezone()
+    since = _iso(month_start)
+    out = []
+    for person in team():
+        owner = None if person["role"] == "admin" else person["id"]
+        where, args = _own(owner, "l.owner_id")
+        mine_or_given = f"({where} OR l.assigned_to = ?)"
+        given = (*args, person["id"])
+        if owner is None:
+            try:
+                added = sum(1 for d in _lead_dates() if d.year == today.year and d.month == today.month)
+            except FollowupError:
+                added = 0
+        else:
+            added = sum(1 for d in _added_dates(owner) if d.year == today.year and d.month == today.month)
+        one = lambda sql, extra=(): _db(sql, extra, "one")["n"]
+        first_emails = one(f"SELECT COUNT(*) AS n FROM followup_leads l WHERE {where} AND first_sent_at >= ?", (*args, since))
+        followups_sent = one(f"""SELECT COUNT(*) AS n FROM followup_queue q JOIN followup_leads l ON l.id = q.lead_id
+                                 WHERE {where} AND q.status = 'sent' AND q.sent_at >= ?""", (*args, since))
+        replies = one(f"SELECT COUNT(*) AS n FROM followup_leads l WHERE {mine_or_given} AND replied_at >= ?", (*given, since))
+        board = [dict(r) for r in _db(f"SELECT * FROM followup_leads l WHERE {mine_or_given} AND stage NOT IN ('', 'off')", given, "all")]
+        meetings = one(f"SELECT COUNT(*) AS n FROM followup_leads l WHERE {mine_or_given} AND next_meeting_at >= ?", (*given, _iso(_now())))
+        recent = [dict(r) for r in _db(f"""SELECT l.id, l.name, l.company, l.email, l.first_sent_at, l.sent_count, l.state, m.address AS mailbox
+                                           FROM followup_leads l LEFT JOIN followup_mailboxes m ON m.id = l.mailbox_id
+                                           WHERE {where} AND l.first_sent_at IS NOT NULL ORDER BY l.first_sent_at DESC LIMIT 8""", args, "all")]
+        out.append({**person, "leads_added": added, "first_emails": first_emails, "followups_sent": followups_sent,
+                    "replies": replies, "on_board": sum(1 for b in board if b["stage"] not in ("won", "lost")),
+                    "won": sum(1 for b in board if b["stage"] == "won"), "meetings": meetings,
+                    "mailboxes": [m["address"] for m in list_mailboxes(owner)], "recent": recent,
+                    "target_today": (TARGET_CACHE.get("value" if owner is None else f"value:{owner}") or {}).get("sent")})
+    return {"month": today.strftime("%B %Y"), "people": out}
 
 
 def stop_lead(lead_id):
@@ -1793,7 +2137,8 @@ def _reply_message(box, item, original, to_all, cc_all):
     message["In-Reply-To"] = item["in_reply_to"]
     message["References"] = item["references_hdr"] or item["in_reply_to"]
 
-    signature = _signature_for(box["address"])
+    pasted = box["signature_html"] if "signature_html" in box.keys() else ""
+    signature = {"name": "pasted", "html": pasted, "images": []} if pasted else _signature_for(box["address"])
     old_html_part = original.get_body(("html",))
     old_text_part = original.get_body(("plain",))
     old_html = old_html_part.get_content() if old_html_part else ""
@@ -1913,11 +2258,11 @@ def write_back():
 
 # ---------------------------------------------------------------- the daily brief
 
-def _sent_on(day):
-    """How many emails left the owner's mailboxes on this local day (all of them, not only Harvey's)."""
+def _sent_on(day, owner=None):
+    """How many emails left this person's mailboxes on this local day (all of them, not only Harvey's)."""
     total, per_box, problems = 0, {}, []
     stamp = day.strftime("%d-%b-%Y")
-    for box in [m for m in list_mailboxes() if m["enabled"]]:
+    for box in _mailbox_rows(owner):
         try:
             client = _open_imap(box)
         except Exception as error:
@@ -1950,13 +2295,13 @@ def _target_level(sent, target):
     return "green" if share >= 1 else "yellow" if share >= 0.8 else "orange" if share >= 0.5 else "red"
 
 
-def _new_emails_on(day):
-    """First emails to new people that left the owner's mailboxes on this local day: not replies, not forwards,
+def _new_emails_on(day, owner=None):
+    """First emails to new people that left this person's mailboxes on this local day: not replies, not forwards,
     not follow-ups, and not only to our own colleagues."""
     total, per_box, problems = 0, {}, []
     stamp = day.strftime("%d-%b-%Y")
-    boxes = [m for m in list_mailboxes() if m["enabled"]]
-    own_domains = {m["address"].split("@", 1)[1].lower() for m in boxes}
+    boxes = _mailbox_rows(owner)
+    own_domains = {m["address"].split("@", 1)[1].lower() for m in _mailbox_rows(ALL)}
     fields = "(BODY.PEEK[HEADER.FIELDS (DATE SUBJECT TO CC IN-REPLY-TO)])"
     for box in boxes:
         try:
@@ -1997,15 +2342,17 @@ def _new_emails_on(day):
     return total, per_box, problems
 
 
-def today_target(refresh=False):
-    """Today's new-lead emails against the daily target (follow-ups are not counted). Checked at most every 5 minutes."""
+def today_target(refresh=False, owner=None):
+    """Today's new-lead emails against the daily target (follow-ups are not counted). Checked at most every 5 minutes.
+    Each person has their own count, from their own mailboxes."""
     target = int(settings().get("daily_target") or DEFAULT_TARGET)
     today = datetime.now().date()
-    cached = TARGET_CACHE.get("value")
-    if refresh or not cached or cached["date"] != today.isoformat() or time.time() - TARGET_CACHE.get("at", 0) > 300:
-        sent, per_box, problems = _new_emails_on(today)
+    key, at_key = ("value", "at") if owner is None else (f"value:{owner}", f"at:{owner}")
+    cached = TARGET_CACHE.get(key)
+    if refresh or not cached or cached["date"] != today.isoformat() or time.time() - TARGET_CACHE.get(at_key, 0) > 300:
+        sent, per_box, problems = _new_emails_on(today, owner)
         cached = {"date": today.isoformat(), "sent": sent, "by_mailbox": per_box, "problems": problems}
-        TARGET_CACHE.update(value=cached, at=time.time())
+        TARGET_CACHE[key], TARGET_CACHE[at_key] = cached, time.time()
     sent = cached["sent"]
     return {**cached, "target": target, "left": max(target - sent, 0), "level": _target_level(sent, target)}
 
@@ -2073,13 +2420,13 @@ def watch_sent(force=False):
         return WATCH["result"] or {"new_emails": 0, "updated": [], "problems": []}
     clients = {}
     try:
-        boxes = [m for m in list_mailboxes() if m["enabled"]]
+        boxes = _mailbox_rows(ALL)
         own_domains = {m["address"].split("@", 1)[1].lower() for m in boxes}
-        by_address = {}
+        by_address = {}                                     # (whose, address) -> lead: each person's own leads
         for lead in _db("SELECT * FROM followup_leads", fetch="all"):
             lead = dict(lead)
             for address in _addresses(lead):
-                by_address.setdefault(address.lower(), lead)
+                by_address.setdefault((lead.get("owner_id") or None, address.lower()), lead)
         new_emails, touched, problems = 0, {}, []
         for box in boxes:
             try:
@@ -2119,7 +2466,7 @@ def watch_sent(force=False):
                             if _is_new_email(headers, own_domains):
                                 new_emails += 1
                             for _, address in getaddresses([headers.get("To") or "", headers.get("Cc") or ""]):
-                                lead = by_address.get(address.lower())
+                                lead = by_address.get((box.get("owner_id") or None, address.lower()))
                                 if lead:
                                     touched[lead["id"]] = lead
             except Exception as error:
@@ -2130,7 +2477,7 @@ def watch_sent(force=False):
             current, counts = settings(), {"replied": 0, "due": 0, "sent": 0, "waiting": 0, "not_emailed": 0, "done": 0}
             for lead in touched.values():
                 found = [t for t in (_thread(box, clients[box["id"]], lead["email"], _addresses(lead))
-                                     for box in boxes if box["id"] in clients) if t]
+                                     for box in boxes if box["id"] in clients and _same_owner(box, lead)) if t]
                 _decide(lead, found, current, counts)
                 updated.append(lead.get("company") or lead.get("name") or lead["email"])
             LEADS_CACHE.clear()
@@ -2159,7 +2506,7 @@ async def run_live_watch(interval_seconds=45):
     rounds = 0
     while True:
         try:
-            if any(m["enabled"] for m in list_mailboxes()):
+            if _mailbox_rows(ALL):
                 await asyncio.to_thread(watch_sent)
                 rounds += 1
                 if rounds % 4 == 0:                  # every few minutes: one deal's summary kept fresh
@@ -2180,7 +2527,7 @@ def all_leads(refresh=False):
     """
     if not refresh and LEADS_CACHE.get("data") and time.time() - LEADS_CACHE.get("at", 0) < 120:
         return LEADS_CACHE["data"]
-    result = _sheet_call()
+    result = _sheet_call() if _sheet_secret() else {"headers": [], "rows": [], "sheet": ""}
     headers = [str(h).strip() for h in result.get("headers") or []]
     first_row = int(result.get("header_row") or 1) + 1
     shown = [i for i, h in enumerate(headers) if h and h not in HARVEY_COLUMNS]
@@ -2230,8 +2577,44 @@ def all_leads(refresh=False):
             "comments": counts.get(lead["id"], 0) if lead else 0,
             "emails": emails,
         })
-    out.sort(key=lambda r: (r["date"], r["row"]), reverse=True)
-    data = {"sheet": result.get("sheet", ""), "columns": [headers[i] for i in shown],
+    names = {p["id"]: p["name"] for p in team()}
+    columns_out = [headers[i] for i in shown]
+    native_to = _native_columns(columns_out)
+    for extra in native_to.values():
+        if extra not in columns_out:
+            columns_out.append(extra)
+    for lead in _db("SELECT * FROM followup_leads WHERE source = 'harvey'", (), "all"):
+        lead = dict(lead)
+        try:
+            details = json.loads(lead.get("details") or "{}")
+        except ValueError:
+            details = {}
+        added = _parse(lead.get("added_at"))
+        found = [a for a in _addresses(lead) if not a.endswith(NO_EMAIL)]
+        emails = [{"at": lead["first_sent_at"], "kind": "First email", "mailbox": lead.get("mailbox") or ""}] if lead.get("first_sent_at") else []
+        emails += sent.get(lead["id"], [])
+        mailbox = _db("SELECT address FROM followup_mailboxes WHERE id = ?", (lead["mailbox_id"],), "one") if lead.get("mailbox_id") else None
+        out.append({
+            "row": None, "native": True,
+            "date": added.astimezone().date().isoformat() if added else "",
+            "values": {native_to[k]: v for k, v in details.items() if k in native_to and v},
+            "emails_found": found, "lead_id": lead["id"],
+            "state": lead["state"] if found else "no_email",
+            "sent_count": lead["sent_count"], "replied_at": lead.get("replied_at"), "next_at": None,
+            "mailbox": mailbox["address"] if mailbox else "", "subject": lead.get("subject") or "",
+            "stop_reason": lead.get("stop_reason") or "", "stage": lead_stage(lead),
+            "stage_at": lead.get("stage_at") or "", "stage_note": lead.get("stage_note") or "",
+            "assigned_to": lead.get("assigned_to"), "next_meeting_at": lead.get("next_meeting_at") or "",
+            "next_meeting_note": lead.get("next_meeting_note") or "", "comments": counts.get(lead["id"], 0),
+            "emails": emails})
+    for item in out:
+        lead = next((known[e] for e in item["emails_found"] if e in known), None) if not item.get("native") else None
+        row = _db("SELECT owner_id, board_pos FROM followup_leads WHERE id = ?", (item["lead_id"],), "one") if item["lead_id"] else None
+        item["owner_id"] = row["owner_id"] if row else None
+        item["board_pos"] = row["board_pos"] if row else None
+        item["owner_name"] = names.get(item["owner_id"]) if item["owner_id"] else ""
+    out.sort(key=lambda r: (r["date"], r["row"] or 0), reverse=True)
+    data = {"sheet": result.get("sheet", ""), "columns": columns_out,
             "stages": [{"key": k, "label": label} for k, label in STAGES],
             "team": team(),
             "date_column": headers[date_col] if date_col is not None else None, "leads": out,
@@ -2240,15 +2623,23 @@ def all_leads(refresh=False):
     return data
 
 
-def month_goal(refresh=False, today=None):
-    """Leads added to the sheet this month against the monthly target, with the pace needed to make it."""
+def _added_dates(owner):
+    """The local day each lead this staff member added in Harvey was added."""
+    rows = _db("SELECT added_at FROM followup_leads WHERE owner_id = ? AND source = 'harvey' AND added_at IS NOT NULL",
+               (owner,), "all")
+    return [_parse(r["added_at"]).astimezone().date() for r in rows]
+
+
+def month_goal(refresh=False, today=None, owner=None):
+    """Leads added this month against the monthly target, with the pace needed to make it: the sheet's rows for
+    the owner (admin), the leads a staff member added in Harvey for them."""
     import calendar
     import math
     today = today or datetime.now().date()
     target = int(settings().get("monthly_target") or DEFAULT_MONTHLY)
     problem = ""
     try:
-        dates = _lead_dates(refresh)
+        dates = _lead_dates(refresh) if owner is None else _added_dates(owner)
     except FollowupError as error:
         dates, problem = [], str(error)
     month = [d for d in dates if d.year == today.year and d.month == today.month]
@@ -2341,8 +2732,14 @@ def coach(goal, today=None):
     return {"mood": mood, "headline": headline, "lines": [tease, plan]}
 
 
-def daily_brief(refresh=False):
-    """Yesterday's emails, today's follow-ups and what waits for the owner. Mailbox counts are kept for the day."""
+DAILY_CACHE = {}
+
+
+def daily_brief(refresh=False, owner=None):
+    """Yesterday's emails, today's follow-ups and what waits for this person. Mailbox counts are kept for the day.
+    owner None is the owner (admin): their mailboxes, everyone's follow-ups waiting for a decision."""
+    if owner is not None:
+        return _staff_daily(refresh, owner)
     today = datetime.now().date()
     row = _db("SELECT daily_date, daily_json FROM followup_settings WHERE id = 1", fetch="one")
     cached = None
@@ -2374,6 +2771,33 @@ def daily_brief(refresh=False):
             "waiting_followups": waiting_followups, "waiting_agents": waiting_agents,
             "waiting_total": waiting_followups + waiting_agents, "approved_waiting": approved_waiting,
             "agent_on": settings()["enabled"], "target": today_target(refresh=refresh), "goal": month_goal(refresh=refresh)}
+
+
+def _staff_daily(refresh, owner):
+    today = datetime.now().date()
+    cached = DAILY_CACHE.get(owner)
+    if refresh or not cached or cached.get("date") != today.isoformat():
+        total, per_box, problems = _sent_on(today - timedelta(days=1), owner)
+        cached = {"date": today.isoformat(), "yesterday_sent": total, "yesterday_by_mailbox": per_box, "problems": problems}
+        DAILY_CACHE[owner] = cached
+    start_local = datetime.combine(today, datetime.min.time()).astimezone()
+    end_local = start_local + timedelta(days=1)
+    span = (_iso(start_local - timedelta(days=1)), _iso(start_local))
+    yesterday_followups = _db("""SELECT COUNT(*) AS n FROM followup_queue q JOIN followup_leads l ON l.id = q.lead_id
+                                 WHERE l.owner_id = ? AND q.status = 'sent' AND q.sent_at >= ? AND q.sent_at < ?""",
+                              (owner, *span), "one")["n"]
+    due_today = [l for l in leads(owner=owner) if l["state"] in ("waiting", "due") and l["next_at"] and _parse(l["next_at"]) < end_local]
+    waiting = _db("""SELECT COUNT(*) AS n FROM followup_queue q JOIN followup_leads l ON l.id = q.lead_id
+                     WHERE l.owner_id = ? AND q.status = 'waiting_approval'""", (owner,), "one")["n"]
+    approved = _db("""SELECT COUNT(*) AS n FROM followup_queue q JOIN followup_leads l ON l.id = q.lead_id
+                      WHERE l.owner_id = ? AND q.status = 'approved'""", (owner,), "one")["n"]
+    replied = _db("SELECT COUNT(*) AS n FROM followup_leads WHERE (owner_id = ? OR assigned_to = ?) AND replied_at >= ? AND replied_at < ?",
+                  (owner, owner, *span), "one")["n"]
+    return {**cached, "yesterday_followups": yesterday_followups, "replied_yesterday": replied,
+            "due_today": len(due_today), "due_today_names": [l["name"] or l["company"] or l["email"] for l in due_today][:12],
+            "waiting_followups": waiting, "waiting_agents": 0, "waiting_total": waiting, "approved_waiting": approved,
+            "agent_on": settings()["enabled"], "target": today_target(refresh=refresh, owner=owner),
+            "goal": month_goal(refresh=refresh, owner=owner)}
 
 
 # ---------------------------------------------------------------- the agent

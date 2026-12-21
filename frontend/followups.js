@@ -7,7 +7,7 @@ pageViews.home = document.querySelector("#home-page");
 const fu = { data: null, timer: null };
 const fuStates = {
   waiting: ["Waiting for reply", ""], due: ["Follow-up due", "warn"], replied: ["Replied", "ok"],
-  done: ["No reply after follow-ups", ""], stopped: ["Stopped", "bad"], not_emailed: ["Not emailed yet", ""], new: ["Checking", ""],
+  done: ["No reply after follow-ups", ""], stopped: ["Stopped", "bad"], not_emailed: ["Not emailed yet", ""], new: ["Checking", ""], no_email: ["No email yet", ""],
 };
 
 function fuMessage(text, isError = false) {
@@ -20,6 +20,10 @@ function fuChip(key) {
 
 async function loadFollowups() {
   fu.data = await request("/api/followups");
+  const admin = currentUser?.role === "admin";
+  slWords(document.querySelector("#followups-page .page-header p.muted"), admin,
+    "Connect your mailbox once. Add your leads in Harvey, send the first email from Outlook as usual: Harvey finds it and writes each follow-up in the same thread, from your address. A reply, a bounce or an opt-out stops it. Every follow-up waits for your click.");
+  slWords(document.querySelector("#fu-leads")?.closest(".os-card")?.querySelector(".os-card-head small"), admin, "your leads and your mailbox");
   renderFollowups();
 }
 
@@ -27,7 +31,7 @@ async function loadFollowups() {
 function renderGoal(g) {
   const card = document.querySelector("#hm-goal");
   card.dataset.level = g.level;
-  document.querySelector("#hm-goal-month").textContent = `${g.month} · new leads in your sheet`;
+  document.querySelector("#hm-goal-month").textContent = `${g.month} · ${currentUser?.role === "admin" ? "new leads in your sheet" : "new leads you added"}`;
   document.querySelector("#hm-goal-number").textContent = `${g.found} / ${g.target}`;
   document.querySelector("#hm-goal-fill").style.width = `${g.share}%`;
   document.querySelector("#hm-goal-pace").style.left = `${Math.min(100, Math.round((g.expected_by_now / Math.max(g.target, 1)) * 100))}%`;
@@ -98,10 +102,14 @@ document.querySelector("#fu-target-input").addEventListener("change", (event) =>
 });
 
 /* New lead: the sheet's own columns, written as a new row at the bottom of the sheet. */
+const fuNative = (edit) => (edit ? Boolean(edit.native) : currentUser?.role !== "admin");    // a lead kept in Harvey, no sheet
+
 async function openLeadForm(edit = null) {
   fu.editing = edit;                             // {row, values}: an existing sheet row, or null for a new lead
-  document.querySelector("#fu-lead-title").textContent = edit ? `Edit lead · sheet row ${edit.row}` : "Add a lead to your sheet";
-  document.querySelector("#fu-lead-save").textContent = edit ? "Save changes" : "Add to sheet";
+  const native = fuNative(edit);
+  fu.native = native;
+  document.querySelector("#fu-lead-title").textContent = edit ? (native ? "Edit lead" : `Edit lead · sheet row ${edit.row}`) : native ? "Add a lead" : "Add a lead to your sheet";
+  document.querySelector("#fu-lead-save").textContent = edit ? "Save changes" : native ? "Add lead" : "Add to sheet";
   document.querySelector("#fu-lead-eyebrow").textContent = edit ? "EDIT LEAD" : "NEW LEAD";
   document.querySelector("#fu-lead-another").hidden = Boolean(edit);
   const dialog = document.querySelector("#fu-lead-dialog");
@@ -110,12 +118,14 @@ async function openLeadForm(edit = null) {
   document.querySelector("#fu-lead-message").hidden = true;
   if (!dialog.open) dialog.showModal();
   try {
-    fu.form = await request("/api/followups/sheet/form");
+    fu.form = await request(native ? "/api/followups/my-form" : "/api/followups/sheet/form");
   } catch (error) {
     box.innerHTML = `<p class="lh-warn">${escapeHtml(error.message)}</p>`;
     return;
   }
-  document.querySelector("#fu-lead-sheet").textContent = edit
+  document.querySelector("#fu-lead-sheet").textContent = native
+    ? (edit ? "Add what you found or fix what changed." : "Fill in whatever you have; the email can wait. Then send your first email from Outlook: Harvey sees it and follows up for you.")
+    : edit
     ? `Row ${edit.row} of your sheet "${fu.form.sheet}". Add what you found or fix what changed; empty a box to clear it in the sheet.`
     : `Same columns as your sheet "${fu.form.sheet}". Fill in whatever you have; the email can wait. It goes in as a new row at the bottom.`;
   box.innerHTML = fu.form.fields.map((f, i) => {
@@ -233,7 +243,7 @@ async function saveLead(keepOpen) {
   buttons.forEach((b) => { b.disabled = true; });
   try {
     if (editing) {
-      const result = await request(`/api/followups/sheet/leads/${editing.row}`,
+      const result = await request(fu.native ? `/api/followups/my-leads/${editing.leadId}` : `/api/followups/sheet/leads/${editing.row}`,
         { method: "PATCH", body: JSON.stringify({ values, expect: editing.values }) });
       document.querySelector("#fu-lead-dialog").close();
       fu.editing = null;
@@ -241,18 +251,20 @@ async function saveLead(keepOpen) {
       else fuMessage(`Saved ${result.label} in row ${result.row} of your sheet.`);
       return;
     }
-    const result = await request("/api/followups/sheet/leads", { method: "POST", body: JSON.stringify({ values }) });
+    const result = await request(fu.native ? "/api/followups/my-leads" : "/api/followups/sheet/leads", { method: "POST", body: JSON.stringify({ values }) });
+    const where = fu.native ? "" : ` to row ${result.row} of your sheet`;
     if (keepOpen) {
       form.querySelectorAll("[data-header]").forEach((input) => { if (!/date/i.test(input.dataset.header)) input.value = ""; });
       form.querySelectorAll("select.fu-job").forEach((select) => { select.selectedIndex = 0; });
       form.querySelectorAll(".fu-multi").forEach((group) => {
         group.querySelectorAll(".fu-multi-row").forEach((row, n) => { if (n) row.remove(); else row.querySelector("input").value = ""; });
       });
-      showMessage("#fu-lead-message", `Added ${result.label} to row ${result.row}. Type the next one.`);
+      showMessage("#fu-lead-message", `Added ${result.label}${where}. Type the next one.`);
       form.querySelector("[data-header]:not([value])")?.focus();
     } else {
       document.querySelector("#fu-lead-dialog").close();
-      fuMessage(`Added ${result.label} to row ${result.row} of your sheet.${result.email ? "" : " Follow-ups start once it has an email."}`);
+      fuMessage(`Added ${result.label}${where}.${result.email ? "" : " Follow-ups start once it has an email."}`);
+      if (typeof loadSheetLeads === "function" && !document.querySelector("#sheet-leads-page").hidden) loadSheetLeads(true).catch(() => {});
     }
     loadFollowups().catch(() => {});
   } catch (error) {
@@ -300,7 +312,9 @@ function renderFollowups() {
   const { settings: s, mailboxes, queue, leads } = fu.data;
   document.querySelector("#fu-state").textContent = s.enabled
     ? `Follow-ups are on · ${s.mode === "auto" ? "sending automatically" : "each one waits for your approval"}` : "Follow-ups are off";
-  document.querySelector("#fu-last").textContent = s.last_run_at ? `Last check ${when(s.last_run_at)}: ${s.last_summary}` : "Not checked yet.";
+  const admin = currentUser?.role === "admin";
+  document.querySelector("#fu-last").textContent = !admin ? "Harvey checks your mailbox by itself; follow-ups for your leads wait here for your click."
+    : s.last_run_at ? `Last check ${when(s.last_run_at)}: ${s.last_summary}` : "Not checked yet.";
   document.querySelector("#fu-enabled").checked = s.enabled;
   document.querySelector("#fu-mode").value = s.mode;
   document.querySelector("#fu-sheet-state").textContent = s.sheet_connected ? "CONNECTED" : "NOT CONNECTED";
@@ -335,20 +349,23 @@ function renderFollowups() {
   if (failed.length) fuMessage(`Could not send: ${failed.map((q) => `${q.to_email} (${q.error})`).join("; ")}`, true);
 
   view("#fu-leads").html = leads.length ? leads.map((l) => `<tr>
-      <td><strong>${escapeHtml(l.name || l.email)}</strong><br><small>${escapeHtml(l.email)}${l.company ? ` · ${escapeHtml(l.company)}` : ""}</small></td>
+      <td><strong>${escapeHtml(l.name || l.company || l.email)}</strong><br><small>${escapeHtml(l.email || "no email yet")}${l.company ? ` · ${escapeHtml(l.company)}` : ""}</small></td>
       <td><small>${escapeHtml(l.from_name || "")}${l.mailbox ? `<br>${escapeHtml(l.mailbox)}` : ""}</small></td>
       <td>${l.sent_count || 0}</td><td>${l.last_sent_at ? when(l.last_sent_at) : "—"}</td>
       <td>${l.next_at ? when(l.next_at) : "—"}</td><td>${fuChip(l.state)}</td>
       <td>${["waiting", "due", "new", "not_emailed"].includes(l.state) ? `<button type="button" class="button quiet" data-fu-stop="${l.id}">Stop</button>` : ""}</td></tr>`).join("")
-    : '<tr><td colspan="7" class="muted">No leads yet. Connect your sheet below.</td></tr>';
+    : `<tr><td colspan="7" class="muted">${admin ? "No leads yet. Connect your sheet below." : "No leads yet. Add one with + New lead on the Dashboard."}</td></tr>`;
 
   view("#fu-mailboxes").html = mailboxes.length ? mailboxes.map((m) => `<li><span><strong>${escapeHtml(m.address)}</strong>
-      <small class="muted">${m.status === "error" ? escapeHtml(m.last_error) : m.enabled ? "connected" : "switched off"}</small></span>
-      <button type="button" class="button quiet" data-fu-box="${m.id}" data-on="${m.enabled ? 0 : 1}">${m.enabled ? "Switch off" : "Switch on"}</button></li>`).join("")
-    : '<li class="muted">No mailbox yet. Add each address you send first emails from.</li>';
+      <small class="muted">${m.status === "error" ? escapeHtml(m.last_error) : m.enabled ? "connected" : "switched off"}${admin && m.owner_id ? ` · ${escapeHtml(m.owner_name || m.owner_email || "staff")}` : ""}${m.has_signature ? " · own signature" : ""}</small></span>
+      <span class="lh-row"><button type="button" class="button quiet" data-fu-sig="${m.id}">Signature</button>
+      <button type="button" class="button quiet" data-fu-box="${m.id}" data-on="${m.enabled ? 0 : 1}">${m.enabled ? "Switch off" : "Switch on"}</button></span>
+      <div class="fu-sig-edit" data-fu-sig-box="${m.id}" hidden><div class="fu-signature" contenteditable="true" data-signature></div>
+        <button type="button" class="button primary" data-fu-sig-save="${m.id}">Save signature</button></div></li>`).join("")
+    : '<li class="muted">No mailbox yet. Add the address you send your first emails from (the one in your Outlook).</li>';
 
   const form = document.querySelector("#fu-settings-form");
-  if (!form.contains(document.activeElement)) {
+  if (admin && !form.contains(document.activeElement)) {
     s.waits.forEach((h, i) => { if (form.elements[`w${i + 1}`]) form.elements[`w${i + 1}`].value = h; });
     for (const key of ["send_start_hour", "send_end_hour", "daily_cap", "every_minutes"]) form.elements[key].value = s[key];
     s.templates.forEach((t, i) => { if (form.elements[`t${i + 1}`]) form.elements[`t${i + 1}`].value = t; });
@@ -432,6 +449,15 @@ document.querySelector("#fu-leads").addEventListener("click", (event) => {
 });
 
 document.querySelector("#fu-mailboxes").addEventListener("click", (event) => {
+  const sig = event.target.closest("[data-fu-sig]")?.dataset.fuSig;
+  if (sig) { const box = document.querySelector(`[data-fu-sig-box="${sig}"]`); box.hidden = !box.hidden; box.querySelector("[data-signature]").focus(); return; }
+  const save = event.target.closest("[data-fu-sig-save]")?.dataset.fuSigSave;
+  if (save) {
+    const html = document.querySelector(`[data-fu-sig-box="${save}"] [data-signature]`).innerHTML.trim();
+    fuDo(() => request(`/api/followups/mailboxes/${save}`, { method: "PATCH", body: JSON.stringify({ signature_html: html }) }),
+      html ? "Signature saved: follow-ups from this mailbox end with it." : "Signature cleared: Harvey uses the Outlook one on this PC, if any.");
+    return;
+  }
   const button = event.target.closest("[data-fu-box]");
   if (button) fuDo(() => request(`/api/followups/mailboxes/${button.dataset.fuBox}`, { method: "PATCH", body: JSON.stringify({ enabled: button.dataset.on === "1" }) }), "Saved.");
 });
@@ -442,11 +468,14 @@ document.querySelector("#fu-mailbox-form").addEventListener("submit", (event) =>
   const body = { address: f.address.value.trim(), password: f.password.value, sender_name: f.sender_name.value.trim(),
     imap_host: f.imap_host.value.trim(), imap_port: Number(f.imap_port.value) || 993,
     smtp_host: f.smtp_host.value.trim(), smtp_port: Number(f.smtp_port.value) || 465 };
-  fuMessage("Checking the mailbox…");
+  const signature = event.target.querySelector("[data-signature]");
+  if (signature && signature.innerHTML.trim()) body.signature_html = signature.innerHTML.trim();
+  fuMessage("Finding the mail server and signing in…");
   fuDo(async () => {
     await request("/api/followups/mailboxes", { method: "POST", body: JSON.stringify(body) });
     event.target.reset();
-  }, `${body.address} added.`);
+    if (signature) signature.innerHTML = "";
+  }, `${body.address} connected. What you send from it now shows up in Harvey.`);
 });
 
 document.querySelector("#fu-script").addEventListener("click", async () => {

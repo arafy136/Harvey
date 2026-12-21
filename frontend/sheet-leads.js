@@ -3,8 +3,9 @@
 
 pageViews["sheet-leads"] = document.querySelector("#sheet-leads-page");
 
-const sl = { data: null, by: "added", range: "month", day: "", q: "", state: "", open: new Set(), view: "table", boardQ: "" };
-const SL_STATES = { ...fuStates, no_email: ["No email in sheet", "warn"], not_checked: ["Not checked yet", ""] };
+const sl = { data: null, by: "added", range: "month", day: "", q: "", state: "", open: new Set(), view: "table", boardQ: "", who: "" };
+const slKey = (lead) => (lead.row != null ? String(lead.row) : `h${lead.lead_id}`);       // sheet row, or a Harvey-only lead
+const SL_STATES = { ...fuStates, no_email: ["No email yet", "warn"], not_checked: ["Not checked yet", ""] };
 
 function slChip(key) {
   const [text, tone] = SL_STATES[key] || [key, ""];
@@ -64,6 +65,7 @@ function renderSheetLeads() {
   const span = slSpan();
   const q = sl.q.trim().toLowerCase();
   const rows = d.leads.filter((lead) => {
+    if (sl.who && (sl.who === "owner" ? lead.owner_id : String(lead.owner_id) !== sl.who && String(lead.assigned_to) !== sl.who)) return false;
     if (sl.state && lead.state !== sl.state) return false;
     if (q && !slText(lead).includes(q)) return false;
     return sl.by === "added" ? slIn(lead.date, span) : slEmailsIn(lead, span).length > 0;
@@ -73,7 +75,7 @@ function renderSheetLeads() {
   const firsts = sent.filter((e) => e.kind === "First email").length;
   const label = span ? (span[0] === span[1] ? slShowDay(span[0]) : `${slShowDay(span[0])} – ${slShowDay(span[1])}`) : "All time";
   view("#sl-summary").html = `
-    <div><small>${escapeHtml(label)}</small><strong>${added}</strong><small class="muted">leads added to the sheet</small></div>
+    <div><small>${escapeHtml(label)}</small><strong>${added}</strong><small class="muted">leads added</small></div>
     <div><small>Emails sent</small><strong>${sent.length}</strong><small class="muted">${firsts} first · ${sent.length - firsts} follow-ups</small></div>
     <div><small>Replied</small><strong>${d.leads.filter((l) => l.replied_at && slIn(slDayKey(slUtc(l.replied_at)), span)).length}</strong><small class="muted">in this period</small></div>
     <div><small>Showing</small><strong>${rows.length}</strong><small class="muted">of ${d.leads.length} leads</small></div>`;
@@ -88,24 +90,32 @@ function renderSheetLeads() {
     const shown = sl.by === "emailed" ? slEmailsIn(lead, span) : lead.emails;
     const emails = shown.length ? shown.map((e) => `<li><b>${escapeHtml(e.kind)}</b> · ${escapeHtml(slShowTime(e.at))}<small class="muted"> · ${escapeHtml(e.mailbox)}</small></li>`).join("")
       : `<li class="muted">${lead.state === "no_email" ? "No email address yet" : "No email found in the mailboxes"}</li>`;
-    const open = sl.open.has(lead.row);
+    const key = slKey(lead);
+    const open = sl.open.has(key);
+    const who = lead.owner_name ? `<small class="sl-who" title="Added by">${escapeHtml(lead.owner_name)}</small>` : "";
     const details = open ? `<tr class="sl-detail"><td colspan="7"><dl>${Object.entries(lead.values).filter(([, v]) => v)
       .map(([h, v]) => `<div><dt>${escapeHtml(h)}</dt><dd>${/^https?:\/\//i.test(v) ? slLink(v, escapeHtml(v.length > 70 ? `${v.slice(0, 70)}…` : v)) : escapeHtml(v)}</dd></div>`).join("")}
-      <div><dt>Sheet row</dt><dd>${lead.row} · <button type="button" class="sl-edit-link" data-sl-edit="${lead.row}">Edit this lead</button></dd></div>${lead.subject ? `<div><dt>Thread</dt><dd>${escapeHtml(lead.subject)}</dd></div>` : ""}
+      <div><dt>${lead.native ? "Added in Harvey" : "Sheet row"}</dt><dd>${lead.native ? escapeHtml(lead.owner_name || "") : lead.row} · <button type="button" class="sl-edit-link" data-sl-edit="${key}">Edit this lead</button></dd></div>${lead.subject ? `<div><dt>Thread</dt><dd>${escapeHtml(lead.subject)}</dd></div>` : ""}
       ${lead.stop_reason ? `<div><dt>Why stopped</dt><dd>${escapeHtml(lead.stop_reason)}</dd></div>` : ""}</dl></td></tr>` : "";
-    return `<tr class="sl-row${open ? " open" : ""}" data-sl-row="${lead.row}">
+    return `<tr class="sl-row${open ? " open" : ""}" data-sl-row="${key}">
       <td class="sl-date">${lead.date ? escapeHtml(slShowDay(lead.date)) : "—"}</td>
       <td><strong>${escapeHtml(company || client || lead.emails_found[0] || "—")}</strong>${company && client ? `<small class="muted">${escapeHtml(client)}</small>` : ""}
-        <span class="sl-links">${slLink(post, "Job post ↗")}${slLink(site, "Website ↗")}</span></td>
+        <span class="sl-links">${slLink(post, "Job post ↗")}${slLink(site, "Website ↗")}</span>${who}</td>
       <td>${slJobDot(job) || '<span class="muted">—</span>'}</td>
       <td>${lead.emails_found.map((e) => `<div>${escapeHtml(e)}</div>`).join("") || '<span class="muted">no email</span>'}${phone ? `<small class="muted">${escapeHtml(phone)}</small>` : ""}</td>
       <td><ul class="sl-emails">${emails}</ul></td>
       <td>${slChip(lead.state)}${lead.next_at ? `<small class="muted">next ${escapeHtml(slShowTime(lead.next_at))}</small>` : ""}</td>
-      <td class="sl-more"><button type="button" class="sl-edit" data-sl-edit="${lead.row}" title="Edit this lead" aria-label="Edit ${escapeHtml(company || client || "lead")}">✎</button>${open ? "▾" : "▸"}</td></tr>${details}`;
+      <td class="sl-more"><button type="button" class="sl-edit" data-sl-edit="${key}" title="Edit this lead" aria-label="Edit ${escapeHtml(company || client || "lead")}">✎</button>${open ? "▾" : "▸"}</td></tr>${details}`;
   }).join("");
   view("#sl-body").html = body || `<tr><td colspan="7" class="empty-state">No leads ${sl.by === "added" ? "added" : "emailed"} in this period.
     ${sl.range !== "all" || sl.q || sl.state ? `<button type="button" class="button quiet" style="margin-left:8px" data-sl-all>Show all ${d.leads.length} leads</button>` : ""}</td></tr>`;
-  document.querySelector("#sl-read").textContent = `Sheet "${d.sheet}" · read ${slShowTime(d.read_at)}`;
+  document.querySelector("#sl-read").textContent = d.sheet ? `Sheet "${d.sheet}" · read ${slShowTime(d.read_at)}` : `Read ${slShowTime(d.read_at)}`;
+  const whoSelect = document.querySelector("#sl-who");
+  if (whoSelect) {
+    whoSelect.innerHTML = `<option value="">Everyone</option><option value="owner">My sheet</option>` +
+      (d.team || []).filter((p) => p.role !== "admin").map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
+    whoSelect.value = sl.who;
+  }
   document.querySelectorAll("[data-sl-range]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.slRange === sl.range)));
   document.querySelectorAll("[data-sl-by]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.slBy === sl.by)));
 }
@@ -117,7 +127,7 @@ async function loadSheetLeads(refresh = false) {
   slApplyRole();
   const q = refresh ? "?refresh=true" : "";
   sl.data = await request(slIsAdmin() ? `/api/followups/all-leads${q}` : `/api/followups/board${q}`);
-  if (!slIsAdmin()) slShowView("board");
+  if (!slIsAdmin() && sl.view === "team") slShowView("table");
   renderSheetLeads();
   renderBoard();
 }
@@ -125,8 +135,17 @@ async function loadSheetLeads(refresh = false) {
 function slApplyRole() {
   const admin = slIsAdmin();
   document.querySelectorAll("#sheet-leads-page [data-admin-only]").forEach((el) => { el.hidden = !admin; });
-  document.querySelector('[data-sl-view="table"]').hidden = !admin;
   document.querySelector("#sheet-leads-page").classList.toggle("sl-staff", !admin);
+  slWords(document.querySelector("#sheet-leads-page .page-header p.muted"), admin,
+    "Your leads, with what Harvey found in your mailbox: the first email, each follow-up, replies and what comes next. An email you send from Outlook shows up here within a minute.");
+  slWords(document.querySelector("#sl-refresh"), admin, "Refresh");
+}
+
+/* The owner's wording or the staff wording, whoever signed in last (no reload between them). */
+function slWords(el, admin, staffText) {
+  if (!el) return;
+  if (el.dataset.ownerText === undefined) el.dataset.ownerText = el.textContent;
+  el.textContent = admin ? el.dataset.ownerText : staffText;
 }
 
 function slPerson(id) {
@@ -158,10 +177,21 @@ function slAgo(t) {
   return days <= 0 ? "today" : days === 1 ? "yesterday" : `${days} days ago`;
 }
 
+function slStages() {
+  const all = sl.data?.stages || [];
+  const order = sl.data?.column_order || [];
+  return [...order.map((k) => all.find((s) => s.key === k)).filter(Boolean), ...all.filter((s) => !order.includes(s.key))];
+}
+
+const slCardSort = (a, b) => {
+  const pa = a.board_pos ?? -1, pb = b.board_pos ?? -1;                 // new cards on top, then the order you set
+  return pa !== pb ? pa - pb : String(b.stage_at || b.replied_at || "").localeCompare(String(a.stage_at || a.replied_at || ""));
+};
+
 function renderBoard() {
   const d = sl.data;
   if (!d) return;
-  const stages = d.stages || [];
+  const stages = slStages();
   const on = d.leads.filter((l) => l.stage && l.lead_id);
   document.querySelector("#sl-board-count").textContent = on.length ? String(on.length) : "";
   const q = sl.boardQ.trim().toLowerCase();
@@ -173,10 +203,9 @@ function renderBoard() {
     (d.team || []).map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
   personSelect.value = who;
   view("#sl-board").html = stages.map((st) => {
-    const cards = shown.filter((l) => l.stage === st.key)
-      .sort((a, b) => String(b.stage_at || b.replied_at || "").localeCompare(String(a.stage_at || a.replied_at || "")));
+    const cards = shown.filter((l) => l.stage === st.key).sort(slCardSort);
     return `<section class="sl-col sl-col-${st.key}" data-sl-col="${st.key}" aria-label="${escapeHtml(st.label)}">
-      <header><span class="sl-col-title">${escapeHtml(st.label)}</span><b>${cards.length}</b></header>
+      <header draggable="true" data-sl-col-drag="${st.key}" title="Drag to move this list"><span class="sl-col-title"><i class="sl-grip" aria-hidden="true">⋮⋮</i>${escapeHtml(st.label)}</span><b>${cards.length}</b></header>
       <div class="sl-col-body">${cards.map((l) => slCard(l, stages)).join("") || '<p class="sl-col-empty">Drop a lead here</p>'}</div>
     </section>`;
   }).join("");
@@ -241,7 +270,7 @@ async function slMove(leadId, stage, note) {
 }
 
 function slShowView(name) {
-  if (name !== "board" && !slIsAdmin()) name = "board";
+  if (name === "team" && !slIsAdmin()) name = "table";
   sl.view = name;
   document.querySelector("#sl-table-view").hidden = name !== "table";
   document.querySelector("#sl-board-view").hidden = name !== "board";
@@ -296,7 +325,7 @@ function slDealBox(d) {
   const assign = slIsAdmin()
     ? `<select data-sl-assign>${[`<option value="">Nobody yet</option>`, ...team.map((p) => `<option value="${p.id}"${p.id === d.assigned_to ? " selected" : ""}>${escapeHtml(p.name)}${p.role === "admin" ? " (you)" : ""}</option>`)].join("")}</select>`
     : `<strong>${escapeHtml(person ? person.name : "You")}</strong>`;
-  const stages = sl.data?.stages || [];
+  const stages = slStages();
   const notes = (d.activity || []).map((a) => `
     <li class="sl-act ${a.kind}">
       <span class="sl-avatar small">${escapeHtml(slInitials(a.author))}</span>
@@ -466,33 +495,80 @@ slBriefDialog.addEventListener("click", (e) => {
 });
 slBriefDialog.addEventListener("close", () => { clearTimeout(slBriefState.timer); slBriefState.id = null; });
 
+// Dragging: a card to another place (any list, any position), or a whole list by its header.
+const slDrag = { kind: "", id: "" };
 slBoard.addEventListener("dragstart", (e) => {
+  const head = e.target.closest?.("[data-sl-col-drag]");
+  if (head && !e.target.closest("[data-sl-card]")) {
+    Object.assign(slDrag, { kind: "col", id: head.dataset.slColDrag });
+    e.dataTransfer.setData("text/plain", `col:${slDrag.id}`);
+    e.dataTransfer.effectAllowed = "move";
+    head.closest(".sl-col").classList.add("dragging-col");
+    return;
+  }
   const card = e.target.closest("[data-sl-card]");
   if (!card) return;
+  Object.assign(slDrag, { kind: "card", id: card.dataset.slCard });
   e.dataTransfer.setData("text/plain", card.dataset.slCard);
   e.dataTransfer.effectAllowed = "move";
   card.classList.add("dragging");
 });
-slBoard.addEventListener("dragend", (e) => e.target.closest?.("[data-sl-card]")?.classList.remove("dragging"));
+slBoard.addEventListener("dragend", () => {
+  slBoard.querySelectorAll(".dragging, .dragging-col, .over, .sl-drop-before").forEach((el) => el.classList.remove("dragging", "dragging-col", "over", "sl-drop-before"));
+  slDrag.kind = "";
+});
+
+function slCardAfter(col, y) {
+  // the card the dropped one goes above (null: at the bottom)
+  return [...col.querySelectorAll("[data-sl-card]:not(.dragging)")].find((card) => {
+    const box = card.getBoundingClientRect();
+    return y < box.top + box.height / 2;
+  }) || null;
+}
+
 slBoard.addEventListener("dragover", (e) => {
   const col = e.target.closest("[data-sl-col]");
   if (!col) return;
   e.preventDefault();
   slBoard.querySelectorAll(".sl-col.over").forEach((c) => c !== col && c.classList.remove("over"));
   col.classList.add("over");
+  slBoard.querySelectorAll(".sl-drop-before").forEach((el) => el.classList.remove("sl-drop-before"));
+  if (slDrag.kind === "card") slCardAfter(col, e.clientY)?.classList.add("sl-drop-before");
 });
 slBoard.addEventListener("dragleave", (e) => {
   const col = e.target.closest("[data-sl-col]");
   if (col && !col.contains(e.relatedTarget)) col.classList.remove("over");
 });
-slBoard.addEventListener("drop", (e) => {
+slBoard.addEventListener("drop", async (e) => {
   const col = e.target.closest("[data-sl-col]");
   if (!col) return;
   e.preventDefault();
   col.classList.remove("over");
-  const id = e.dataTransfer.getData("text/plain");
-  const lead = sl.data.leads.find((l) => l.lead_id === Number(id));
-  if (id && lead && lead.stage !== col.dataset.slCol) slMove(id, col.dataset.slCol);
+  const target = col.dataset.slCol;
+  if (slDrag.kind === "col") {                         // a whole list moved: the order is this person's own
+    const keys = slStages().map((s) => s.key).filter((k) => k !== slDrag.id);
+    const box = col.getBoundingClientRect();
+    const at = keys.indexOf(target) + (e.clientX > box.left + box.width / 2 ? 1 : 0);
+    keys.splice(Math.max(at, 0), 0, slDrag.id);
+    sl.data.column_order = keys;
+    renderBoard();
+    try { await request("/api/followups/board/columns", { method: "PUT", body: JSON.stringify({ columns: keys }) }); }
+    catch (error) { slMessage(error.message, true); }
+    return;
+  }
+  const id = Number(e.dataTransfer.getData("text/plain"));
+  const lead = sl.data.leads.find((l) => l.lead_id === id);
+  if (!lead) return;
+  const before = slCardAfter(col, e.clientY);
+  const order = [...col.querySelectorAll("[data-sl-card]")].map((c) => Number(c.dataset.slCard)).filter((x) => x !== id);
+  const at = before ? order.indexOf(Number(before.dataset.slCard)) : order.length;
+  order.splice(at < 0 ? order.length : at, 0, id);
+  order.forEach((leadId, i) => { const l = sl.data.leads.find((x) => x.lead_id === leadId); if (l) l.board_pos = i; });
+  const moved = lead.stage !== target;
+  if (moved) await slMove(id, target);
+  else renderBoard();
+  try { await request("/api/followups/board/order", { method: "PUT", body: JSON.stringify({ lead_ids: order }) }); }
+  catch (error) { slMessage(error.message, true); }
 });
 
 const slMessage = (text, isError = false) => showMessage("#sl-message", text, isError);
@@ -515,10 +591,10 @@ document.querySelector("#sl-body").addEventListener("click", (e) => {
   }
   const edit = e.target.closest("[data-sl-edit]");
   if (edit) {
-    const lead = sl.data.leads.find((l) => l.row === Number(edit.dataset.slEdit));
+    const lead = sl.data.leads.find((l) => slKey(l) === edit.dataset.slEdit);
     if (lead) {
-      openLeadForm({ row: lead.row, values: lead.values, done: (result) => {
-        slMessage(`Saved ${result.label} in row ${result.row} of your sheet.${result.email && lead.state === "no_email" ? " Follow-ups can start now that it has an email." : ""}`);
+      openLeadForm({ row: lead.row, leadId: lead.lead_id, native: Boolean(lead.native), values: lead.values, done: (result) => {
+        slMessage(`Saved ${result.label}${lead.native ? "" : ` in row ${result.row} of your sheet`}.${result.email && lead.state === "no_email" ? " Follow-ups can start now that it has an email." : ""}`);
         loadSheetLeads(true).catch((error) => slMessage(error.message, true));
       } });
     }
@@ -526,7 +602,7 @@ document.querySelector("#sl-body").addEventListener("click", (e) => {
   }
   const row = e.target.closest("[data-sl-row]");
   if (!row) return;
-  const n = Number(row.dataset.slRow);
+  const n = row.dataset.slRow;
   sl.open.has(n) ? sl.open.delete(n) : sl.open.add(n);
   renderSheetLeads();
 });
@@ -541,7 +617,9 @@ document.querySelectorAll('[data-page-nav="sheet-leads"]').forEach((button) => b
 async function slLoadTeam() {
   const box = document.querySelector("#sl-team-rows");
   try {
-    const users = await request("/auth/users");
+    const [users, stats] = await Promise.all([request("/auth/users"), request("/api/followups/team/stats").catch(() => ({ people: [] }))]);
+    const byId = Object.fromEntries((stats.people || []).map((p) => [p.id, p]));
+    slRenderStats(stats);
     const counts = {};
     (sl.data?.leads || []).forEach((l) => { if (l.assigned_to) counts[l.assigned_to] = (counts[l.assigned_to] || 0) + 1; });
     box.innerHTML = users.map((u) => {
@@ -551,7 +629,7 @@ async function slLoadTeam() {
         <span class="sl-avatar">${escapeHtml(slInitials(name))}</span>
         <div class="sl-member-who"><strong>${escapeHtml(name)}${me ? " (you)" : ""}</strong><small>${escapeHtml(u.email)}</small></div>
         <span class="os-chip ${u.role === "sales" ? "info" : u.role === "admin" ? "ok" : ""}">${escapeHtml(u.role)}</span>
-        <span class="sl-member-leads">${counts[u.id] || 0} leads</span>
+        <span class="sl-member-leads">${byId[u.id]?.mailboxes?.length ? `✉ ${escapeHtml(byId[u.id].mailboxes.join(", "))}` : u.role === "sales" ? '<span class="muted">no mailbox yet</span>' : ""}</span>
         ${me ? "" : `<div class="sl-member-actions">
           <button type="button" class="button quiet" data-sl-u-rename="${u.id}">Rename</button>
           <button type="button" class="button quiet" data-sl-u-pass="${u.id}">New password</button>
@@ -610,3 +688,36 @@ document.querySelector("#sl-team-rows").addEventListener("click", async (e) => {
       : patch(btn.dataset.slUSave, { name: value }, "Name saved.");
   }
 });
+
+function slRenderStats(stats) {
+  const box = document.querySelector("#sl-team-stats");
+  if (!box) return;
+  const people = (stats.people || []);
+  box.innerHTML = people.length ? `<p class="eyebrow">${escapeHtml((stats.month || "").toUpperCase())}</p>
+    <div class="sl-stats-grid">${people.map((p) => `
+      <article class="sl-stat-card">
+        <header><span class="sl-avatar">${escapeHtml(slInitials(p.name))}</span><div><strong>${escapeHtml(p.name)}${p.role === "admin" ? " (you)" : ""}</strong><small class="muted">${escapeHtml(p.role)}</small></div>
+          <button type="button" class="button quiet" data-sl-see="${p.role === "admin" ? "owner" : p.id}">See leads</button></header>
+        <div class="sl-stat-nums">
+          <div><b>${p.leads_added}</b><small>leads added</small></div>
+          <div><b>${p.first_emails}</b><small>first emails</small></div>
+          <div><b>${p.followups_sent}</b><small>follow-ups</small></div>
+          <div><b>${p.replies}</b><small>replies</small></div>
+          <div><b>${p.on_board}</b><small>open deals</small></div>
+          <div><b>${p.won}</b><small>won</small></div>
+        </div>
+        ${p.target_today != null ? `<p class="muted sl-stat-today">Today: ${p.target_today} new lead emails</p>` : ""}
+        ${p.recent.length ? `<ul class="sl-stat-recent">${p.recent.map((r) => `<li><span>${escapeHtml(r.company || r.name || r.email)}</span><small class="muted">${escapeHtml(r.email)} · ${escapeHtml(slShowTime(r.first_sent_at))}${r.sent_count > 1 ? ` · ${r.sent_count - 1} follow-ups` : ""}</small></li>`).join("")}</ul>`
+          : '<p class="muted sl-stat-today">No emails sent yet.</p>'}
+      </article>`).join("")}</div>` : "";
+}
+
+document.querySelector("#sl-team-stats")?.addEventListener("click", (e) => {
+  const who = e.target.closest("[data-sl-see]")?.dataset.slSee;
+  if (!who) return;
+  sl.who = who;
+  sl.range = "all";
+  slShowView("table");
+  renderSheetLeads();
+});
+document.querySelector("#sl-who")?.addEventListener("change", (e) => { sl.who = e.target.value; renderSheetLeads(); });

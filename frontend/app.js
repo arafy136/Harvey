@@ -104,7 +104,7 @@ const pageViews = {
 let focusPages = [];
 
 function pageAllowed(page) {
-  if (currentUser?.role === "sales") return page === "sheet-leads";                // sales staff: only their deal board
+  if (currentUser?.role === "sales") return ["home", "followups", "sheet-leads"].includes(page);   // sales staff: their own work
   return page === "home" || !focusPages.length || focusPages.includes(page);      // the Dashboard is always there
 }
 
@@ -2050,8 +2050,9 @@ async function loadDashboard() {
     document.querySelector("#user-email").textContent = user.email;
     document.querySelector("#user-role").textContent = user.role;
     document.body.classList.toggle("harvey-sales", user.role === "sales");
-    if (user.role === "sales") {                                                     // sales staff: straight to their leads
-      document.querySelector('.sidebar [data-page-nav="sheet-leads"]')?.click();
+    document.querySelectorAll("[data-admin-only]").forEach((el) => { el.hidden = user.role !== "admin"; });
+    if (user.role === "sales") {                                                     // sales staff: Dashboard, Follow-ups, Leads
+      document.querySelector('.sidebar [data-page-nav="home"]')?.click();
       return;
     }
     setPage("dashboard");
