@@ -11,6 +11,13 @@ from app.services.auth_service import SessionPrincipal
 router = APIRouter(prefix="/api/followups", tags=["followups"])
 OPERATE = Depends(require_permission(Permission.OPERATE_BUSINESS_DATA))
 OUTREACH = Depends(require_permission(Permission.APPROVE_OUTREACH))
+WORK = Depends(require_permission(Permission.WORK_LEADS))
+
+
+def _mine(principal, lead_id):
+    """Sales staff may touch only the leads given to them; admins touch every lead."""
+    if not followups.can_work(principal.user, lead_id):
+        raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This lead is not assigned to you.")
 
 
 class Strict(BaseModel):
@@ -216,17 +223,80 @@ class StageIn(Strict):
 
 
 @router.patch("/leads/{lead_id}/stage")
-def move_stage(lead_id: int, payload: StageIn, principal: SessionPrincipal = OUTREACH):
+def move_stage(lead_id: int, payload: StageIn, principal: SessionPrincipal = WORK):
+    _mine(principal, lead_id)
     try:
-        return followups.set_stage(lead_id, payload.stage, payload.note)
+        return followups.set_stage(lead_id, payload.stage, payload.note, by=principal.user)
     except ValueError as error:
         _fail(error)
 
 
 @router.get("/leads/{lead_id}/brief")
-def lead_brief(lead_id: int, refresh: bool = False, principal: SessionPrincipal = OUTREACH):
+def lead_brief(lead_id: int, refresh: bool = False, principal: SessionPrincipal = WORK):
+    _mine(principal, lead_id)
     try:
         return followups.lead_brief(lead_id, refresh)
+    except ValueError as error:
+        _fail(error)
+
+
+@router.get("/board")
+def board(refresh: bool = False, principal: SessionPrincipal = WORK):
+    """The deal board: every lead for an admin, only their own leads for sales staff."""
+    try:
+        if refresh:
+            followups.LEADS_CACHE.clear()
+        return followups.board_for(principal.user)
+    except ValueError as error:
+        _fail(error)
+
+
+class AssignIn(Strict):
+    user_id: int | None = None
+
+
+@router.patch("/leads/{lead_id}/assign")
+def assign(lead_id: int, payload: AssignIn, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.assign_lead(lead_id, payload.user_id, by=principal.user)
+    except ValueError as error:
+        _fail(error)
+
+
+class ActivityIn(Strict):
+    kind: str = Field(default="comment", pattern="^(comment|plan)$")
+    text: str = Field(min_length=1, max_length=2000)
+
+
+@router.post("/leads/{lead_id}/activity")
+def add_activity(lead_id: int, payload: ActivityIn, principal: SessionPrincipal = WORK):
+    _mine(principal, lead_id)
+    try:
+        followups.log_activity(lead_id, principal.user, payload.kind, payload.text)
+        return {"activity": followups.activity(lead_id)}
+    except ValueError as error:
+        _fail(error)
+
+
+@router.delete("/activity/{activity_id}")
+def remove_activity(activity_id: int, principal: SessionPrincipal = WORK):
+    try:
+        followups.delete_activity(activity_id, principal.user)
+        return {"ok": True}
+    except ValueError as error:
+        _fail(error)
+
+
+class MeetingIn(Strict):
+    at: str = Field(default="", max_length=19)          # UTC "YYYY-MM-DD HH:MM:SS"; empty clears it
+    note: str = Field(default="", max_length=300)
+
+
+@router.put("/leads/{lead_id}/meeting")
+def meeting(lead_id: int, payload: MeetingIn, principal: SessionPrincipal = WORK):
+    _mine(principal, lead_id)
+    try:
+        return followups.set_meeting(lead_id, payload.at, payload.note, by=principal.user)
     except ValueError as error:
         _fail(error)
 

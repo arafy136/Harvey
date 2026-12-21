@@ -13,6 +13,7 @@ from app.schemas.auth import (
     LoginRequest,
     LoginResponse,
     MessageResponse,
+    UpdateUserRequest,
     UserResponse,
 )
 from app.services.auth_service import (
@@ -21,7 +22,9 @@ from app.services.auth_service import (
     authenticate_user,
     create_user,
     disable_user,
+    list_users,
     revoke_session,
+    update_user,
 )
 
 
@@ -36,6 +39,7 @@ def _user_response(principal_user) -> UserResponse:
         account_status=principal_user.account_status,
         created_at=principal_user.created_at,
         last_login_at=principal_user.last_login_at,
+        name=principal_user.name,
     )
 
 
@@ -126,7 +130,9 @@ def create_operator(
     """Allow an administrator to add an operator account."""
 
     try:
-        user = create_user(payload.email, payload.password, role=Role.OPERATOR)
+        if payload.role == Role.ADMIN:
+            raise ValueError("Staff accounts can be operator or sales, not admin.")
+        user = create_user(payload.email, payload.password, role=payload.role, name=payload.name)
     except ValueError as error:
         message = str(error)
         status_code = (
@@ -162,4 +168,35 @@ def disable_account(
             detail=str(error),
         ) from None
 
+    return _user_response(user)
+
+
+@router.get("/users", response_model=list[UserResponse])
+def all_accounts(
+    _: SessionPrincipal = Depends(require_permission(Permission.MANAGE_USERS)),
+) -> list[UserResponse]:
+    """Every account in this Harvey workspace, for the Team page."""
+
+    return [_user_response(user) for user in list_users()]
+
+
+@router.patch("/users/{user_id}", response_model=UserResponse)
+def change_account(
+    user_id: int,
+    payload: UpdateUserRequest,
+    principal: SessionPrincipal = Depends(require_permission(Permission.MANAGE_USERS)),
+) -> UserResponse:
+    """Rename a staff account, set a new password, change its role or switch it on or off."""
+
+    if user_id == principal.user.id and (payload.active is False or (payload.role and payload.role != Role.ADMIN)):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="You cannot switch off or demote your own account.")
+    if payload.role == Role.ADMIN and user_id != principal.user.id:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST,
+                            detail="Staff accounts can be operator or sales, not admin.")
+    try:
+        user = update_user(user_id, name=payload.name, password=payload.password,
+                           active=payload.active, role=payload.role)
+    except ValueError as error:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail=str(error)) from None
     return _user_response(user)

@@ -8,6 +8,7 @@ class Role(str, Enum):
 
     ADMIN = "admin"
     OPERATOR = "operator"
+    SALES = "sales"                     # sales staff: only the leads assigned to them
 
 
 class Permission(str, Enum):
@@ -22,6 +23,7 @@ class Permission(str, Enum):
     MANAGE_INTEGRATIONS = "manage_integrations"
     MANAGE_AUTOMATIONS = "manage_automations"
     APPROVE_SYSTEM_ACTIONS = "approve_system_actions"
+    WORK_LEADS = "work_leads"           # open, move, comment on and schedule assigned leads
 
 
 ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
@@ -29,6 +31,9 @@ ROLE_PERMISSIONS: dict[Role, frozenset[Permission]] = {
     Role.OPERATOR: frozenset({
         Permission.READ_BUSINESS_DATA,
         Permission.OPERATE_BUSINESS_DATA,
+    }),
+    Role.SALES: frozenset({
+        Permission.WORK_LEADS,
     }),
 }
 

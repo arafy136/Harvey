@@ -104,6 +104,7 @@ const pageViews = {
 let focusPages = [];
 
 function pageAllowed(page) {
+  if (currentUser?.role === "sales") return page === "sheet-leads";                // sales staff: only their deal board
   return page === "home" || !focusPages.length || focusPages.includes(page);      // the Dashboard is always there
 }
 
@@ -115,7 +116,7 @@ function applyFocus() {
 
 function setPage(page) {
   let activePage = page === "company" && !selectedCompany ? "pipeline" : page;
-  if (!pageAllowed(activePage)) activePage = "home";
+  if (!pageAllowed(activePage)) activePage = currentUser?.role === "sales" ? "sheet-leads" : "home";
   if (["integrations", "accounts", "computer", "operator"].includes(activePage) && currentUser?.role !== "admin") {
     activePage = "dashboard";
   }
@@ -2048,6 +2049,11 @@ async function loadDashboard() {
     applyFocus();
     document.querySelector("#user-email").textContent = user.email;
     document.querySelector("#user-role").textContent = user.role;
+    document.body.classList.toggle("harvey-sales", user.role === "sales");
+    if (user.role === "sales") {                                                     // sales staff: straight to their leads
+      document.querySelector('.sidebar [data-page-nav="sheet-leads"]')?.click();
+      return;
+    }
     setPage("dashboard");
     document.querySelector('.sidebar [data-page-nav="home"]')?.click();               // Harvey opens on the Dashboard
     const requests = [

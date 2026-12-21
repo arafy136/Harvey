@@ -424,7 +424,60 @@ class FollowupTests(unittest.TestCase):
             self.assertEqual(ask.call_count, 1)
         with mock.patch.object(fu, "_summary_model", return_value=None):
             fu._brief_job(max_id, force=True)
-        self.assertIn("Ollama", fu.SUMMARY_JOBS[max_id]["error"])
+        self.assertIn("can't write the summary", fu.SUMMARY_JOBS[max_id]["error"])
+        fu.SUMMARY_JOBS.clear()
+
+    def test_team_assignment_notes_meetings_and_cloud_summary(self):
+        from app.services import auth_service, agent_llm
+        fu.run_cycle()
+        boss = auth_service.create_user("boss@nova.test", "a-long-password-1", role="admin", name="Boss")
+        ali = auth_service.create_user("ali@nova.test", "a-long-password-2", role="sales", name="Ali")
+        sara = auth_service.create_user("sara@nova.test", "a-long-password-3", role="sales")
+        self.assertEqual([p["name"] for p in fu.team()][:1], ["Boss"])
+        anna = fu._db("SELECT id FROM followup_leads WHERE email = 'anna@bakery.co'", (), "one")["id"]
+        tom = fu._db("SELECT id FROM followup_leads WHERE email = 'tom@rio.com'", (), "one")["id"]
+        fu.assign_lead(anna, ali.id, by=boss)
+        lead = dict(fu._db("SELECT * FROM followup_leads WHERE id = ?", (anna,), "one"))
+        self.assertEqual((lead["assigned_to"], fu.lead_stage(lead)), (ali.id, "replied"))   # it went on the board too
+        self.assertTrue(fu.can_work(ali, anna))
+        self.assertFalse(fu.can_work(sara, anna))
+        self.assertFalse(fu.can_work(ali, tom))
+        self.assertTrue(fu.can_work(boss, tom))
+        with self.assertRaises(fu.FollowupError):
+            fu.assign_lead(anna, 9999, by=boss)
+        fu.log_activity(anna, ali, "comment", "Called her, she loves the logo draft")
+        fu.log_activity(anna, ali, "plan", "Send 3 colour options by Friday")
+        fu.set_meeting(anna, "2026-12-24 15:00:00", "Zoom review", by=ali)
+        kinds = [a["kind"] for a in fu.activity(anna)]
+        self.assertEqual(sorted(set(kinds)), ["assign", "comment", "meeting", "plan", "stage"])
+        self.assertEqual(fu.activity(anna)[1]["author"], "Ali")
+        with self.assertRaises(fu.FollowupError):
+            fu.delete_activity(fu.activity(anna)[1]["id"], sara)          # not her note
+        # the summary goes to the cloud AI with the emails and the team's notes; the local model is not asked
+        fu._set_lead(anna, thread=json.dumps([{"key": "<a1@thenovatek.com>", "side": "us", "at": "2026-12-20 10:00:00",
+                                               "subject": "Logo ideas", "from": "Ray", "from_address": "ar@thenovatek.com",
+                                               "text": "Here are logo ideas"}]))
+        seen = {}
+        def fake_gemini(system, messages):
+            seen["text"] = messages[0]["content"]
+            return {"headline": "Anna likes the draft; review call booked.", "mood": "warm"}
+        with mock.patch.object(agent_llm, "_gemini", side_effect=fake_gemini), \
+             mock.patch.object(fu, "_ask_local") as local, \
+             mock.patch.object(fu, "conversation", return_value=json.loads(lead["thread"] or "[]") or
+                               [{"key": "<a1@thenovatek.com>", "side": "us", "at": "2026-12-20 10:00:00", "subject": "Logo ideas",
+                                 "from": "Ray", "from_address": "ar@thenovatek.com", "text": "Here are logo ideas"}]):
+            fu._brief_job(anna)
+            local.assert_not_called()
+        self.assertIn("Send 3 colour options by Friday", seen["text"])
+        self.assertIn("Next meeting booked: 2026-12-24 15:00", seen["text"])
+        brief = fu.lead_brief(anna)
+        self.assertEqual((brief["summary"]["model"], brief["summary"]["stale"]), (agent_llm.GEMINI_MODEL, False))
+        # Gemini off and no local model: a clear message, no crash
+        with mock.patch.object(agent_llm, "_gemini", side_effect=agent_llm.BrainError("Gemini is switched off.")), \
+             mock.patch.object(fu, "_summary_model", return_value=None):
+            with self.assertRaises(fu.FollowupError) as caught:
+                fu._ai_brief("x")
+        self.assertIn("Gemini is switched off.", str(caught.exception))
         fu.SUMMARY_JOBS.clear()
 
     def test_deal_board(self):

@@ -110,10 +110,38 @@ function renderSheetLeads() {
   document.querySelectorAll("[data-sl-by]").forEach((b) => b.setAttribute("aria-pressed", String(b.dataset.slBy === sl.by)));
 }
 
+const slIsSales = () => currentUser?.role === "sales";
+const slIsAdmin = () => currentUser?.role === "admin";
+
 async function loadSheetLeads(refresh = false) {
-  sl.data = await request(`/api/followups/all-leads${refresh ? "?refresh=true" : ""}`);
+  slApplyRole();
+  const q = refresh ? "?refresh=true" : "";
+  sl.data = await request(slIsAdmin() ? `/api/followups/all-leads${q}` : `/api/followups/board${q}`);
+  if (!slIsAdmin()) slShowView("board");
   renderSheetLeads();
   renderBoard();
+}
+
+function slApplyRole() {
+  const admin = slIsAdmin();
+  document.querySelectorAll("#sheet-leads-page [data-admin-only]").forEach((el) => { el.hidden = !admin; });
+  document.querySelector('[data-sl-view="table"]').hidden = !admin;
+  document.querySelector("#sheet-leads-page").classList.toggle("sl-staff", !admin);
+}
+
+function slPerson(id) {
+  return (sl.data?.team || []).find((p) => p.id === id);
+}
+
+function slInitials(name) {
+  return String(name || "?").split(/\s+/).filter(Boolean).slice(0, 2).map((w) => w[0].toUpperCase()).join("");
+}
+
+function slMeetingBadge(at) {
+  if (!at) return "";
+  const when = slUtc(at), late = when < Date.now();
+  const soon = !late && when - Date.now() < 36 * 3600000;
+  return `<span class="sl-badge ${late ? "late" : soon ? "soon" : ""}" title="Next meeting">📅 ${escapeHtml(slShowTime(at))}</span>`;
 }
 
 /* Deal board: a lead that replies lands in the first column; the owner drags it on from there. */
@@ -137,7 +165,13 @@ function renderBoard() {
   const on = d.leads.filter((l) => l.stage && l.lead_id);
   document.querySelector("#sl-board-count").textContent = on.length ? String(on.length) : "";
   const q = sl.boardQ.trim().toLowerCase();
-  const shown = on.filter((l) => !q || slText(l).includes(q));
+  const who = sl.person || "";
+  const shown = on.filter((l) => (!q || slText(l).includes(q))
+    && (!who || (who === "none" ? !l.assigned_to : l.assigned_to === Number(who))));
+  const personSelect = document.querySelector("#sl-board-person");
+  personSelect.innerHTML = `<option value="">Everyone</option><option value="none">Nobody yet</option>` +
+    (d.team || []).map((p) => `<option value="${p.id}">${escapeHtml(p.name)}</option>`).join("");
+  personSelect.value = who;
   view("#sl-board").html = stages.map((st) => {
     const cards = shown.filter((l) => l.stage === st.key)
       .sort((a, b) => String(b.stage_at || b.replied_at || "").localeCompare(String(a.stage_at || a.replied_at || "")));
@@ -150,7 +184,7 @@ function renderBoard() {
   const open = on.length - (per.won || 0) - (per.lost || 0) - (per.elsewhere || 0);
   view("#sl-board-stats").html = on.length
     ? `<span>On the board<b>${on.length}</b></span><span>Open deals<b>${open}</b></span><span>Want Upwork / other channel<b>${per.elsewhere || 0}</b></span><span>Calls booked<b>${per.call || 0}</b></span><span>Proposals out<b>${per.proposal || 0}</b></span><span>Won<b>${per.won || 0}</b></span>`
-    : "<span>Nobody has replied yet. Replies land here by themselves.</span>";
+    : slIsAdmin() ? "<span>Nobody has replied yet. Replies land here by themselves.</span>" : "<span>No leads have been given to you yet.</span>";
   const off = d.leads.filter((l) => l.lead_id && !l.stage).map((l) => [l.lead_id, slName(l).title]);
   document.querySelector("#sl-board-add").innerHTML = '<option value="">Choose a lead…</option>' +
     off.map(([id, title]) => `<option value="${id}">${escapeHtml(title)}</option>`).join("");
@@ -169,6 +203,11 @@ function slCard(lead, stages) {
     <div class="sl-card-when">${[lead.replied_at ? `Replied ${escapeHtml(slAgo(lead.replied_at))}` : "", lead.stage_at && lead.stage !== "replied" ? `moved here ${escapeHtml(slAgo(lead.stage_at))}` : "", last ? `last email ${escapeHtml(slShowTime(last.at))}` : ""].filter(Boolean).join(" · ")}</div>
     ${lead.stage_note ? `<p class="sl-card-note">${escapeHtml(lead.stage_note)}</p>` : ""}
     ${slLink(post, "") || slLink(site, "") ? `<span class="sl-links">${slLink(post, "Job post ↗")}${slLink(site, "Website ↗")}</span>` : ""}
+    <div class="sl-card-meta">
+      ${slMeetingBadge(lead.next_meeting_at)}
+      ${lead.comments ? `<span class="sl-badge" title="Notes">💬 ${lead.comments}</span>` : ""}
+      ${lead.assigned_to && slPerson(lead.assigned_to) ? `<span class="sl-avatar" title="${escapeHtml(slPerson(lead.assigned_to).name)}">${escapeHtml(slInitials(slPerson(lead.assigned_to).name))}</span>` : ""}
+    </div>
     <div class="sl-card-actions">
       <select data-sl-move="${lead.lead_id}" aria-label="Move ${escapeHtml(title)}">
         ${stages.map((st) => `<option value="${st.key}"${st.key === lead.stage ? " selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}
@@ -202,15 +241,19 @@ async function slMove(leadId, stage, note) {
 }
 
 function slShowView(name) {
+  if (name !== "board" && !slIsAdmin()) name = "board";
   sl.view = name;
   document.querySelector("#sl-table-view").hidden = name !== "table";
   document.querySelector("#sl-board-view").hidden = name !== "board";
+  document.querySelector("#sl-team-view").hidden = name !== "team";
+  if (name === "team") slLoadTeam();
   document.querySelector("#sheet-leads-page").classList.toggle("sl-board-mode", name === "board");
   document.querySelectorAll("[data-sl-view]").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.slView === name)));
 }
 
 document.querySelectorAll("[data-sl-view]").forEach((b) => b.addEventListener("click", () => { slShowView(b.dataset.slView); renderBoard(); }));
 document.querySelector("#sl-board-search").addEventListener("input", (e) => { sl.boardQ = e.target.value; renderBoard(); });
+document.querySelector("#sl-board-person").addEventListener("change", (e) => { sl.person = e.target.value; renderBoard(); });
 document.querySelector("#sl-board-refresh").addEventListener("click", () => loadSheetLeads(true).then(() => slMessage("Read again.")).catch((e) => slMessage(e.message, true)));
 document.querySelector("#sl-board-add").addEventListener("change", (e) => {
   const id = e.target.value;
@@ -237,6 +280,74 @@ slBoard.addEventListener("click", (e) => {
   const card = e.target.closest("[data-sl-card]");
   if (card) slOpenBrief(Number(card.dataset.slCard));
 });
+
+// The conversation panel: who works it, the next meeting, the team's notes, Harvey's summary, then every email.
+function slLocalInput(at) {
+  if (!at) return "";
+  const d = slUtc(at), pad = (n) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
+const SL_KIND = { comment: "Comment", plan: "Plan", meeting: "Meeting", stage: "Moved", assign: "Assigned" };
+
+function slDealBox(d) {
+  const team = d.team || [];
+  const person = team.find((p) => p.id === d.assigned_to);
+  const assign = slIsAdmin()
+    ? `<select data-sl-assign>${[`<option value="">Nobody yet</option>`, ...team.map((p) => `<option value="${p.id}"${p.id === d.assigned_to ? " selected" : ""}>${escapeHtml(p.name)}${p.role === "admin" ? " (you)" : ""}</option>`)].join("")}</select>`
+    : `<strong>${escapeHtml(person ? person.name : "You")}</strong>`;
+  const stages = sl.data?.stages || [];
+  const notes = (d.activity || []).map((a) => `
+    <li class="sl-act ${a.kind}">
+      <span class="sl-avatar small">${escapeHtml(slInitials(a.author))}</span>
+      <div><p class="sl-act-head"><b>${escapeHtml(a.author)}</b> <span class="sl-act-kind">${SL_KIND[a.kind] || a.kind}</span> <span class="muted">${escapeHtml(slShowTime(a.at))}</span>
+        ${["comment", "plan"].includes(a.kind) && (slIsAdmin() || a.user_id === currentUser?.id) ? `<button type="button" class="sl-act-del" data-sl-act-del="${a.id}" title="Delete">×</button>` : ""}</p>
+        <p class="sl-act-text">${escapeHtml(a.text)}</p></div>
+    </li>`).join("");
+  return `
+    <section class="sl-deal">
+      <div class="sl-deal-row">
+        <label>Works this lead ${assign}</label>
+        <label>Stage <select data-sl-brief-stage>${stages.map((st) => `<option value="${st.key}"${st.key === d.stage ? " selected" : ""}>${escapeHtml(st.label)}</option>`).join("")}</select></label>
+      </div>
+      <div class="sl-meet">
+        <p class="sl-deal-title">📅 Next meeting ${d.next_meeting_at ? `<span class="sl-badge ${slUtc(d.next_meeting_at) < Date.now() ? "late" : "soon"}">${escapeHtml(slShowTime(d.next_meeting_at))}</span>` : `<span class="muted">none booked</span>`}</p>
+        <div class="sl-meet-form">
+          <input type="datetime-local" data-sl-meet-at value="${slLocalInput(d.next_meeting_at)}">
+          <input type="text" data-sl-meet-note maxlength="300" placeholder="Zoom / call / where, and what it's about" value="${escapeHtml(d.next_meeting_note || "")}">
+          <button type="button" class="button primary" data-sl-meet-save>Save</button>
+          ${d.next_meeting_at ? `<button type="button" class="button quiet" data-sl-meet-clear>Clear</button>` : ""}
+        </div>
+      </div>
+      <div class="sl-notes">
+        <p class="sl-deal-title">Notes and plans</p>
+        <div class="sl-compose">
+          <textarea data-sl-act-text maxlength="2000" placeholder="What did you talk about? What's the plan?"></textarea>
+          <div class="sl-compose-row">
+            <div class="sl-kind" role="radiogroup">
+              <label><input type="radio" name="sl-kind" value="comment" checked> Comment</label>
+              <label><input type="radio" name="sl-kind" value="plan"> Plan</label>
+            </div>
+            <button type="button" class="button primary" data-sl-act-add>Add</button>
+          </div>
+        </div>
+        ${notes ? `<ul class="sl-acts">${notes}</ul>` : `<p class="muted sl-acts-empty">No notes yet. Write what happened on calls or WhatsApp: the summary reads these too.</p>`}
+      </div>
+    </section>`;
+}
+
+async function slBriefAction(path, options, done) {
+  try {
+    await request(path, options);
+    slMessage(done);
+    loadSheetLeads().catch(() => {});
+    slLoadBrief();
+  } catch (error) {
+    slMessage(error.message, true);
+    const box = document.querySelector("#sl-brief-body");
+    box.insertAdjacentHTML("afterbegin", `<p class="form-message error">${escapeHtml(error.message)}</p>`);
+  }
+}
 
 // The conversation panel: Harvey's summary of the whole thread, then every email in it.
 const slBriefDialog = document.querySelector("#sl-brief");
@@ -276,7 +387,7 @@ function slList(title, items) {
 
 function slRenderBrief(d) {
   const s = d.summary, job = d.job || {};
-  const working = job.step === "emails" ? "Reading the mailboxes for new emails…" : job.step === "ai" ? "Harvey's local AI is reading the thread and writing the summary. This takes a minute or two…" : "";
+  const working = job.step === "emails" ? "Reading the mailboxes for new emails…" : job.step === "ai" ? "Harvey's AI is reading the emails and your notes and writing the summary…" : "";
   const mood = s ? SL_MOOD[s.mood] || SL_MOOD.neutral : null;
   const theirs = d.messages.filter((m) => m.side === "them").length;
   const summary = s ? `
@@ -286,7 +397,7 @@ function slRenderBrief(d) {
       ${slList("What happened", s.story)}
       <div class="sl-brief-grid">${slList("What they want", s.they_want)}${slList("What we offered", s.we_promised)}</div>
       ${slList("Still open", s.open_questions)}
-      <p class="sl-brief-foot">${s.stale ? "A newer email came in since this summary. " : ""}Written ${escapeHtml(slAgo(s.written_at))} by the local AI from ${s.emails} emails. It can miss things: the emails below are the record.</p>
+      <p class="sl-brief-foot">${s.stale ? "Something new came in since this summary. " : ""}Written ${escapeHtml(slAgo(s.written_at))} by ${escapeHtml(s.model || "the AI")} from ${s.emails} emails${s.notes ? ` and ${s.notes} notes` : ""}. It can miss things: the emails and notes are the record.</p>
     </div>` : working ? "" : `<p class="sl-brief-wait">No summary yet.</p>`;
   const mails = d.messages.slice().reverse().map((m, i) => {
     const key = m.key || String(i);
@@ -300,7 +411,7 @@ function slRenderBrief(d) {
       <div class="sl-mail-text">${escapeHtml(m.text || "(This email had no text Harvey could read.)")}</div>
     </article>`;
   }).join("");
-  document.querySelector("#sl-brief-body").innerHTML = `
+  document.querySelector("#sl-brief-body").innerHTML = slDealBox(d) + `
     <div class="sl-brief-bar">
       <span>${d.messages.length} emails · ${theirs} from them${d.read_at ? ` · checked ${escapeHtml(slAgo(d.read_at))}` : ""}</span>
       <button type="button" class="button quiet" data-sl-brief-refresh ${job.step ? "disabled" : ""}>Rewrite summary</button>
@@ -311,8 +422,40 @@ function slRenderBrief(d) {
     ${d.messages.length ? `<h4 class="sl-brief-mails-title">The emails, newest first</h4><div class="sl-mails">${mails}</div>` : working ? "" : `<p class="sl-brief-wait">No emails with this lead were found yet.</p>`}`;
 }
 
+slBriefDialog.addEventListener("change", (e) => {
+  const id = slBriefState.id;
+  if (e.target.matches("[data-sl-assign]")) {
+    slBriefAction(`/api/followups/leads/${id}/assign`, { method: "PATCH", body: JSON.stringify({ user_id: e.target.value ? Number(e.target.value) : null }) },
+      e.target.value ? `Given to ${e.target.selectedOptions[0].textContent}.` : "Taken back.");
+  } else if (e.target.matches("[data-sl-brief-stage]")) {
+    slBriefAction(`/api/followups/leads/${id}/stage`, { method: "PATCH", body: JSON.stringify({ stage: e.target.value }) }, "Moved.");
+  }
+});
+
 slBriefDialog.addEventListener("click", (e) => {
   if (e.target === slBriefDialog || e.target.closest("[data-sl-brief-close]")) { slBriefDialog.close(); return; }
+  const id = slBriefState.id;
+  if (e.target.closest("[data-sl-act-add]")) {
+    const text = slBriefDialog.querySelector("[data-sl-act-text]").value.trim();
+    if (!text) return;
+    const kind = slBriefDialog.querySelector('input[name="sl-kind"]:checked').value;
+    slBriefAction(`/api/followups/leads/${id}/activity`, { method: "POST", body: JSON.stringify({ kind, text }) }, kind === "plan" ? "Plan saved." : "Comment saved.");
+    return;
+  }
+  const del = e.target.closest("[data-sl-act-del]")?.dataset.slActDel;
+  if (del) { slBriefAction(`/api/followups/activity/${del}`, { method: "DELETE" }, "Note deleted."); return; }
+  if (e.target.closest("[data-sl-meet-save]")) {
+    const value = slBriefDialog.querySelector("[data-sl-meet-at]").value;
+    if (!value) { slMessage("Pick the meeting's date and time first.", true); return; }
+    const at = new Date(value).toISOString().slice(0, 19).replace("T", " ");
+    const note = slBriefDialog.querySelector("[data-sl-meet-note]").value.trim();
+    slBriefAction(`/api/followups/leads/${id}/meeting`, { method: "PUT", body: JSON.stringify({ at, note }) }, "Meeting saved.");
+    return;
+  }
+  if (e.target.closest("[data-sl-meet-clear]")) {
+    slBriefAction(`/api/followups/leads/${id}/meeting`, { method: "PUT", body: JSON.stringify({ at: "", note: "" }) }, "Meeting cleared.");
+    return;
+  }
   if (e.target.closest("[data-sl-brief-refresh]")) { slLoadBrief(true); return; }
   const key = e.target.closest("[data-sl-mail-toggle]")?.dataset.slMailToggle;
   if (key) {
@@ -393,3 +536,77 @@ document.querySelector("#sl-state").innerHTML = '<option value="">All statuses</
 document.querySelectorAll('[data-page-nav="sheet-leads"]').forEach((button) => button.addEventListener("click", () => {
   loadSheetLeads().catch((error) => slMessage(error.message, true));
 }));
+
+// Team: staff accounts the owner creates, and who works which leads.
+async function slLoadTeam() {
+  const box = document.querySelector("#sl-team-rows");
+  try {
+    const users = await request("/auth/users");
+    const counts = {};
+    (sl.data?.leads || []).forEach((l) => { if (l.assigned_to) counts[l.assigned_to] = (counts[l.assigned_to] || 0) + 1; });
+    box.innerHTML = users.map((u) => {
+      const me = u.id === currentUser?.id;
+      const name = u.name || u.email.split("@")[0];
+      return `<article class="sl-member ${u.account_status}">
+        <span class="sl-avatar">${escapeHtml(slInitials(name))}</span>
+        <div class="sl-member-who"><strong>${escapeHtml(name)}${me ? " (you)" : ""}</strong><small>${escapeHtml(u.email)}</small></div>
+        <span class="os-chip ${u.role === "sales" ? "info" : u.role === "admin" ? "ok" : ""}">${escapeHtml(u.role)}</span>
+        <span class="sl-member-leads">${counts[u.id] || 0} leads</span>
+        ${me ? "" : `<div class="sl-member-actions">
+          <button type="button" class="button quiet" data-sl-u-rename="${u.id}">Rename</button>
+          <button type="button" class="button quiet" data-sl-u-pass="${u.id}">New password</button>
+          <button type="button" class="button quiet" data-sl-u-active="${u.id}" data-on="${u.account_status === "active" ? "0" : "1"}">${u.account_status === "active" ? "Switch off" : "Switch on"}</button>
+        </div>`}
+        <div class="sl-member-edit" data-sl-u-box="${u.id}" hidden></div>
+      </article>`;
+    }).join("") || '<p class="empty-state">Nobody yet.</p>';
+  } catch (error) {
+    box.innerHTML = `<p class="form-message error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function slTeamMessage(text, bad = false) {
+  const el = document.querySelector("#sl-team-message");
+  el.hidden = !text; el.textContent = text; el.classList.toggle("error", bad);
+}
+
+document.querySelector("#sl-team-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target, data = Object.fromEntries(new FormData(form));
+  try {
+    const user = await request("/auth/users", { method: "POST", body: JSON.stringify(data) });
+    form.reset();
+    slTeamMessage(`${user.name || user.email} can now sign in. Give them their leads from a card on the Deal board.`);
+    slLoadTeam();
+    loadSheetLeads().catch(() => {});
+  } catch (error) {
+    slTeamMessage(error.message, true);
+  }
+});
+
+document.querySelector("#sl-team-rows").addEventListener("click", async (e) => {
+  const patch = async (id, body, done) => {
+    try { await request(`/auth/users/${id}`, { method: "PATCH", body: JSON.stringify(body) }); slTeamMessage(done); slLoadTeam(); loadSheetLeads().catch(() => {}); }
+    catch (error) { slTeamMessage(error.message, true); }
+  };
+  const btn = e.target.closest("button");
+  if (!btn) return;
+  const ask = (id, kind) => {
+    const box = document.querySelector(`[data-sl-u-box="${id}"]`);
+    box.hidden = false;
+    box.innerHTML = kind === "pass"
+      ? `<input type="password" minlength="12" maxlength="1024" autocomplete="new-password" placeholder="New password, 12+ characters"><button type="button" class="button primary" data-sl-u-save="${id}" data-kind="pass">Set password</button>`
+      : `<input type="text" maxlength="80" placeholder="Name"><button type="button" class="button primary" data-sl-u-save="${id}" data-kind="name">Save name</button>`;
+    box.querySelector("input").focus();
+  };
+  if (btn.dataset.slURename) return ask(btn.dataset.slURename, "name");
+  if (btn.dataset.slUPass) return ask(btn.dataset.slUPass, "pass");
+  if (btn.dataset.slUActive) return patch(btn.dataset.slUActive, { active: btn.dataset.on === "1" }, btn.dataset.on === "1" ? "Switched on." : "Switched off and signed out.");
+  if (btn.dataset.slUSave) {
+    const value = btn.previousElementSibling.value.trim();
+    if (!value) return;
+    return btn.dataset.kind === "pass"
+      ? patch(btn.dataset.slUSave, { password: value }, "New password set. They were signed out everywhere.")
+      : patch(btn.dataset.slUSave, { name: value }, "Name saved.");
+  }
+});

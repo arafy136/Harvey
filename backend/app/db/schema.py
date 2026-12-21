@@ -21,6 +21,39 @@ def _ensure_column(cursor, table_name, column_definition):
         cursor.execute(f"ALTER TABLE {table_name} ADD COLUMN {column_definition}")
 
 
+def _upgrade_users(cursor):
+    """Older databases: the users table allowed only admin and operator and had no name. SQLite cannot
+    change a CHECK, so the table is rebuilt once with the same rows (sessions keep pointing at it)."""
+    sql = cursor.execute("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'users'").fetchone()[0]
+    if "'sales'" in sql:
+        return
+    have = {row[1] for row in cursor.execute("PRAGMA table_info(users)")}
+    cursor.execute("PRAGMA foreign_keys = OFF")
+    cursor.execute("""
+        CREATE TABLE users_new (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            email TEXT NOT NULL COLLATE NOCASE UNIQUE,
+            password_hash TEXT NOT NULL,
+            role TEXT NOT NULL CHECK(role IN ('admin', 'operator', 'sales')),
+            display_name TEXT NOT NULL DEFAULT '',
+            account_status TEXT NOT NULL DEFAULT 'active'
+                CHECK(account_status IN ('active', 'disabled')),
+            last_login_at TEXT,
+            created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+            updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+        )
+    """)
+    name = "display_name" if "display_name" in have else "''"
+    cursor.execute(f"""INSERT INTO users_new (id, email, password_hash, role, display_name, account_status,
+                                              last_login_at, created_at, updated_at)
+                       SELECT id, email, password_hash, role, {name}, account_status, last_login_at, created_at, updated_at
+                       FROM users""")
+    cursor.execute("DROP TABLE users")
+    cursor.execute("ALTER TABLE users_new RENAME TO users")
+    cursor.connection.commit()
+    cursor.execute("PRAGMA foreign_keys = ON")
+
+
 def initialize_database():
     """Create Harvey's business and local-authentication tables."""
 
@@ -252,7 +285,8 @@ def initialize_database():
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
                 email TEXT NOT NULL COLLATE NOCASE UNIQUE,
                 password_hash TEXT NOT NULL,
-                role TEXT NOT NULL CHECK(role IN ('admin', 'operator')),
+                role TEXT NOT NULL CHECK(role IN ('admin', 'operator', 'sales')),
+                display_name TEXT NOT NULL DEFAULT '',
                 account_status TEXT NOT NULL DEFAULT 'active'
                     CHECK(account_status IN ('active', 'disabled')),
                 last_login_at TEXT,
@@ -260,6 +294,8 @@ def initialize_database():
                 updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
             )
         """)
+
+        _upgrade_users(cursor)
 
         cursor.execute("""
             CREATE TABLE IF NOT EXISTS user_sessions (

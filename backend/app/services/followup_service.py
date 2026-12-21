@@ -138,12 +138,26 @@ def create_followup_tables(cursor):
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
     have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_leads)")}
-    for column in ("other_emails", "owner_note", "stop_reason", "stage", "stage_note", "summary", "summary_key", "thread"):
+    for column in ("other_emails", "owner_note", "stop_reason", "stage", "stage_note", "summary", "summary_key", "thread",
+                   "next_meeting_note"):
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_leads ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
-    for column in ("stage_at", "thread_at"):
+    for column in ("stage_at", "thread_at", "next_meeting_at"):
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_leads ADD COLUMN {column} TEXT")
+    if "assigned_to" not in have:
+        cursor.execute("ALTER TABLE followup_leads ADD COLUMN assigned_to INTEGER")
+    cursor.execute("""
+        CREATE TABLE IF NOT EXISTS followup_activity (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            lead_id INTEGER NOT NULL,
+            user_id INTEGER,
+            author TEXT NOT NULL DEFAULT '',
+            kind TEXT NOT NULL DEFAULT 'comment',
+            text TEXT NOT NULL DEFAULT '',
+            at TEXT NOT NULL
+        )""")
+    cursor.execute("CREATE INDEX IF NOT EXISTS idx_followup_activity_lead ON followup_activity(lead_id, at)")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1097,7 +1111,7 @@ def lead_stage(lead):
     return "replied" if lead.get("state") == "replied" else ""
 
 
-def set_stage(lead_id, stage, note=None):
+def set_stage(lead_id, stage, note=None, by=None):
     """Move a lead on the board. Putting a lead that never replied by email on the board (they answered on
     the phone or WhatsApp) counts as a reply: its follow-ups stop. An empty stage takes it off the board."""
     lead = _db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one")
@@ -1121,6 +1135,10 @@ def set_stage(lead_id, stage, note=None):
         values.update(state="replied", replied_at=lead.get("replied_at") or _iso(_now()), stop_reason="board")
         _cancel(lead_id, "Moved to the deal board")
     _set_lead(lead_id, **values)
+    if stage != (lead.get("stage") or "") and values.get("stage") != "off":
+        label = dict(STAGES).get(stage, "")
+        _db("INSERT INTO followup_activity (lead_id, user_id, author, kind, text, at) VALUES (?, ?, ?, 'stage', ?, ?)",
+            (lead_id, getattr(by, "id", None), _author(by), f"Moved to {label}" if label else "Taken off the board", _iso(_now())))
     if values.get("state") == "new":
         try:
             _recheck(lead_id)                     # back to where its emails say it is (waiting, due…)
@@ -1211,9 +1229,10 @@ def conversation(lead_id):
     return messages
 
 
-SUMMARY_PROMPT = """You read the email thread between Ray (from The Nova Tek, a design and web agency) and one client.
-Write a short brief so Ray instantly knows where this deal stands. Use ONLY facts stated in the emails.
-Never invent names, prices, dates or promises. If something is not in the emails, leave it out.
+SUMMARY_PROMPT = """You read the email thread between Ray (from The Nova Tek, a design and web agency) and one client,
+plus the sales team's own notes, plans and meetings about this lead (calls, WhatsApp chats and plans that are not in email).
+Write a short brief so whoever works this lead instantly knows where the deal stands. Use ONLY facts stated in the emails
+and the notes. Never invent names, prices, dates or promises. If something is not there, leave it out.
 Reply with JSON only:
 {"headline": "one sentence: where the deal stands right now",
  "story": ["3 to 6 short points, oldest first: what happened in the conversation"],
@@ -1224,18 +1243,23 @@ Reply with JSON only:
  "mood": "warm | neutral | cooling | cold"}"""
 
 
-def _summary_key(messages):
-    return hashlib.sha1("|".join(m["key"] for m in messages).encode()).hexdigest()[:16] if messages else ""
+def _summary_key(messages, notes=()):
+    parts = [m["key"] for m in messages] + [f"n{n['id']}" for n in notes]
+    return hashlib.sha1("|".join(parts).encode()).hexdigest()[:16] if messages else ""
 
 
-def _cached_summary(lead, messages):
+def _notes_for_ai(lead_id):
+    return [n for n in activity(lead_id) if n["kind"] in ("comment", "plan", "meeting")][:25]
+
+
+def _cached_summary(lead, messages, notes=()):
     try:
         saved = json.loads(lead.get("summary") or "null")
     except ValueError:
         saved = None
     if not saved:
         return None
-    return {**saved, "stale": lead.get("summary_key") != _summary_key(messages)}
+    return {**saved, "stale": lead.get("summary_key") != _summary_key(messages, notes)}
 
 
 def _summary_model():
@@ -1264,13 +1288,20 @@ def _ask_local(model, system, text):
     return agent_llm._parse(payload.get("message", {}).get("content"))
 
 
-def _thread_for_ai(messages, budget=16000):
+def _thread_for_ai(messages, budget=16000, notes=(), lead=None):
     parts = []
     for m in messages:
         who = "Ray (us)" if m["side"] == "us" else f"Client ({m['from'] or m['from_address']})"
         parts.append(f"--- {m['at'][:16]} UTC · {who}\nSubject: {m['subject']}\n{(m.get('text') or '(no text)')[:1800]}")
-    text = "\n\n".join(parts)
-    return text[-budget:]
+    text = "\n\n".join(parts)[-budget:]
+    extra = []
+    if lead and lead.get("next_meeting_at"):
+        extra.append(f"Next meeting booked: {lead['next_meeting_at'][:16]} UTC {lead.get('next_meeting_note') or ''}".strip())
+    for n in reversed(list(notes)):
+        extra.append(f"- {n['at'][:16]} UTC · {n['author']} ({ACTIVITY_KINDS.get(n['kind'], n['kind'])}): {n['text'][:600]}")
+    if extra:
+        text += "\n\n=== The team's notes (not emails) ===\n" + "\n".join(extra)[:5000]
+    return text
 
 
 def _clean_summary(value):
@@ -1290,19 +1321,33 @@ SUMMARY_LOCK = threading.Lock()                   # one local-AI summary at a ti
 THREAD_FRESH = timedelta(minutes=3)
 
 
-def _write_summary(lead_id, messages):
+def _ai_brief(text):
+    """Ask the cloud AI (Gemini, so it works when Harvey runs on a server); the local Ollama model only
+    stands in on this PC while Gemini is switched off."""
+    from app.services import agent_llm
+    try:
+        return agent_llm._gemini(SUMMARY_PROMPT, [{"role": "user", "content": text}]), agent_llm.GEMINI_MODEL
+    except agent_llm.BrainError as error:
+        cloud_problem = str(error)
     model = _summary_model()
     if not model:
-        raise FollowupError("The local AI (Ollama) is not running, so Harvey can't write the summary right now. The emails are below.")
+        raise FollowupError(f"Harvey can't write the summary: {cloud_problem} The emails and notes are below.")
     with SUMMARY_LOCK:
         try:
-            result = _clean_summary(_ask_local(model, SUMMARY_PROMPT, _thread_for_ai(messages)))
+            return _ask_local(model, SUMMARY_PROMPT, text), model
         except Exception:
-            raise FollowupError("The local AI could not read this thread just now. Try again in a minute.") from None
+            raise FollowupError(f"{cloud_problem} The local stand-in AI could not read the thread either. Try again in a minute.") from None
+
+
+def _write_summary(lead_id, messages):
+    lead = dict(_db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one"))
+    notes = _notes_for_ai(lead_id)
+    raw, model = _ai_brief(_thread_for_ai(messages, notes=notes, lead=lead))
+    result = _clean_summary(raw)
     if not result["headline"]:
-        raise FollowupError("The local AI gave an empty summary. Try again.")
-    result.update(written_at=_iso(_now()), model=model, emails=len(messages))
-    _set_lead(lead_id, summary=json.dumps(result), summary_key=_summary_key(messages))
+        raise FollowupError("The AI gave an empty summary. Try again.")
+    result.update(written_at=_iso(_now()), model=model, emails=len(messages), notes=len(notes))
+    _set_lead(lead_id, summary=json.dumps(result), summary_key=_summary_key(messages, notes))
     return result
 
 
@@ -1314,7 +1359,7 @@ def _brief_job(lead_id, force=False):
         lead = dict(_db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one"))
         if not messages:
             raise FollowupError("No emails with this lead were found in the mailboxes.")
-        if force or not lead.get("summary") or lead.get("summary_key") != _summary_key(messages):
+        if force or not lead.get("summary") or lead.get("summary_key") != _summary_key(messages, _notes_for_ai(lead_id)):
             SUMMARY_JOBS[lead_id] = {"step": "ai", "error": ""}
             _write_summary(lead_id, messages)
         SUMMARY_JOBS.pop(lead_id, None)
@@ -1344,11 +1389,16 @@ def lead_brief(lead_id, refresh=False):
     read_at = _parse(lead.get("thread_at"))
     if refresh or not read_at or _now() - read_at > THREAD_FRESH:
         _start_brief(lead_id, force=refresh)
-    elif lead.get("summary_key") != _summary_key(messages) and messages and not SUMMARY_JOBS.get(lead_id):
+    notes = _notes_for_ai(lead_id)
+    if not (refresh or not read_at or _now() - read_at > THREAD_FRESH) and messages \
+            and lead.get("summary_key") != _summary_key(messages, notes) and not SUMMARY_JOBS.get(lead_id):
         _start_brief(lead_id)
     return {"lead_id": lead_id, "company": lead.get("company") or "", "client": lead.get("client") or "",
             "email": lead["email"], "messages": messages, "read_at": lead.get("thread_at"),
-            "summary": _cached_summary(lead, messages), "job": SUMMARY_JOBS.get(lead_id)}
+            "summary": _cached_summary(lead, messages, notes), "job": SUMMARY_JOBS.get(lead_id),
+            "activity": activity(lead_id), "assigned_to": lead.get("assigned_to"),
+            "next_meeting_at": lead.get("next_meeting_at") or "", "next_meeting_note": lead.get("next_meeting_note") or "",
+            "stage": lead_stage(lead), "team": team()}
 
 
 WARMING = threading.Lock()
@@ -1375,6 +1425,102 @@ def _warm(limit):
             started += 1
             if started >= limit:
                 break
+
+
+# ---------------------------------------------------------------- team: who works a lead, notes, meetings
+
+ACTIVITY_KINDS = {"comment": "Comment", "plan": "Plan", "meeting": "Meeting", "stage": "Moved", "assign": "Assigned"}
+
+
+def team():
+    """The people leads can be given to: active sales and operator accounts, and the admins."""
+    rows = _db("""SELECT id, email, role, display_name FROM users WHERE account_status = 'active'
+                  ORDER BY role = 'admin' DESC, display_name, email""", (), "all")
+    return [{"id": r["id"], "name": r["display_name"] or r["email"].split("@")[0], "email": r["email"], "role": r["role"]}
+            for r in rows]
+
+
+def _author(user):
+    return (getattr(user, "name", "") or getattr(user, "email", "").split("@")[0] or "Harvey") if user else "Harvey"
+
+
+def can_work(user, lead_id):
+    """An admin works every lead; anyone else only the leads given to them."""
+    if user is None or str(getattr(user.role, "value", user.role)) == "admin":
+        return True
+    row = _db("SELECT assigned_to FROM followup_leads WHERE id = ?", (lead_id,), "one")
+    return bool(row) and row["assigned_to"] == user.id
+
+
+def log_activity(lead_id, user, kind, text):
+    kind = kind if kind in ACTIVITY_KINDS else "comment"
+    text = str(text or "").strip()[:2000]
+    if not text:
+        raise FollowupError("Write something first.")
+    _db("INSERT INTO followup_activity (lead_id, user_id, author, kind, text, at) VALUES (?, ?, ?, ?, ?, ?)",
+        (lead_id, getattr(user, "id", None), _author(user), kind, text, _iso(_now())))
+    LEADS_CACHE.clear()
+
+
+def activity(lead_id):
+    return [dict(r) for r in _db("SELECT id, user_id, author, kind, text, at FROM followup_activity WHERE lead_id = ? ORDER BY at DESC, id DESC",
+                                 (lead_id,), "all")]
+
+
+def delete_activity(activity_id, user):
+    row = _db("SELECT * FROM followup_activity WHERE id = ?", (activity_id,), "one")
+    if not row:
+        raise FollowupError("That note is already gone.")
+    if str(getattr(user.role, "value", user.role)) != "admin" and row["user_id"] != user.id:
+        raise FollowupError("You can delete only your own notes.")
+    _db("DELETE FROM followup_activity WHERE id = ?", (activity_id,))
+    LEADS_CACHE.clear()
+
+
+def assign_lead(lead_id, user_id, by=None):
+    """Give a lead to a team member (None takes it back). It also goes on the board if it isn't there."""
+    lead = _db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one")
+    if not lead:
+        raise FollowupError("Lead not found.")
+    person = None
+    if user_id:
+        person = next((p for p in team() if p["id"] == int(user_id)), None)
+        if not person:
+            raise FollowupError("That team member was not found or is switched off.")
+    _set_lead(lead_id, assigned_to=person["id"] if person else None)
+    _db("INSERT INTO followup_activity (lead_id, user_id, author, kind, text, at) VALUES (?, ?, ?, 'assign', ?, ?)",
+        (lead_id, getattr(by, "id", None), _author(by), f"Given to {person['name']}" if person else "Taken back (nobody works it now)", _iso(_now())))
+    LEADS_CACHE.clear()
+    if person and not lead_stage(dict(lead)):
+        return set_stage(lead_id, "talking" if lead["state"] == "replied" else "replied")
+    return dict(_db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one"))
+
+
+def set_meeting(lead_id, at, note="", by=None):
+    """The next meeting or call with this lead (UTC "YYYY-MM-DD HH:MM:SS"); an empty time clears it."""
+    if at:
+        try:
+            when = _parse(at)
+        except ValueError:
+            raise FollowupError("Pick a date and time for the meeting.") from None
+        _set_lead(lead_id, next_meeting_at=_iso(when), next_meeting_note=str(note or "").strip()[:300])
+        text = f"Next meeting {when.strftime('%Y-%m-%d %H:%M')} UTC" + (f": {note.strip()}" if (note or "").strip() else "")
+    else:
+        _set_lead(lead_id, next_meeting_at=None, next_meeting_note="")
+        text = "Meeting cleared"
+    _db("INSERT INTO followup_activity (lead_id, user_id, author, kind, text, at) VALUES (?, ?, ?, 'meeting', ?, ?)",
+        (lead_id, getattr(by, "id", None), _author(by), text, _iso(_now())))
+    LEADS_CACHE.clear()
+    return dict(_db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one"))
+
+
+def board_for(user):
+    """The board as one person sees it: an admin sees every lead, anyone else only the leads given to them."""
+    data = all_leads()
+    if str(getattr(user.role, "value", user.role)) == "admin":
+        return data
+    mine = [lead for lead in data["leads"] if lead["lead_id"] and lead["assigned_to"] == user.id]
+    return {**data, "leads": mine}
 
 
 def stop_lead(lead_id):
@@ -2047,6 +2193,8 @@ def all_leads(refresh=False):
                        WHERE q.status = 'sent' AND q.sent_at IS NOT NULL ORDER BY q.sent_at""", (), "all"):
         sent.setdefault(item["lead_id"], []).append(
             {"at": item["sent_at"], "kind": f"Follow-up {item['step']}", "mailbox": item["mailbox"] or ""})
+    counts = {r["lead_id"]: r["n"] for r in _db(
+        "SELECT lead_id, COUNT(*) AS n FROM followup_activity WHERE kind IN ('comment', 'plan') GROUP BY lead_id", (), "all")}
     out = []
     for index, row in enumerate(result.get("rows") or []):
         cell = lambda i: str(row[i]).strip() if i is not None and i < len(row) else ""
@@ -2076,11 +2224,16 @@ def all_leads(refresh=False):
             "stage": lead_stage(lead) if lead else "",
             "stage_at": (lead.get("stage_at") or "") if lead else "",
             "stage_note": (lead.get("stage_note") or "") if lead else "",
+            "assigned_to": lead.get("assigned_to") if lead else None,
+            "next_meeting_at": (lead.get("next_meeting_at") or "") if lead else "",
+            "next_meeting_note": (lead.get("next_meeting_note") or "") if lead else "",
+            "comments": counts.get(lead["id"], 0) if lead else 0,
             "emails": emails,
         })
     out.sort(key=lambda r: (r["date"], r["row"]), reverse=True)
     data = {"sheet": result.get("sheet", ""), "columns": [headers[i] for i in shown],
             "stages": [{"key": k, "label": label} for k, label in STAGES],
+            "team": team(),
             "date_column": headers[date_col] if date_col is not None else None, "leads": out,
             "read_at": _iso(_now())}
     LEADS_CACHE.update(data=data, at=time.time())

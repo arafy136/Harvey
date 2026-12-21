@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
-    <link rel="stylesheet" href="harvey-pro.css?v=12">
+    <link rel="stylesheet" href="harvey-pro.css?v=13">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1425,6 +1425,7 @@
           <div class="sl-tabs" role="tablist" aria-label="Leads view">
             <button type="button" role="tab" data-sl-view="table" aria-selected="true">All leads</button>
             <button type="button" role="tab" data-sl-view="board" aria-selected="false">Deal board <span class="sl-tab-count" id="sl-board-count"></span></button>
+            <button type="button" role="tab" data-sl-view="team" aria-selected="false" data-admin-only>Team</button>
           </div>
           <div id="sl-table-view">
           <section class="os-card sl-tools">
@@ -1456,10 +1457,31 @@
             <small id="sl-read" class="muted"></small>
           </section>
           </div>
+          <div id="sl-team-view" hidden>
+            <div class="sl-team">
+              <section class="os-card sl-team-list">
+                <header><div><p class="eyebrow">YOUR TEAM</p><h3>Who works your leads</h3>
+                  <p class="muted">Sales staff sign in with their own email and see only the leads you give them: the deal board, the emails, notes and meetings. Nothing else in Harvey.</p></div></header>
+                <div id="sl-team-rows"><p class="empty-state">Loading your team…</p></div>
+              </section>
+              <form class="os-card sl-team-add" id="sl-team-form" autocomplete="off">
+                <p class="eyebrow">ADD A PERSON</p><h3>New staff account</h3>
+                <label>Name<input name="name" maxlength="80" required placeholder="e.g. Ali Khan"></label>
+                <label>Email (they sign in with it)<input name="email" type="email" maxlength="254" required></label>
+                <label>Role<select name="role"><option value="sales">Sales: only the leads given to them</option><option value="operator">Operator: reads business data</option></select></label>
+                <label>Password (at least 12 characters)<input name="password" type="password" minlength="12" maxlength="1024" required autocomplete="new-password"></label>
+                <p class="muted sl-team-hint">Give them the password yourself; they can't change it yet, you can set a new one here any time.</p>
+                <button class="button primary" type="submit">Create account</button>
+                <p id="sl-team-message" class="form-message" role="status" hidden></p>
+              </form>
+            </div>
+          </div>
           <div id="sl-board-view" hidden>
             <section class="os-card sl-tools sl-board-tools">
               <label class="sl-field sl-grow">Search the board <input type="search" id="sl-board-search" placeholder="Company, client, email…" autocomplete="off"></label>
-              <label class="sl-field sl-grow">Put a lead on the board (they answered by phone, WhatsApp…)
+              <label class="sl-field" data-admin-only>Whose leads
+                <select id="sl-board-person"><option value="">Everyone</option></select></label>
+              <label class="sl-field sl-grow" data-admin-only>Put a lead on the board (they answered by phone, WhatsApp…)
                 <select id="sl-board-add"><option value="">Choose a lead…</option></select></label>
               <button type="button" class="button quiet" id="sl-board-refresh">Read again</button>
             </section>
@@ -1952,13 +1974,13 @@
             </form>
           </dialog>
     </main>
-    <script src="app.js?v=focus-20261212-1h" defer></script>
+    <script src="app.js?v=team-20261221" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
     <script src="followups.js?v=16" defer></script>
-    <script src="sheet-leads.js?v=7" defer></script>
+    <script src="sheet-leads.js?v=8" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>
