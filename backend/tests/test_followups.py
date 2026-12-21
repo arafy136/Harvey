@@ -397,6 +397,36 @@ class FollowupTests(unittest.TestCase):
         # an ordinary reply still lands in Replied
         self.assertFalse(fu.OTHER_CHANNEL.search("Sounds good, can you send a quote?"))
 
+    def test_conversation_brief_and_summary(self):
+        from unittest import mock
+        now = datetime.now(timezone.utc)
+        FakeImap.folders["INBOX"][0] = header(now - timedelta(hours=50), "Re: Branding for Max", "Max <max@max.io>",
+                                              "ar@thenovatek.com", "<x@max.io>", "Content-Type: text/plain\r\n") + (
+            b"Love it. Budget is $800, can you start Monday?\r\n\r\nOn Mon, Ray Reid wrote:\r\n> our pitch\r\n")
+        fu.run_cycle()
+        max_id = fu._db("SELECT id FROM followup_leads WHERE email = 'max@max.io'", (), "one")["id"]
+        messages = fu.conversation(max_id)
+        self.assertEqual([m["side"] for m in messages], ["us", "them"])
+        self.assertEqual(messages[1]["text"], "Love it. Budget is $800, can you start Monday?")   # the quote is gone
+        self.assertIn("Client (Max)", fu._thread_for_ai(messages))
+        answer = {"headline": "Max wants to start Monday on an $800 budget.", "story": ["We pitched", "Max said yes"],
+                  "they_want": ["Start Monday"], "we_promised": [], "open_questions": ["Confirm Monday"],
+                  "next_step": "Confirm the start date.", "mood": "WARM"}
+        with mock.patch.object(fu, "_summary_model", return_value="qwen-test"), \
+             mock.patch.object(fu, "_ask_local", return_value=answer) as ask:
+            fu._brief_job(max_id)
+            self.assertEqual(ask.call_count, 1)
+            brief = fu.lead_brief(max_id)
+            self.assertEqual((brief["summary"]["headline"], brief["summary"]["mood"], brief["summary"]["stale"]),
+                             (answer["headline"], "warm", False))
+            self.assertEqual(len(brief["messages"]), 2)
+            fu._brief_job(max_id)                  # nothing new: the saved summary stays, no second AI call
+            self.assertEqual(ask.call_count, 1)
+        with mock.patch.object(fu, "_summary_model", return_value=None):
+            fu._brief_job(max_id, force=True)
+        self.assertIn("Ollama", fu.SUMMARY_JOBS[max_id]["error"])
+        fu.SUMMARY_JOBS.clear()
+
     def test_deal_board(self):
         fu.run_cycle()
         lead = lambda e: fu._db("SELECT * FROM followup_leads WHERE email = ?", (e,), "one")

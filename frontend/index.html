@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
-    <link rel="stylesheet" href="harvey-pro.css?v=11">
+    <link rel="stylesheet" href="harvey-pro.css?v=12">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1464,9 +1464,16 @@
               <button type="button" class="button quiet" id="sl-board-refresh">Read again</button>
             </section>
             <div class="sl-board-stats" id="sl-board-stats"></div>
-            <p class="muted sl-board-hint">Anyone who writes back lands in <b>Replied</b> by itself and their follow-ups stop. A reply that asks to talk on Upwork (or another platform) goes to <b>Upwork / other channel</b>. Drag a card to the next column as the deal moves, or use its menu.</p>
+            <p class="muted sl-board-hint">Anyone who writes back lands in <b>Replied</b> by itself and their follow-ups stop. A reply that asks to talk on Upwork (or another platform) goes to <b>Upwork / other channel</b>. Click a card to read the whole conversation and its summary. Drag a card to the next column as the deal moves, or use its menu.</p>
             <div class="sl-board" id="sl-board" aria-label="Deal board"></div>
           </div>
+          <dialog id="sl-brief" class="sl-brief" aria-labelledby="sl-brief-title">
+            <header class="sl-brief-head">
+              <div><p class="eyebrow">CONVERSATION</p><h3 id="sl-brief-title">Lead</h3><p class="muted" id="sl-brief-sub"></p></div>
+              <button type="button" class="sl-brief-close" data-sl-brief-close aria-label="Close">×</button>
+            </header>
+            <div class="sl-brief-body" id="sl-brief-body"></div>
+          </dialog>
         </section>
         <section id="followups-page" class="page-view" hidden aria-labelledby="followups-title">
           <header class="page-header">
@@ -1951,7 +1958,7 @@
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
     <script src="followups.js?v=16" defer></script>
-    <script src="sheet-leads.js?v=6" defer></script>
+    <script src="sheet-leads.js?v=7" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

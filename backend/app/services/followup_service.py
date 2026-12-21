@@ -6,6 +6,7 @@ Passwords and the sheet link stay in keyring. In "approve" mode every follow-up 
 """
 
 import email
+import hashlib
 import email.header
 import email.policy
 import email.utils
@@ -30,6 +31,7 @@ from email.utils import formataddr, getaddresses, make_msgid, parsedate_to_datet
 
 import keyring
 
+from app.core import focus
 from app.db.database import get_connection
 from app.services import integration_service
 
@@ -136,11 +138,12 @@ def create_followup_tables(cursor):
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
     have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_leads)")}
-    for column in ("other_emails", "owner_note", "stop_reason", "stage", "stage_note"):
+    for column in ("other_emails", "owner_note", "stop_reason", "stage", "stage_note", "summary", "summary_key", "thread"):
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_leads ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
-    if "stage_at" not in have:
-        cursor.execute("ALTER TABLE followup_leads ADD COLUMN stage_at TEXT")
+    for column in ("stage_at", "thread_at"):
+        if column not in have:
+            cursor.execute(f"ALTER TABLE followup_leads ADD COLUMN {column} TEXT")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS followup_queue (
             id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -1050,8 +1053,8 @@ OTHER_CHANNEL = re.compile(r"\b(?:upwork|fiverr|freelancer\.com|peopleperhour|to
                            r"|apply (?:on|through|via) (?:the|our) )", re.I)
 
 
-def _reply_text(client, folder, message_id, limit=6000):
-    """The plain text of one reply (what they wrote, before the quoted email), for sorting it on the board."""
+def _message_text(client, folder, message_id, limit=6000):
+    """The plain text of one email, without the older emails it quotes."""
     if not message_id:
         return ""
     try:
@@ -1061,17 +1064,27 @@ def _reply_text(client, folder, message_id, limit=6000):
         ids = (data[0] or b"").split() if status == "OK" else []
         if not ids:
             return ""
-        status, rows = client.fetch(ids[-1].decode(), "(BODY.PEEK[]<0.60000>)")
+        status, rows = client.fetch(ids[-1].decode(), "(BODY.PEEK[]<0.80000>)")
         raw = b"".join(r[1] for r in rows or [] if isinstance(r, tuple))
         message = email.message_from_bytes(raw, policy=email.policy.default)
         part = message.get_body(("plain", "html"))
         text = part.get_content() if part else ""
         if part and part.get_content_type() == "text/html":
+            text = re.sub(r"(?is)<(style|script)[^>]*>.*?</\1>", " ", text)
+            text = re.sub(r"(?i)<br\s*/?>|</p>|</div>", "\n", text)
             text = re.sub(r"<[^>]+>", " ", text)
-        text = re.split(r"(?im)^\s*(?:on .{5,80} wrote:|from:\s|-{2,}\s*original message)", text)[0]
-        return html_lib.unescape(text)[:limit]
+        text = html_lib.unescape(text).replace("\r\n", "\n")
+        text = re.split(r"(?im)^\s*(?:on .{5,120} wrote:|from:\s|-{2,}\s*original message|_{8,})", text)[0]
+        text = "\n".join(line for line in text.split("\n") if not line.lstrip().startswith(">"))
+        text = re.sub(r"[ \t\u00a0]+", " ", text)
+        return re.sub(r"\n\s*\n+", "\n\n", text).strip()[:limit]
     except Exception:
         return ""
+
+
+def _reply_text(client, folder, message_id, limit=6000):
+    """The text of one reply, for sorting it on the board."""
+    return _message_text(client, folder, message_id, limit)
 
 
 def lead_stage(lead):
@@ -1141,6 +1154,227 @@ def _recheck(lead_id):
                 client.logout()
             except Exception:
                 pass
+
+
+def conversation(lead_id):
+    """Every email between us and one lead, oldest first: what we sent from any mailbox and what they wrote.
+    Reads the mailboxes (slow: half a minute); lead_brief() keeps a saved copy."""
+    lead = _db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one")
+    if not lead:
+        raise FollowupError("Lead not found.")
+    lead = dict(lead)
+    addresses = _addresses(lead)
+    wanted = {a.lower() for a in addresses}
+    senders = list(addresses) + sorted({a.split("@", 1)[1] for a in addresses} - FREE_MAIL)
+    found = {}
+    for box in [m for m in list_mailboxes() if m["enabled"]]:
+        try:
+            client = _open_imap(box)
+        except Exception:
+            continue
+        try:
+            sent_folders, inbox_folders = _folders(client)
+            ours = []
+            for folder in sent_folders:
+                for one in addresses:
+                    ours += [(folder, m) for m in _search(client, folder, ["TO", _quote(one)]) if one.lower() in m["to"]]
+            if not ours:
+                continue
+            since = (min(m["date"] for _, m in ours) - timedelta(days=1)).strftime("%d-%b-%Y")
+            theirs = []
+            for folder in inbox_folders:
+                for who in senders:
+                    theirs += [(folder, m) for m in _search(client, folder, ["FROM", _quote(who), "SINCE", since])
+                               if not m["auto"] and not AUTO_REPLY.match(m["subject"])]
+            for side, items in (("us", ours), ("them", theirs)):
+                for folder, m in items:
+                    key = m["message_id"] or f"{m['date']}{m['subject']}"
+                    if key in found:
+                        continue
+                    sender = m["from"][0] if m["from"] else ("", "")
+                    found[key] = {"key": key, "side": side, "at": _iso(m["date"]), "subject": m["subject"],
+                                  "from": sender[0] or sender[1], "from_address": sender[1],
+                                  "to": [a for a in m["to"] if side == "them" or a in wanted] or m["to"],
+                                  "mailbox": box["address"], "_folder": folder, "_box": box["id"]}
+            for item in sorted((v for v in found.values() if v["_box"] == box["id"]), key=lambda v: v["at"])[-30:]:
+                item["text"] = _message_text(client, item["_folder"], item["key"] if "@" in item["key"] else "", 4000)
+        finally:
+            try:
+                client.logout()
+            except Exception:
+                pass
+    messages = sorted(found.values(), key=lambda v: v["at"])[-30:]
+    for item in messages:
+        item.pop("_folder", None)
+        item.pop("_box", None)
+        item.setdefault("text", "")
+    return messages
+
+
+SUMMARY_PROMPT = """You read the email thread between Ray (from The Nova Tek, a design and web agency) and one client.
+Write a short brief so Ray instantly knows where this deal stands. Use ONLY facts stated in the emails.
+Never invent names, prices, dates or promises. If something is not in the emails, leave it out.
+Reply with JSON only:
+{"headline": "one sentence: where the deal stands right now",
+ "story": ["3 to 6 short points, oldest first: what happened in the conversation"],
+ "they_want": ["what the client asked for or needs: scope, budget, timeline, style, as stated"],
+ "we_promised": ["what Ray offered, sent or promised"],
+ "open_questions": ["questions or requests still waiting for an answer, and who owes it"],
+ "next_step": "the single most useful thing Ray should do next",
+ "mood": "warm | neutral | cooling | cold"}"""
+
+
+def _summary_key(messages):
+    return hashlib.sha1("|".join(m["key"] for m in messages).encode()).hexdigest()[:16] if messages else ""
+
+
+def _cached_summary(lead, messages):
+    try:
+        saved = json.loads(lead.get("summary") or "null")
+    except ValueError:
+        saved = None
+    if not saved:
+        return None
+    return {**saved, "stale": lead.get("summary_key") != _summary_key(messages)}
+
+
+def _summary_model():
+    """The local model for summaries: the bigger qwen when installed, else the one Harvey's voice uses."""
+    from app.services import agent_llm
+    from app.services.voice_service import _ollama_models
+    reachable, models = _ollama_models()
+    if not reachable or focus.is_off("ollama"):
+        return None
+    for name in ("qwen3.5:4b", agent_llm._local_model()):
+        if name in models:
+            return name
+    return None
+
+
+def _ask_local(model, system, text):
+    from app.services import agent_llm
+    agent_llm._wait_for_owner()                   # the owner's voice chat goes first
+    body = json.dumps({"model": model, "stream": False, "format": "json", "think": False, "keep_alive": "30m",
+                       "options": {"temperature": 0.1, "num_ctx": 12288, "num_predict": 900},
+                       "messages": [{"role": "system", "content": system}, {"role": "user", "content": text}]}).encode()
+    request = urllib.request.Request(f"{agent_llm.OLLAMA_URL}/api/chat", data=body, method="POST",
+                                     headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(request, timeout=420) as response:
+        payload = json.loads(response.read(2_000_000))
+    return agent_llm._parse(payload.get("message", {}).get("content"))
+
+
+def _thread_for_ai(messages, budget=16000):
+    parts = []
+    for m in messages:
+        who = "Ray (us)" if m["side"] == "us" else f"Client ({m['from'] or m['from_address']})"
+        parts.append(f"--- {m['at'][:16]} UTC · {who}\nSubject: {m['subject']}\n{(m.get('text') or '(no text)')[:1800]}")
+    text = "\n\n".join(parts)
+    return text[-budget:]
+
+
+def _clean_summary(value):
+    def items(key):
+        raw = value.get(key) or []
+        raw = raw if isinstance(raw, list) else [raw]
+        return [str(x).strip()[:300] for x in raw if str(x).strip()][:6]
+    mood = str(value.get("mood") or "").strip().lower()
+    return {"headline": str(value.get("headline") or "").strip()[:300], "story": items("story"),
+            "they_want": items("they_want"), "we_promised": items("we_promised"),
+            "open_questions": items("open_questions"), "next_step": str(value.get("next_step") or "").strip()[:300],
+            "mood": mood if mood in ("warm", "neutral", "cooling", "cold") else "neutral"}
+
+
+SUMMARY_JOBS = {}                                 # lead id -> {"step": "emails" | "ai", "error": ""}
+SUMMARY_LOCK = threading.Lock()                   # one local-AI summary at a time
+THREAD_FRESH = timedelta(minutes=3)
+
+
+def _write_summary(lead_id, messages):
+    model = _summary_model()
+    if not model:
+        raise FollowupError("The local AI (Ollama) is not running, so Harvey can't write the summary right now. The emails are below.")
+    with SUMMARY_LOCK:
+        try:
+            result = _clean_summary(_ask_local(model, SUMMARY_PROMPT, _thread_for_ai(messages)))
+        except Exception:
+            raise FollowupError("The local AI could not read this thread just now. Try again in a minute.") from None
+    if not result["headline"]:
+        raise FollowupError("The local AI gave an empty summary. Try again.")
+    result.update(written_at=_iso(_now()), model=model, emails=len(messages))
+    _set_lead(lead_id, summary=json.dumps(result), summary_key=_summary_key(messages))
+    return result
+
+
+def _brief_job(lead_id, force=False):
+    SUMMARY_JOBS[lead_id] = {"step": "emails", "error": ""}
+    try:
+        messages = conversation(lead_id)
+        _set_lead(lead_id, thread=json.dumps(messages), thread_at=_iso(_now()))
+        lead = dict(_db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one"))
+        if not messages:
+            raise FollowupError("No emails with this lead were found in the mailboxes.")
+        if force or not lead.get("summary") or lead.get("summary_key") != _summary_key(messages):
+            SUMMARY_JOBS[lead_id] = {"step": "ai", "error": ""}
+            _write_summary(lead_id, messages)
+        SUMMARY_JOBS.pop(lead_id, None)
+    except Exception as error:
+        SUMMARY_JOBS[lead_id] = {"step": "", "error": str(error) if isinstance(error, FollowupError)
+                                 else "Harvey could not read the mailboxes just now."}
+
+
+def _start_brief(lead_id, force=False):
+    job = SUMMARY_JOBS.get(lead_id)
+    if job and job.get("step"):
+        return
+    threading.Thread(target=_brief_job, args=(lead_id, force), daemon=True, name=f"brief-{lead_id}").start()
+
+
+def lead_brief(lead_id, refresh=False):
+    """The saved conversation and its summary, right away. Reads the mailboxes again in the background when the
+    saved copy is a few minutes old, and has the local AI rewrite the summary when a new email came in."""
+    lead = _db("SELECT * FROM followup_leads WHERE id = ?", (lead_id,), "one")
+    if not lead:
+        raise FollowupError("Lead not found.")
+    lead = dict(lead)
+    try:
+        messages = json.loads(lead.get("thread") or "[]")
+    except ValueError:
+        messages = []
+    read_at = _parse(lead.get("thread_at"))
+    if refresh or not read_at or _now() - read_at > THREAD_FRESH:
+        _start_brief(lead_id, force=refresh)
+    elif lead.get("summary_key") != _summary_key(messages) and messages and not SUMMARY_JOBS.get(lead_id):
+        _start_brief(lead_id)
+    return {"lead_id": lead_id, "company": lead.get("company") or "", "client": lead.get("client") or "",
+            "email": lead["email"], "messages": messages, "read_at": lead.get("thread_at"),
+            "summary": _cached_summary(lead, messages), "job": SUMMARY_JOBS.get(lead_id)}
+
+
+WARMING = threading.Lock()
+
+
+def warm_board_briefs(limit=1):
+    """Keep summaries ready for the deals that are moving, so a click shows them at once."""
+    if not WARMING.acquire(blocking=False):
+        return
+    try:
+        _warm(limit)
+    finally:
+        WARMING.release()
+
+
+def _warm(limit):
+    rows = _db("""SELECT id, thread_at FROM followup_leads WHERE stage IN ('replied', 'talking', 'call', 'proposal', 'negotiation')
+                  OR (state = 'replied' AND stage = '') ORDER BY COALESCE(thread_at, '') LIMIT 20""", (), "all")
+    started = 0
+    for row in rows:
+        read_at = _parse(row["thread_at"])
+        if (not read_at or _now() - read_at > timedelta(minutes=20)) and not SUMMARY_JOBS.get(row["id"]):
+            _brief_job(row["id"])
+            started += 1
+            if started >= limit:
+                break
 
 
 def stop_lead(lead_id):
@@ -1776,10 +2010,14 @@ async def run_live_watch(interval_seconds=45):
     """Keep the live Sent-folder check running in the background, whether or not Harvey's window is open
     (a minimised window may stop asking). Quiet when no mailbox is connected."""
     import asyncio
+    rounds = 0
     while True:
         try:
             if any(m["enabled"] for m in list_mailboxes()):
                 await asyncio.to_thread(watch_sent)
+                rounds += 1
+                if rounds % 4 == 0:                  # every few minutes: one deal's summary kept fresh
+                    asyncio.get_running_loop().run_in_executor(None, warm_board_briefs)
         except asyncio.CancelledError:
             raise
         except Exception:

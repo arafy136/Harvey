@@ -223,6 +223,14 @@ def move_stage(lead_id: int, payload: StageIn, principal: SessionPrincipal = OUT
         _fail(error)
 
 
+@router.get("/leads/{lead_id}/brief")
+def lead_brief(lead_id: int, refresh: bool = False, principal: SessionPrincipal = OUTREACH):
+    try:
+        return followups.lead_brief(lead_id, refresh)
+    except ValueError as error:
+        _fail(error)
+
+
 @router.post("/leads/{lead_id}/stop")
 def stop(lead_id: int, principal: SessionPrincipal = OUTREACH):
     followups.stop_lead(lead_id)

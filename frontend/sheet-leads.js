@@ -232,6 +232,97 @@ slBoard.addEventListener("click", (e) => {
   const saveId = e.target.closest("[data-sl-note-save]")?.dataset.slNoteSave;
   if (saveId) slMove(saveId, undefined, slBoard.querySelector(`[data-sl-note-box="${saveId}"] textarea`).value.trim());
 });
+slBoard.addEventListener("click", (e) => {
+  if (e.target.closest("select, button, a, textarea, input, .sl-note-edit")) return;
+  const card = e.target.closest("[data-sl-card]");
+  if (card) slOpenBrief(Number(card.dataset.slCard));
+});
+
+// The conversation panel: Harvey's summary of the whole thread, then every email in it.
+const slBriefDialog = document.querySelector("#sl-brief");
+const slBriefState = { id: null, timer: null, open: {} };
+const SL_MOOD = { warm: ["Warm", "ok"], neutral: ["Neutral", "info"], cooling: ["Cooling off", "warn"], cold: ["Cold", "bad"] };
+
+function slOpenBrief(leadId, refresh = false) {
+  const lead = sl.data.leads.find((l) => l.lead_id === leadId);
+  const name = lead ? slName(lead) : { title: "Lead", client: "" };
+  if (slBriefState.id !== leadId) slBriefState.open = {};
+  slBriefState.id = leadId;
+  document.querySelector("#sl-brief-title").textContent = name.title;
+  document.querySelector("#sl-brief-sub").textContent = [name.company && name.client ? name.client : "", lead?.emails_found?.[0] || ""].filter(Boolean).join(" · ");
+  if (!slBriefDialog.open) {
+    document.querySelector("#sl-brief-body").innerHTML = `<p class="sl-brief-wait">Opening the conversation…</p>`;
+    slBriefDialog.showModal();
+  }
+  slLoadBrief(refresh);
+}
+
+async function slLoadBrief(refresh = false) {
+  clearTimeout(slBriefState.timer);
+  const id = slBriefState.id;
+  try {
+    const data = await request(`/api/followups/leads/${id}/brief${refresh ? "?refresh=true" : ""}`);
+    if (id !== slBriefState.id || !slBriefDialog.open) return;
+    slRenderBrief(data);
+    if (data.job && data.job.step) slBriefState.timer = setTimeout(() => slLoadBrief(), 4000);
+  } catch (error) {
+    document.querySelector("#sl-brief-body").innerHTML = `<p class="form-message error">${escapeHtml(error.message)}</p>`;
+  }
+}
+
+function slList(title, items) {
+  return items && items.length ? `<section class="sl-brief-sec"><h4>${title}</h4><ul>${items.map((x) => `<li>${escapeHtml(x)}</li>`).join("")}</ul></section>` : "";
+}
+
+function slRenderBrief(d) {
+  const s = d.summary, job = d.job || {};
+  const working = job.step === "emails" ? "Reading the mailboxes for new emails…" : job.step === "ai" ? "Harvey's local AI is reading the thread and writing the summary. This takes a minute or two…" : "";
+  const mood = s ? SL_MOOD[s.mood] || SL_MOOD.neutral : null;
+  const theirs = d.messages.filter((m) => m.side === "them").length;
+  const summary = s ? `
+    <div class="sl-brief-summary">
+      <div class="sl-brief-headline"><span class="os-chip ${mood[1]}">${mood[0]}</span><p>${escapeHtml(s.headline)}</p></div>
+      ${s.next_step ? `<div class="sl-brief-next"><small>NEXT STEP</small><p>${escapeHtml(s.next_step)}</p></div>` : ""}
+      ${slList("What happened", s.story)}
+      <div class="sl-brief-grid">${slList("What they want", s.they_want)}${slList("What we offered", s.we_promised)}</div>
+      ${slList("Still open", s.open_questions)}
+      <p class="sl-brief-foot">${s.stale ? "A newer email came in since this summary. " : ""}Written ${escapeHtml(slAgo(s.written_at))} by the local AI from ${s.emails} emails. It can miss things: the emails below are the record.</p>
+    </div>` : working ? "" : `<p class="sl-brief-wait">No summary yet.</p>`;
+  const mails = d.messages.slice().reverse().map((m, i) => {
+    const key = m.key || String(i);
+    const open = slBriefState.open[key] ?? i === 0;
+    return `<article class="sl-mail ${m.side}${open ? " open" : ""}" data-sl-mail="${escapeHtml(key)}">
+      <button type="button" class="sl-mail-head" data-sl-mail-toggle="${escapeHtml(key)}">
+        <span class="sl-mail-who">${m.side === "us" ? `You · ${escapeHtml(m.mailbox)}` : escapeHtml(m.from || m.from_address)}</span>
+        <span class="sl-mail-when">${escapeHtml(slShowTime(m.at))}</span>
+        <span class="sl-mail-peek">${escapeHtml((m.text || m.subject || "").slice(0, 140))}</span>
+      </button>
+      <div class="sl-mail-text">${escapeHtml(m.text || "(This email had no text Harvey could read.)")}</div>
+    </article>`;
+  }).join("");
+  document.querySelector("#sl-brief-body").innerHTML = `
+    <div class="sl-brief-bar">
+      <span>${d.messages.length} emails · ${theirs} from them${d.read_at ? ` · checked ${escapeHtml(slAgo(d.read_at))}` : ""}</span>
+      <button type="button" class="button quiet" data-sl-brief-refresh ${job.step ? "disabled" : ""}>Rewrite summary</button>
+    </div>
+    ${working ? `<p class="sl-brief-wait busy">${working}</p>` : ""}
+    ${job.error ? `<p class="form-message error">${escapeHtml(job.error)}</p>` : ""}
+    ${summary}
+    ${d.messages.length ? `<h4 class="sl-brief-mails-title">The emails, newest first</h4><div class="sl-mails">${mails}</div>` : working ? "" : `<p class="sl-brief-wait">No emails with this lead were found yet.</p>`}`;
+}
+
+slBriefDialog.addEventListener("click", (e) => {
+  if (e.target === slBriefDialog || e.target.closest("[data-sl-brief-close]")) { slBriefDialog.close(); return; }
+  if (e.target.closest("[data-sl-brief-refresh]")) { slLoadBrief(true); return; }
+  const key = e.target.closest("[data-sl-mail-toggle]")?.dataset.slMailToggle;
+  if (key) {
+    const box = e.target.closest(".sl-mail");
+    box.classList.toggle("open");
+    slBriefState.open[key] = box.classList.contains("open");
+  }
+});
+slBriefDialog.addEventListener("close", () => { clearTimeout(slBriefState.timer); slBriefState.id = null; });
+
 slBoard.addEventListener("dragstart", (e) => {
   const card = e.target.closest("[data-sl-card]");
   if (!card) return;
