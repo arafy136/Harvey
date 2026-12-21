@@ -518,3 +518,17 @@ body.harvey-sales #nav-voice, body.harvey-sales #os-chips, body.harvey-sales .hv
 .fu-sig-edit[hidden] { display: none; }
 #fu-mailboxes li { flex-wrap: wrap; }
 .fu-mail-help { margin: 0; font-size: .78rem; }
+
+/* Lead panel: email, number and links at the top, each easy to copy */
+.sl-brief, .sl-brief * { user-select: text; }
+.sl-contacts { display: flex; flex-wrap: wrap; gap: .4rem; margin-top: .6rem; }
+.sl-contact { display: inline-flex; align-items: center; gap: .4rem; max-width: 100%; padding: .25rem .3rem .25rem .6rem;
+  border: 1px solid var(--pro-line); border-radius: 99px; background: var(--pro-inset); font-size: .84rem; }
+.sl-contact a, .sl-contact span:not(.sl-contact-icon) { color: var(--pro-ink); text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 320px; }
+.sl-contact a:hover { text-decoration: underline; }
+.sl-contact.muted { padding: .25rem .6rem; color: var(--pro-muted); }
+.sl-contact-icon { font-size: .8rem; opacity: .7; }
+.sl-copy { border: 0; border-radius: 99px; padding: .15rem .55rem; font-size: .72rem; font-weight: 600; cursor: pointer;
+  background: var(--pro-accent-soft); color: var(--pro-accent); }
+.sl-copy:hover { background: var(--pro-accent); color: #fff; }
+.sl-brief-head > div:first-child { min-width: 0; }

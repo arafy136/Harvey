@@ -383,13 +383,49 @@ const slBriefDialog = document.querySelector("#sl-brief");
 const slBriefState = { id: null, timer: null, open: {} };
 const SL_MOOD = { warm: ["Warm", "ok"], neutral: ["Neutral", "info"], cooling: ["Cooling off", "warn"], cold: ["Cold", "bad"] };
 
+/* Copy to the clipboard; where the page may not (the desktop window), copy the old way. */
+async function slCopyText(text) {
+  try { await navigator.clipboard.writeText(text); return true; } catch { /* try the old way */ }
+  const box = document.createElement("textarea");
+  box.value = text;
+  box.setAttribute("readonly", "");
+  box.style.cssText = "position:fixed;top:0;left:0;opacity:0";
+  (slBriefDialog.open ? slBriefDialog : document.body).appendChild(box);
+  box.select();
+  let ok = false;
+  try { ok = document.execCommand("copy"); } catch { ok = false; }
+  box.remove();
+  return ok;
+}
+
+/* Everything needed to reach the lead, at the top of the panel: each with a copy button. */
+function slContactStrip(lead) {
+  const split = (v) => String(v || "").split(/\s*(?:\/|,|;|\n)\s*/).map((x) => x.trim()).filter(Boolean);
+  const phoneCol = Object.keys(lead.values || {}).find((h) => /contact|phone|mobile|whats ?app|cell/i.test(h) && !/name|person/i.test(h));
+  const phones = phoneCol ? split(lead.values[phoneCol]).filter((p) => /\d{5,}/.test(p.replace(/\D/g, ""))) : [];
+  const site = slPick(lead, /web ?site/i), post = slPick(lead, /job ?post|post link/i);
+  const item = (icon, label, value, href) => `<div class="sl-contact">
+      <span class="sl-contact-icon" aria-hidden="true">${icon}</span>
+      ${href ? `<a href="${escapeHtml(href)}" ${/^https?:/i.test(href) ? 'target="_blank" rel="noopener noreferrer"' : ""}>${escapeHtml(value)}</a>` : `<span>${escapeHtml(value)}</span>`}
+      <button type="button" class="sl-copy" data-sl-copy="${escapeHtml(value)}" title="Copy ${escapeHtml(label)}">Copy</button></div>`;
+  const parts = [
+    ...lead.emails_found.map((e) => item("✉", "email", e, `mailto:${e}`)),
+    ...phones.map((p) => item("☎", "number", p, `tel:${p.replace(/[^\d+]/g, "")}`)),
+  ];
+  if (site && /^https?:\/\//i.test(site)) parts.push(item("🌐", "website", site, site));
+  if (post && /^https?:\/\//i.test(post)) parts.push(item("📄", "job post", post, post));
+  if (!lead.emails_found.length && !phones.length) parts.unshift('<div class="sl-contact muted">No email or number saved for this lead yet.</div>');
+  return parts.join("");
+}
+
 function slOpenBrief(leadId, refresh = false) {
   const lead = sl.data.leads.find((l) => l.lead_id === leadId);
   const name = lead ? slName(lead) : { title: "Lead", client: "" };
   if (slBriefState.id !== leadId) slBriefState.open = {};
   slBriefState.id = leadId;
   document.querySelector("#sl-brief-title").textContent = name.title;
-  document.querySelector("#sl-brief-sub").textContent = [name.company && name.client ? name.client : "", lead?.emails_found?.[0] || ""].filter(Boolean).join(" · ");
+  document.querySelector("#sl-brief-sub").textContent = name.company && name.client ? name.client : "";
+  document.querySelector("#sl-brief-contact").innerHTML = lead ? slContactStrip(lead) : "";
   if (!slBriefDialog.open) {
     document.querySelector("#sl-brief-body").innerHTML = `<p class="sl-brief-wait">Opening the conversation…</p>`;
     slBriefDialog.showModal();
@@ -461,8 +497,21 @@ slBriefDialog.addEventListener("change", (e) => {
   }
 });
 
+// Close on the dark backdrop only when the press started there too: selecting text and letting go
+// outside the panel must not close it.
+let slPressOnBackdrop = false;
+slBriefDialog.addEventListener("mousedown", (e) => { slPressOnBackdrop = e.target === slBriefDialog; });
 slBriefDialog.addEventListener("click", (e) => {
-  if (e.target === slBriefDialog || e.target.closest("[data-sl-brief-close]")) { slBriefDialog.close(); return; }
+  const copy = e.target.closest("[data-sl-copy]");
+  if (copy) {
+    slCopyText(copy.dataset.slCopy).then((ok) => {
+      copy.textContent = ok ? "Copied" : "Select it";
+      setTimeout(() => { copy.textContent = "Copy"; }, 1400);
+    });
+    return;
+  }
+  if (e.target.closest("[data-sl-brief-close]") || (e.target === slBriefDialog && slPressOnBackdrop && !String(window.getSelection())))
+    { slBriefDialog.close(); return; }
   const id = slBriefState.id;
   if (e.target.closest("[data-sl-act-add]")) {
     const text = slBriefDialog.querySelector("[data-sl-act-text]").value.trim();
@@ -601,7 +650,7 @@ document.querySelector("#sl-body").addEventListener("click", (e) => {
     return;
   }
   const row = e.target.closest("[data-sl-row]");
-  if (!row) return;
+  if (!row || String(window.getSelection()).trim()) return;          // selecting text to copy: leave the row as it is
   const n = row.dataset.slRow;
   sl.open.has(n) ? sl.open.delete(n) : sl.open.add(n);
   renderSheetLeads();
