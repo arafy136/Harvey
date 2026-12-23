@@ -18,6 +18,7 @@ from app.api.operator import router as operator_router
 from app.api.lead_hunter import router as lead_hunter_router
 from app.api.first_emails import router as first_emails_router
 from app.api.followups import router as followups_router
+from app.api.inbox import router as inbox_router
 from app.api.integrations import router as integrations_router
 from app.api.leads import router as leads_router
 from app.api.missions import router as missions_router
@@ -85,6 +86,7 @@ app.include_router(operator_router)
 app.include_router(lead_hunter_router)
 app.include_router(followups_router)
 app.include_router(first_emails_router)
+app.include_router(inbox_router)
 app.include_router(integrations_router)
 app.include_router(leads_router)
 app.include_router(missions_router)

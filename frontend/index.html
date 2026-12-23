@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
-    <link rel="stylesheet" href="harvey-pro.css?v=16">
+    <link rel="stylesheet" href="harvey-pro.css?v=17">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -72,6 +72,7 @@
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon" aria-hidden="true">⊕</span><span class="nav-label">Lead Hunter</span></button>
               <button class="nav-item" type="button" data-page-nav="first-emails" title="First emails"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">First emails</span></button>
+              <button class="nav-item" type="button" data-page-nav="inbox" title="Inbox"><span class="nav-icon" aria-hidden="true">⇥</span><span class="nav-label">Inbox</span><b id="ib-badge" class="ib-badge" aria-label="new replies" hidden></b></button>
               <button class="nav-item" type="button" data-page-nav="followups" title="Follow-ups"><span class="nav-icon" aria-hidden="true">↻</span><span class="nav-label">Follow-ups</span></button>
               <button class="nav-item" type="button" data-page-nav="sheet-leads" title="Leads"><span class="nav-icon" aria-hidden="true">☰</span><span class="nav-label">Leads</span></button>
               <button class="nav-item" type="button" data-page-nav="agents" title="AI workforce"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">AI workforce</span></button>
@@ -1529,6 +1530,29 @@
           </section>
         </section>
 
+        <section id="inbox-page" class="page-view" hidden aria-labelledby="inbox-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">INBOX</p>
+              <h2 id="inbox-title">Every reply, sorted by where it stands.</h2>
+              <p class="muted">Harvey reads your mailboxes, puts each conversation under its status and keeps the deal board in step. Nothing is sent until you press Send reply.</p>
+            </div>
+          </header>
+          <p id="ib-message" class="form-message" role="status" hidden></p>
+          <section class="ib-layout">
+            <nav class="os-card ib-side" id="ib-side" aria-label="Inbox folders">
+              <div id="ib-folders"></div><p class="eyebrow">STATUS</p><div id="ib-statuses"></div>
+              <label class="sl-field">Mailbox <select id="ib-box"></select></label>
+            </nav>
+            <div class="os-card ib-list-card">
+              <div class="ib-line"><h3 id="ib-title">Replies</h3><div class="sl-seg" role="group" aria-label="Show" id="ib-only"><button type="button" data-ib-only="all" aria-pressed="true">All</button><button type="button" data-ib-only="unread" aria-pressed="false">Unread</button></div></div>
+              <input type="search" id="ib-search" placeholder="Search mail" aria-label="Search mail" autocomplete="off">
+              <ul id="ib-list" class="fe-list"></ul>
+            </div>
+            <div class="os-card ib-detail" id="ib-detail"></div>
+          </section>
+        </section>
+
         <section id="followups-page" class="page-view" hidden aria-labelledby="followups-title">
           <header class="page-header">
             <div>
@@ -2009,14 +2033,15 @@
             </form>
           </dialog>
     </main>
-    <script src="app.js?v=first-20261223" defer></script>
+    <script src="app.js?v=inbox-20261223" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
     <script src="followups.js?v=17" defer></script>
     <script src="sheet-leads.js?v=10" defer></script>
-    <script src="first-emails.js?v=1" defer></script>
+    <script src="first-emails.js?v=2" defer></script>
+    <script src="inbox.js?v=1" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

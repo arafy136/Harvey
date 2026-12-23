@@ -1256,7 +1256,14 @@ def _message_text(client, folder, message_id, limit=6000):
         if not ids:
             return ""
         status, rows = client.fetch(ids[-1].decode(), "(BODY.PEEK[]<0.80000>)")
-        raw = b"".join(r[1] for r in rows or [] if isinstance(r, tuple))
+        return _plain_text(b"".join(r[1] for r in rows or [] if isinstance(r, tuple)), limit)
+    except Exception:
+        return ""
+
+
+def _plain_text(raw, limit=6000):
+    """What one raw email says: its text, without the older emails it quotes."""
+    try:
         message = email.message_from_bytes(raw, policy=email.policy.default)
         part = message.get_body(("plain", "html"))
         text = part.get_content() if part else ""
@@ -2514,6 +2521,9 @@ async def run_live_watch(interval_seconds=45):
         try:
             if _mailbox_rows(ALL):
                 await asyncio.to_thread(watch_sent)
+                if rounds % 3 == 0:                  # every couple of minutes: new replies into the Inbox
+                    from app.services import inbox_service
+                    await asyncio.to_thread(inbox_service.sync)
                 rounds += 1
                 if rounds % 4 == 0:                  # every few minutes: one deal's summary kept fresh
                     asyncio.get_running_loop().run_in_executor(None, warm_board_briefs)
