@@ -532,3 +532,42 @@ body.harvey-sales #nav-voice, body.harvey-sales #os-chips, body.harvey-sales .hv
   background: var(--pro-accent-soft); color: var(--pro-accent); }
 .sl-copy:hover { background: var(--pro-accent); color: #fff; }
 .sl-brief-head > div:first-child { min-width: 0; }
+
+/* First emails: the list, the email and the research beside it */
+.fe-from { display: flex; flex-wrap: wrap; gap: .8rem 1.2rem; align-items: end; padding: 1rem 1.2rem; margin-bottom: 1rem; }
+.fe-from select { min-width: 280px; }
+#fe-role { min-width: 280px; }
+#fe-from-note { flex-basis: 100%; margin: 0; font-size: .84rem; }
+#fe-from-note.fe-problem { color: var(--pro-bad); }
+.fe-bar { display: flex; flex-wrap: wrap; gap: .8rem; align-items: end; margin-bottom: 1rem; }
+.fe-layout { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 1rem; align-items: start; }
+.fe-list-card { padding: .6rem; position: sticky; top: 1rem; }
+.fe-pick { display: flex; justify-content: space-between; align-items: center; gap: .6rem; padding: .3rem .4rem .6rem; font-size: .82rem; }
+.fe-pick[hidden] { display: none; }
+.fe-pick label { display: flex; gap: .5rem; align-items: center; }
+.fe-list { list-style: none; margin: 0; padding: 0; max-height: 72vh; overflow: auto; }
+.fe-row { display: flex; align-items: center; gap: .5rem; padding: .1rem .4rem; border-radius: 9px; }
+.fe-row:hover { background: var(--pro-inset); }
+.fe-row.open { background: var(--pro-accent-soft); }
+.fe-row input, .fe-pick input { width: auto; flex: none; }
+.fe-open { flex: 1; min-width: 0; display: grid; text-align: left; border: 0; background: none; color: var(--pro-ink); font: inherit; padding: .45rem .2rem; }
+button.fe-open { cursor: pointer; }
+.fe-open strong, .fe-open small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fe-row .button { flex: none; padding: .3rem .6rem; font-size: .76rem; }
+.fe-detail { padding: 1.1rem 1.2rem; min-width: 0; }
+.fe-head h3 { margin: 0; }
+.fe-note { margin: .8rem 0 0; padding: .6rem .8rem; border-radius: 9px; background: rgba(180, 83, 9, .10); color: var(--pro-ink); font-size: .86rem; }
+.fe-note.bad { background: rgba(220, 38, 38, .10); }
+.fe-two { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 1.2rem; margin-top: 1rem; align-items: start; }
+.fe-mail { display: grid; gap: .8rem; min-width: 0; }
+.fe-mail label { display: grid; gap: .3rem; font-size: .8rem; color: var(--pro-muted); }
+.fe-mail input, .fe-mail select, .fe-mail textarea { width: 100%; font: inherit; font-size: .92rem; color: var(--pro-ink); }
+.fe-mail textarea { min-height: 320px; line-height: 1.55; resize: vertical; }
+.fe-sign iframe { display: block; width: 100%; height: 190px; margin-top: .3rem; border: 1px solid var(--pro-line); border-radius: 9px; background: #fff; }
+.fe-research h4 { margin: 0; }
+.fe-research dl { margin: .6rem 0 0; display: grid; gap: .55rem; font-size: .84rem; }
+.fe-research dt { color: var(--pro-muted); font-size: .76rem; }
+.fe-research dd { margin: 0; color: var(--pro-ink); overflow-wrap: anywhere; }
+.fe-research .warn dt { color: var(--pro-warn); }
+@media (max-width: 1250px) { .fe-two { grid-template-columns: 1fr; } }
+@media (max-width: 1000px) { .fe-layout { grid-template-columns: 1fr; } .fe-list-card { position: static; } .fe-list { max-height: 46vh; } }

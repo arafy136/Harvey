@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
-    <link rel="stylesheet" href="harvey-pro.css?v=15">
+    <link rel="stylesheet" href="harvey-pro.css?v=16">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -71,6 +71,7 @@
               <button class="nav-item" type="button" data-page-nav="home" title="Dashboard"><span class="nav-icon" aria-hidden="true">◧</span><span class="nav-label">Dashboard</span></button>
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon" aria-hidden="true">⊕</span><span class="nav-label">Lead Hunter</span></button>
+              <button class="nav-item" type="button" data-page-nav="first-emails" title="First emails"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">First emails</span></button>
               <button class="nav-item" type="button" data-page-nav="followups" title="Follow-ups"><span class="nav-icon" aria-hidden="true">↻</span><span class="nav-label">Follow-ups</span></button>
               <button class="nav-item" type="button" data-page-nav="sheet-leads" title="Leads"><span class="nav-icon" aria-hidden="true">☰</span><span class="nav-label">Leads</span></button>
               <button class="nav-item" type="button" data-page-nav="agents" title="AI workforce"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">AI workforce</span></button>
@@ -1500,6 +1501,34 @@
             <div class="sl-brief-body" id="sl-brief-body"></div>
           </dialog>
         </section>
+        <section id="first-emails-page" class="page-view" hidden aria-labelledby="first-emails-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">FIRST EMAILS</p>
+              <h2 id="first-emails-title">Every first email, with the research behind it.</h2>
+              <p class="muted">Choose the mailbox, read the email, press Send. It goes out with that mailbox's own signature, shows in its Outlook Sent folder, and the follow-up clock starts. Nothing is sent until you press Send.</p>
+            </div>
+          </header>
+          <p id="fe-message" class="form-message" role="status" hidden></p>
+          <section class="os-card fe-from">
+            <label class="sl-field">Send from <select id="fe-mailbox"></select></label>
+            <label class="sl-field">Your title in the email <input id="fe-role" maxlength="80" placeholder="for example Business Development Executive"></label>
+            <p id="fe-from-note" class="muted"></p>
+          </section>
+          <div class="fe-bar">
+            <div class="sl-seg" role="group" aria-label="Show" id="fe-tabs"></div>
+            <label class="sl-field sl-grow">Search <input type="search" id="fe-search" placeholder="Company or email" autocomplete="off"></label>
+          </div>
+          <section class="fe-layout" id="fe-layout">
+            <div class="os-card fe-list-card">
+              <div class="fe-pick" id="fe-pick"><label><input type="checkbox" id="fe-all"> <span id="fe-picked">Select all</span></label>
+                <button type="button" class="button primary" id="fe-send-many" disabled>Send selected</button></div>
+              <ul id="fe-list" class="fe-list"></ul>
+            </div>
+            <div class="os-card fe-detail" id="fe-detail"></div>
+          </section>
+        </section>
+
         <section id="followups-page" class="page-view" hidden aria-labelledby="followups-title">
           <header class="page-header">
             <div>
@@ -1980,13 +2009,14 @@
             </form>
           </dialog>
     </main>
-    <script src="app.js?v=team-20261221b" defer></script>
+    <script src="app.js?v=first-20261223" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
     <script src="followups.js?v=17" defer></script>
     <script src="sheet-leads.js?v=10" defer></script>
+    <script src="first-emails.js?v=1" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

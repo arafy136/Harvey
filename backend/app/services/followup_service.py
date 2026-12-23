@@ -116,7 +116,7 @@ def create_followup_tables(cursor):
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
     box_columns = {row[1] for row in cursor.execute("PRAGMA table_info(followup_mailboxes)")}
-    for column in ("sent_seen", "signature_html"):
+    for column in ("sent_seen", "signature_html", "sender_title"):
         if column not in box_columns:
             cursor.execute(f"ALTER TABLE followup_mailboxes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     if "owner_id" not in box_columns:                       # NULL: the owner's (admin's) own mailbox
@@ -497,13 +497,15 @@ def mailbox_owner(mailbox_id):
     return row["owner_id"]
 
 
-def set_mailbox(mailbox_id, enabled=None, sender_name=None, signature_html=None):
+def set_mailbox(mailbox_id, enabled=None, sender_name=None, signature_html=None, sender_title=None):
     if not _db("SELECT 1 FROM followup_mailboxes WHERE id = ?", (mailbox_id,), "one"):
         raise FollowupError("Mailbox not found.")
     if signature_html is not None:
         _db("UPDATE followup_mailboxes SET signature_html = ? WHERE id = ?", (_clean_signature(signature_html), mailbox_id))
     if enabled is not None:
         _db("UPDATE followup_mailboxes SET enabled = ? WHERE id = ?", (1 if enabled else 0, mailbox_id))
+    if sender_title is not None:
+        _db("UPDATE followup_mailboxes SET sender_title = ? WHERE id = ?", (" ".join(str(sender_title).split())[:80], mailbox_id))
     if sender_name is not None:
         _db("UPDATE followup_mailboxes SET sender_name = ? WHERE id = ?", (str(sender_name).strip()[:80], mailbox_id))
     return list_mailboxes()
@@ -998,8 +1000,10 @@ def _upsert_sheet_leads(sheet_leads):
 
 
 def _sent_today(mailbox_id):
-    return _db("""SELECT COUNT(*) AS n FROM followup_queue WHERE mailbox_id = ? AND status = 'sent'
-                  AND sent_at >= ?""", (mailbox_id, _iso(_now() - timedelta(hours=24))), "one")["n"]
+    """Emails Harvey sent from this mailbox in the last 24 hours: follow-ups and first emails together."""
+    since = _iso(_now() - timedelta(hours=24))
+    return sum(_db(f"SELECT COUNT(*) AS n FROM {table} WHERE mailbox_id = ? AND status = 'sent' AND sent_at >= ?",
+                   (mailbox_id, since), "one")["n"] for table in ("followup_queue", "first_emails"))
 
 
 def _in_window(current):
@@ -1951,7 +1955,7 @@ def send_item(item_id, current=None, quiet=False, any_hour=False):
     if _sent_today(box["id"]) >= current["daily_cap"]:
         if quiet:
             return False
-        raise FollowupError(f"{box['address']} has reached today's limit of {current['daily_cap']} follow-ups.")
+        raise FollowupError(f"{box['address']} has reached today's limit of {current['daily_cap']} emails.")
     try:
         if not _still_quiet(box, item):
             _db("UPDATE followup_queue SET status = 'skipped', error = 'They replied' WHERE id = ?", (item_id,))
@@ -2041,8 +2045,9 @@ def _reg_text(value):
     return str(value or "")
 
 
-def _outlook_signature_names():
-    """{mailbox address: signature name} from Outlook's own account settings (reply signature first)."""
+def _outlook_signature_names(new_email=False):
+    """{mailbox address: signature name} from Outlook's own account settings (the reply signature first,
+    or the new-email one when `new_email`)."""
     try:
         import winreg
     except ImportError:
@@ -2067,7 +2072,8 @@ def _outlook_signature_names():
                 name, value, _kind = winreg.EnumValue(key, v)
                 values[name] = _reg_text(value)
             address = (values.get("Email") or values.get("SMTP Email Address") or "").strip().lower()
-            signature = values.get("Reply-Forward Signature") or values.get("New Signature") or ""
+            reply, new = values.get("Reply-Forward Signature") or "", values.get("New Signature") or ""
+            signature = (new or reply) if new_email else (reply or new)
             if address and signature:
                 found[address] = signature
     return found
@@ -2077,9 +2083,9 @@ def _signature_folder():
     return Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Signatures"
 
 
-def _signature_for(address):
+def _signature_for(address, new_email=False):
     """The owner's Outlook signature for this mailbox: {"html", "images": [(cid, bytes, type)], "name"} or None."""
-    name = _outlook_signature_names().get(address.lower())
+    name = _outlook_signature_names(new_email).get(address.lower())
     folder = _signature_folder()
     if not name:                                 # no Outlook setting: a signature file named after the address
         name = next((f.stem for f in folder.glob("*.htm") if address.lower() in f.stem.lower()), "")

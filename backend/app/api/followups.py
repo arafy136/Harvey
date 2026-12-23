@@ -38,6 +38,7 @@ class MailboxIn(Strict):
 class MailboxPatch(Strict):
     enabled: bool | None = None
     sender_name: str | None = Field(default=None, max_length=80)
+    sender_title: str | None = Field(default=None, max_length=80)
     signature_html: str | None = Field(default=None, max_length=20000)
 
 

@@ -1,0 +1,253 @@
+/* First emails: each new lead's draft beside its research, sent on a click from the chosen mailbox.
+ * Loaded after sheet-leads.js; reuses request(), escapeHtml(), setMessage(), slLink() and slShowTime(). */
+
+pageViews["first-emails"] = document.querySelector("#first-emails-page");
+
+const FE_GAP = 20;                       // seconds between emails when several are sent together
+const fe = { data: null, missing: null, missingError: "", tab: "draft", q: "", open: null, picked: new Set(), dirty: false, busy: false, stop: false, box: 0 };
+const FE_TABS = [["draft", "To send"], ["sent", "Sent"], ["missing", "No draft yet"]];
+const feEl = (id) => document.querySelector(`#fe-${id}`);
+let feClear = null;
+function feMessage(text, isError = false, keep = false) {
+  clearTimeout(feClear);
+  setMessage(feEl("message"), text, isError);
+  if (!isError && !keep) feClear = setTimeout(() => setMessage(feEl("message"), ""), 6000);
+}
+
+const feBox = () => (fe.data?.mailboxes || []).find((m) => m.id === fe.box);
+const feDraft = (id = fe.open) => (fe.data?.drafts || []).find((d) => d.id === id);
+const feText = (text) => {
+  const box = feBox();
+  return box ? text.replaceAll("{sender_name}", box.sender_name).replaceAll("{sender_role}", box.role) : text;
+};
+const feCanSend = () => { const box = feBox(); return Boolean(box && box.signature && box.sender_name && box.left_today > 0); };
+
+function feRows() {
+  const q = fe.q.trim().toLowerCase();
+  const hit = (...parts) => !q || parts.join(" ").toLowerCase().includes(q);
+  if (fe.tab === "missing") return (fe.missing || []).filter((l) => hit(l.company, l.email));
+  return (fe.data?.drafts || []).filter((d) => (d.status === "draft" || d.status === "sending") === (fe.tab === "draft") && hit(d.company, d.name, d.to_email));
+}
+
+function feRenderFrom() {
+  const boxes = fe.data.mailboxes;
+  if (!boxes.some((m) => m.id === fe.box)) fe.box = (boxes.find((m) => m.signature && m.sender_title) || boxes.find((m) => m.signature) || boxes[0])?.id || 0;
+  feEl("mailbox").innerHTML = boxes.map((m) => `<option value="${m.id}">${escapeHtml(m.sender_name || "No name")} · ${escapeHtml(m.address)}</option>`).join("")
+    || '<option value="0">No mailbox connected</option>';
+  feEl("mailbox").value = String(fe.box);
+  const box = feBox();
+  if (document.activeElement !== feEl("role")) feEl("role").value = box?.sender_title || "";
+  const note = feEl("from-note");
+  note.classList.toggle("fe-problem", !feCanSend());
+  note.textContent = !box ? "Connect a mailbox on the Follow-ups page first."
+    : !box.sender_name ? "This mailbox has no sender name, so it can't send yet."
+    : !box.signature ? "Harvey found no Outlook signature for this mailbox, so it can't send yet. Paste it on the Follow-ups page: Mailboxes, then Signature."
+    : box.left_today ? `Its Outlook signature will be added. ${box.left_today} more ${box.left_today === 1 ? "email" : "emails"} allowed from it today.`
+    : "This mailbox has reached today's limit.";
+}
+
+function feRenderList() {
+  const counts = { draft: 0, sent: 0, missing: fe.missing?.length };
+  for (const d of fe.data.drafts) counts[["draft", "sending"].includes(d.status) ? "draft" : "sent"] += 1;
+  feEl("tabs").innerHTML = FE_TABS.map(([key, label]) => `<button type="button" data-fe-tab="${key}" aria-pressed="${fe.tab === key}">${label}${counts[key] === undefined ? "" : ` (${counts[key]})`}</button>`).join("");
+  const rows = feRows();
+  feEl("pick").hidden = fe.tab !== "draft" || !rows.length;
+  if (fe.tab === "missing") {
+    feEl("list").innerHTML = rows.map((l) => `<li class="fe-row"><div class="fe-open"><strong>${escapeHtml(l.company || l.email)}</strong><small class="muted">${escapeHtml(l.email)}${l.website ? "" : " · no website"}</small></div>
+      <button type="button" class="button quiet" data-fe-write="${l.lead_id}"${l.website ? "" : ' disabled title="Add this lead\'s website first"'}>Research and write</button></li>`).join("")
+      || `<li class="empty-state">${escapeHtml(fe.missingError || (fe.missing ? "Every new lead has a draft." : "Reading your leads…"))}</li>`;
+    return;
+  }
+  for (const id of fe.picked) if (feDraft(id)?.status !== "draft") fe.picked.delete(id);
+  feEl("list").innerHTML = rows.map((d) => {
+    const mark = d.error ? '<span class="os-chip bad">NOT SENT</span>' : d.hold ? '<span class="os-chip bad">HOLD</span>' : d.note && d.status === "draft" ? '<span class="os-chip warn">CHECK</span>' : "";
+    const side = d.status === "draft" ? `<input type="checkbox" data-fe-pick="${d.id}" aria-label="Select ${escapeHtml(d.company)}"${fe.picked.has(d.id) ? " checked" : ""}>` : "";
+    const when = d.status === "closed" ? "stopped or replied" : d.sent_at ? `${d.status === "emailed" ? "sent from Outlook" : `from ${d.mailbox}`} · ${slShowTime(d.sent_at)}` : d.to_email;
+    return `<li class="fe-row${d.id === fe.open ? " open" : ""}">${side}<button type="button" class="fe-open" data-fe-open="${d.id}"><strong>${escapeHtml(d.company || d.to_email)}</strong><small class="muted">${escapeHtml(when)}</small></button>${mark}</li>`;
+  }).join("") || `<li class="empty-state">${fe.q ? "Nothing matches your search." : fe.tab === "draft" ? "No drafts waiting." : "Nothing sent yet."}</li>`;
+  const open = rows.filter((d) => d.status === "draft" && !d.hold);
+  feEl("all").checked = open.length > 0 && open.every((d) => fe.picked.has(d.id));
+  feEl("picked").textContent = fe.picked.size ? `${fe.picked.size} selected` : "Select all";
+  const send = feEl("send-many");
+  send.textContent = fe.busy ? "Stop" : "Send selected";
+  send.disabled = !fe.busy && (!fe.picked.size || !feCanSend());
+}
+
+function feRenderDetail() {
+  const box = feEl("detail");
+  const d = fe.tab === "missing" ? null : feDraft();
+  if (!d) {
+    box.innerHTML = `<p class="empty-state">${fe.tab === "missing" ? "Harvey opens the lead's website, checks it page by page, and writes the email only from what it found. It takes about a minute." : "Choose an email on the left."}</p>`;
+    return;
+  }
+  const draft = d.status === "draft";
+  const r = d.research || {};
+  const facts = (r.facts || []).map(([label, value, tone]) => `<div class="${tone === "warn" ? "warn" : ""}"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
+  const mine = feBox();
+  box.innerHTML = `
+    <header class="fe-head"><div><h3>${escapeHtml(d.company || d.to_email)}</h3><small class="muted">${escapeHtml(d.name || "No contact name")}${r.site ? ` · ${slLink(r.site, escapeHtml(r.site.replace(/^https?:\/\//, "").replace(/\/$/, "")))}` : ""}</small></div></header>
+    ${d.error ? `<p class="fe-note bad">${escapeHtml(d.error)}</p>` : ""}
+    ${d.note && draft ? `<p class="fe-note${d.hold ? " bad" : ""}"><b>${d.hold ? "On hold:" : "Check first:"}</b> ${escapeHtml(d.note)}</p>` : ""}
+    <div class="fe-two">
+      <form class="fe-mail" id="fe-form">
+        <label>To ${d.addresses.length > 1 && draft ? `<select name="to_email">${d.addresses.map((a) => `<option${a === d.to_email ? " selected" : ""}>${escapeHtml(a)}</option>`).join("")}</select>` : `<input value="${escapeHtml(d.to_email)}" readonly>`}</label>
+        <label>Subject <input name="subject" maxlength="200" value="${escapeHtml(d.subject)}"${draft ? "" : " readonly"}></label>
+        <label>Email <textarea name="body" maxlength="8000"${draft ? "" : " readonly"}>${escapeHtml(feText(d.body))}</textarea></label>
+        ${draft ? `<div class="fe-sign"><small class="muted">Signature added by Harvey</small>${mine?.signature ? '<iframe title="Signature" sandbox=""></iframe>' : '<p class="fe-note bad">No signature for this mailbox.</p>'}</div>
+        <div class="lh-row"><button type="submit" class="button primary"${feCanSend() && !fe.busy ? "" : " disabled"}>Send from ${escapeHtml(mine?.address || "…")}</button>
+          <button type="button" class="button quiet" data-fe-save>Save changes</button></div>` : ""}
+      </form>
+      <aside class="fe-research"><h4>Research</h4>
+        ${r.checked_at ? `<small class="muted">Website checked ${escapeHtml(slShowTime(r.checked_at))}</small>` : ""}
+        ${facts ? `<dl>${facts}</dl>` : '<p class="muted">No research saved for this one.</p>'}</aside>
+    </div>`;
+  const area = box.querySelector("textarea");
+  area.style.height = `${area.scrollHeight + 4}px`;
+  const frame = box.querySelector("iframe");
+  if (frame) frame.srcdoc = `<body style="margin:8px;font:14.7px Calibri,sans-serif;background:#fff;color:#000">${mine.signature}</body>`;
+  fe.dirty = false;
+}
+
+function feRender() { feRenderFrom(); feRenderList(); feRenderDetail(); }
+
+async function loadFirstEmails(keepText = false) {
+  fe.data = await request("/api/first-emails");
+  if (!feDraft()) fe.open = null;
+  if (keepText && fe.dirty) { feRenderFrom(); feRenderList(); } else feRender();
+}
+async function feLoadMissing() {
+  try { fe.missing = (await request("/api/first-emails/missing")).leads; fe.missingError = ""; }
+  catch (error) { fe.missing = []; fe.missingError = error.message; }
+  if (fe.data) feRenderList();
+}
+
+async function feSave() {
+  const form = feEl("detail").querySelector("#fe-form");
+  if (!form || !fe.dirty) return;
+  await request(`/api/first-emails/${fe.open}`, { method: "PATCH", body: JSON.stringify({
+    subject: form.elements.subject.value, body: form.elements.body.value, mailbox_id: fe.box,
+    ...(form.elements.to_email ? { to_email: form.elements.to_email.value } : {}) }) });
+  fe.dirty = false;
+}
+/* Edits are kept before anything redraws the email: another lead, another mailbox, another tab. */
+async function feLeave() {
+  try { await feSave(); return true; } catch (error) { feMessage(error.message, true); return false; }
+}
+const feSend = (id) => request(`/api/first-emails/${id}/send`, { method: "POST", body: JSON.stringify({ mailbox_id: fe.box }) });
+
+document.querySelectorAll('[data-page-nav="first-emails"]').forEach((button) => button.addEventListener("click", () => {
+  loadFirstEmails(true).catch((error) => feMessage(error.message, true));
+  feLoadMissing();
+}));
+
+feEl("tabs").addEventListener("click", async (e) => {
+  const tab = e.target.closest("[data-fe-tab]")?.dataset.feTab;
+  if (!tab || !(await feLeave())) return;
+  fe.tab = tab;
+  fe.open = null;
+  await loadFirstEmails().catch((error) => feMessage(error.message, true));
+});
+feEl("search").addEventListener("input", (e) => { fe.q = e.target.value; if (fe.data) feRenderList(); });
+
+feEl("mailbox").addEventListener("change", async (e) => {
+  const next = Number(e.target.value);
+  if (!(await feLeave())) { e.target.value = String(fe.box); return; }
+  fe.box = next;
+  await loadFirstEmails().catch((error) => feMessage(error.message, true));
+});
+feEl("role").addEventListener("change", async (e) => {
+  const title = e.target.value;
+  if (!fe.box || !(await feLeave())) return;
+  try {
+    await request(`/api/followups/mailboxes/${fe.box}`, { method: "PATCH", body: JSON.stringify({ sender_title: title }) });
+    await loadFirstEmails();
+    feMessage("Title saved.");
+  } catch (error) { feMessage(error.message, true); }
+});
+
+feEl("list").addEventListener("click", async (e) => {
+  const open = e.target.closest("[data-fe-open]")?.dataset.feOpen;
+  const write = e.target.closest("[data-fe-write]");
+  if (open && (await feLeave())) {
+    fe.open = Number(open);
+    await loadFirstEmails().catch((error) => feMessage(error.message, true));
+    if (window.innerWidth < 1000) feEl("detail").scrollIntoView({ block: "start" });
+  }
+  if (write) {
+    write.disabled = true;
+    write.textContent = "Researching…";
+    feMessage("Harvey is reading the website and writing the email. This takes about a minute.", false, true);
+    try {
+      const { id } = await request(`/api/first-emails/write/${write.dataset.feWrite}`, { method: "POST" });
+      fe.tab = "draft"; fe.open = id; fe.dirty = false;
+      await Promise.all([loadFirstEmails(), feLoadMissing()]);
+      feMessage("The draft is ready. Read it before you send it.");
+    } catch (error) { feMessage(error.message, true); feRenderList(); }
+  }
+});
+feEl("list").addEventListener("change", (e) => {
+  const id = Number(e.target.dataset.fePick);
+  if (!id) return;
+  if (e.target.checked) fe.picked.add(id); else fe.picked.delete(id);
+  feRenderList();
+});
+feEl("all").addEventListener("change", (e) => {
+  for (const d of feRows()) if (d.status === "draft" && !d.hold) { if (e.target.checked) fe.picked.add(d.id); else fe.picked.delete(d.id); }
+  if (!e.target.checked) fe.picked.clear();
+  feRenderList();
+});
+
+feEl("detail").addEventListener("input", () => { fe.dirty = true; });
+feEl("detail").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-fe-save]") && (await feLeave())) { await loadFirstEmails(); feMessage("Saved."); }
+});
+feEl("detail").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const d = feDraft();
+  if (!d || fe.busy || !(await feLeave())) return;
+  const to = e.target.elements.to_email?.value || d.to_email;
+  if (!window.confirm(`Send this email to ${to} from ${feBox().address}?${d.note ? `\n\n${d.hold ? "ON HOLD" : "Check first"}: ${d.note}` : ""}`)) return;
+  const button = e.target.querySelector('[type="submit"]');
+  button.disabled = true;
+  button.textContent = "Sending…";
+  fe.busy = true;
+  let said = [];
+  try {
+    const sent = await feSend(d.id);
+    said = [`Sent to ${sent.to_email}. It shows in Outlook's Sent folder in about a minute.`];
+    fe.open = null;
+  } catch (error) { said = [error.message, true]; }
+  fe.busy = false;
+  await loadFirstEmails().catch(() => {});
+  feMessage(...said);
+});
+
+feEl("send-many").addEventListener("click", async () => {
+  if (fe.busy) { fe.stop = true; feMessage("Stopping. No more emails will go out.", false, true); return; }
+  if (!(await feLeave())) return;
+  const ids = [...fe.picked];
+  const flagged = ids.map((id) => feDraft(id)).filter((d) => d?.note);
+  const minutes = Math.ceil(((ids.length - 1) * FE_GAP) / 60);
+  if (!window.confirm(`Send ${ids.length} ${ids.length === 1 ? "email" : "emails"} from ${feBox().address}?${ids.length > 1 ? ` They go out ${FE_GAP} seconds apart, about ${minutes} min in all. Keep Harvey open.` : ""}${flagged.length ? `\n\nThese have a note to check first: ${flagged.map((d) => d.company).join(", ")}` : ""}`)) return;
+  fe.busy = true;
+  fe.stop = false;
+  feEl("mailbox").disabled = true;
+  feRender();
+  let sent = 0;
+  const failed = [];
+  for (const [index, id] of ids.entries()) {
+    if (fe.stop) break;
+    const name = feDraft(id)?.company || "this lead";
+    feMessage(`Sending ${index + 1} of ${ids.length}: ${name}…`, false, true);
+    try { await feSend(id); sent += 1; } catch (error) { failed.push(`${name}: ${error.message}`); }
+    fe.picked.delete(id);
+    await loadFirstEmails(true).catch(() => {});
+    if (!feCanSend()) break;
+    for (let s = 0; s < FE_GAP && index < ids.length - 1 && !fe.stop; s += 1) await new Promise((done) => setTimeout(done, 1000));
+  }
+  fe.busy = false;
+  feEl("mailbox").disabled = false;
+  await loadFirstEmails(true).catch(() => {});
+  const left = ids.length - sent - failed.length;
+  feMessage(`${sent} sent.${left ? ` ${left} not sent yet.` : ""}${failed.length ? ` Problems: ${failed.join(" | ")}` : ""}`, failed.length > 0, true);
+});
