@@ -5,7 +5,7 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.access import Permission
 from app.core.permissions import require_permission
-from app.services import followup_service as followups
+from app.services import first_email_service, followup_service as followups
 from app.services.auth_service import SessionPrincipal
 
 router = APIRouter(prefix="/api/followups", tags=["followups"])
@@ -33,6 +33,7 @@ class MailboxIn(Strict):
     smtp_host: str = Field(default="", max_length=255)
     smtp_port: int = Field(default=465, ge=1, le=65535)
     signature_html: str | None = Field(default=None, max_length=20000)
+    sender_title: str | None = Field(default=None, max_length=80)
 
 
 class MailboxPatch(Strict):
@@ -111,6 +112,22 @@ def overview(principal: SessionPrincipal = WORK):
 @router.get("/daily")
 def daily(refresh: bool = False, principal: SessionPrincipal = WORK):
     return followups.daily_brief(refresh=refresh, owner=_who(principal))
+
+
+@router.get("/mailboxes")
+def mailboxes(principal: SessionPrincipal = WORK):
+    return {"mailboxes": first_email_service.mailbox_settings(_who(principal), _sees(principal))}
+
+
+@router.post("/mailboxes/{mailbox_id}/check")
+def check_mailbox(mailbox_id: int, principal: SessionPrincipal = WORK):
+    try:
+        if not followups.is_admin(principal.user) and followups.mailbox_owner(mailbox_id) != principal.user.id:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="That mailbox is not yours.")
+        followups.check_mailbox(mailbox_id)
+        return {"ok": True}
+    except ValueError as error:
+        _fail(error)
 
 
 @router.post("/mailboxes")

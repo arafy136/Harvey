@@ -179,15 +179,34 @@ def _signature(box):
     return fu._signature_for(box["address"], new_email=True)
 
 
+def _signature_page(signature):
+    """A signature as it will look, with its pictures inside."""
+    page = signature["html"] if signature else ""
+    for cid, data, kind in (signature or {}).get("images", []):
+        page = page.replace(f"cid:{cid[1:-1]}", f"data:image/{kind};base64,{base64.b64encode(data).decode()}")
+    return page
+
+
+def mailbox_settings(viewer=None, owner=fu.ALL):
+    """Every mailbox this person looks after, switched off or not, for the Settings page. viewer: whose own ones are "mine"."""
+    cap, out = fu.settings()["daily_cap"], []
+    for shown in fu.list_mailboxes(owner):
+        signature = _signature(dict(fu._db("SELECT * FROM followup_mailboxes WHERE id = ?", (shown["id"],), "one")))
+        out.append({**{k: shown[k] for k in ("id", "address", "sender_name", "sender_title", "status", "last_error", "imap_host", "imap_port",
+                                             "smtp_host", "smtp_port", "owner_id", "owner_name", "owner_email")},
+                    "enabled": bool(shown["enabled"]), "mine": (shown["owner_id"] or None) == (viewer or None),
+                    "signature": _signature_page(signature), "signature_from": "pasted" if shown["has_signature"] else "outlook" if signature else "",
+                    "sent_today": fu._sent_today(shown["id"]), "daily_cap": cap})
+    return out
+
+
 def mailboxes(owner=None):
     """The mailboxes this person can send from, each with its signature as it will look."""
     out = []
     for row in fu._mailbox_rows(owner):
         box = dict(row)
         signature = _signature(box)
-        page = signature["html"] if signature else ""
-        for cid, data, kind in (signature or {}).get("images", []):
-            page = page.replace(f"cid:{cid[1:-1]}", f"data:image/{kind};base64,{base64.b64encode(data).decode()}")
+        page = _signature_page(signature)
         out.append({"id": box["id"], "address": box["address"], "sender_name": box["sender_name"],
                     "sender_title": box["sender_title"], "role": _role(box), "signature": page,
                     "left_today": max(fu.settings()["daily_cap"] - fu._sent_today(box["id"]), 0)})
@@ -258,7 +277,7 @@ def send(draft_id, mailbox_id):
         raise FollowupError(f"{box['address']} has no sender name. Add it first.")
     signature = _signature(box)
     if not signature:
-        raise FollowupError(f"{box['address']} has no signature. Paste it on the Follow-ups page (Mailboxes, Signature) first.")
+        raise FollowupError(f"{box['address']} has no signature. Paste it on the Settings page first.")
     addresses = _lead_addresses(lead)
     if draft["to_email"] not in addresses:
         raise FollowupError(f"{draft['to_email']} is no longer on this lead. Choose the address again.")

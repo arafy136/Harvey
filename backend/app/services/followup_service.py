@@ -433,7 +433,7 @@ def mail_candidates(address):
 
 
 def add_mailbox(address, password, sender_name="", imap_host="", imap_port=993, smtp_host="", smtp_port=465,
-                owner_id=None, signature_html=None):
+                owner_id=None, signature_html=None, sender_title=None):
     """Connect a mailbox. Without server names Harvey finds them itself (the way Outlook's own setup does) and
     keeps the first that lets it sign in to both IMAP and SMTP."""
     address = str(address or "").strip().lower()
@@ -477,6 +477,8 @@ def add_mailbox(address, password, sender_name="", imap_host="", imap_port=993, 
          config["smtp_port"], owner_id))
     if signature_html is not None:
         _db("UPDATE followup_mailboxes SET signature_html = ? WHERE address = ?", (_clean_signature(signature_html), address))
+    if sender_title is not None:
+        _db("UPDATE followup_mailboxes SET sender_title = ? WHERE address = ?", (" ".join(str(sender_title).split())[:80], address))
     return list_mailboxes(owner_id if owner_id else ALL)
 
 
@@ -509,6 +511,24 @@ def set_mailbox(mailbox_id, enabled=None, sender_name=None, signature_html=None,
     if sender_name is not None:
         _db("UPDATE followup_mailboxes SET sender_name = ? WHERE id = ?", (str(sender_name).strip()[:80], mailbox_id))
     return list_mailboxes()
+
+
+def check_mailbox(mailbox_id):
+    """Sign in to reading and sending with the saved password, and note how it went. Sends nothing."""
+    row = _db("SELECT * FROM followup_mailboxes WHERE id = ?", (mailbox_id,), "one")
+    if not row:
+        raise FollowupError("Mailbox not found.")
+    row, problem = dict(row), ""
+    try:
+        integration_service._test_cpanel_connection(_mailbox_config(row), _password(row))
+    except FollowupError as error:
+        problem = str(error)
+    except Exception as error:
+        problem = f"{integration_service._safe_error(error)} {MAIL_HELP.get(row['imap_host'], '')}".strip()
+    _db("UPDATE followup_mailboxes SET status = ?, last_error = ? WHERE id = ?",
+        ("error" if problem else "connected", problem, mailbox_id))
+    if problem:
+        raise FollowupError(f"{row['address']}: {problem}")
 
 
 def _password(row):

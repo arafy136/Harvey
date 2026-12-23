@@ -48,7 +48,7 @@ function ibRenderList() {
       <small>${c.last_side === "us" ? "You: " : ""}${escapeHtml(c.preview)}</small>
       ${c.status || c.needs_reply ? `<span class="ib-chips">${c.status ? `<span class="os-chip ${IB_TONE[c.status] || ""}">${escapeHtml(ibLabel(c.status))}</span>` : ""}${c.needs_reply ? '<span class="os-chip warn">Waiting for you</span>' : ""}</span>` : ""}
     </button></li>`).join("") + (rows.length > ib.shown ? '<li><button type="button" class="button quiet" data-ib-more>Show more</button></li>' : "")
-    || `<li class="empty-state">${ib.found ? "Nothing matches your search." : !ib.data.mailboxes.length ? "Connect a mailbox on the Follow-ups page first." : !ib.data.checked_at && !ib.data.conversations.length ? "Reading your mailboxes for the first time. This takes a minute or two." : ib.only === "unread" ? "Nothing unread here." : "Nothing here."}</li>`;
+    || `<li class="empty-state">${ib.found ? "Nothing matches your search." : !ib.data.mailboxes.length ? "Connect a mailbox on the Settings page first." : !ib.data.checked_at && !ib.data.conversations.length ? "Reading your mailboxes for the first time. This takes a minute or two." : ib.only === "unread" ? "Nothing unread here." : "Nothing here."}</li>`;
 }
 
 function ibMessageHtml(m, last) {

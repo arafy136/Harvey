@@ -357,12 +357,8 @@ function renderFollowups() {
     : `<tr><td colspan="7" class="muted">${admin ? "No leads yet. Connect your sheet below." : "No leads yet. Add one with + New lead on the Dashboard."}</td></tr>`;
 
   view("#fu-mailboxes").html = mailboxes.length ? mailboxes.map((m) => `<li><span><strong>${escapeHtml(m.address)}</strong>
-      <small class="muted">${m.status === "error" ? escapeHtml(m.last_error) : m.enabled ? "connected" : "switched off"}${admin && m.owner_id ? ` · ${escapeHtml(m.owner_name || m.owner_email || "staff")}` : ""}${m.has_signature ? " · own signature" : ""}</small></span>
-      <span class="lh-row"><button type="button" class="button quiet" data-fu-sig="${m.id}">Signature</button>
-      <button type="button" class="button quiet" data-fu-box="${m.id}" data-on="${m.enabled ? 0 : 1}">${m.enabled ? "Switch off" : "Switch on"}</button></span>
-      <div class="fu-sig-edit" data-fu-sig-box="${m.id}" hidden><div class="fu-signature" contenteditable="true" data-signature></div>
-        <button type="button" class="button primary" data-fu-sig-save="${m.id}">Save signature</button></div></li>`).join("")
-    : '<li class="muted">No mailbox yet. Add the address you send your first emails from (the one in your Outlook).</li>';
+      <small class="muted">${m.status === "error" ? escapeHtml(m.last_error) : m.enabled ? "connected" : "switched off"}${admin && m.owner_id ? ` · ${escapeHtml(m.owner_name || m.owner_email || "staff")}` : ""}${m.has_signature ? " · own signature" : ""}</small></span></li>`).join("")
+    : '<li class="muted">No mailbox yet. Connect the one you send your first emails from.</li>';
 
   const form = document.querySelector("#fu-settings-form");
   if (admin && !form.contains(document.activeElement)) {
@@ -446,36 +442,6 @@ document.querySelector("#fu-approved").addEventListener("click", async (event) =
 document.querySelector("#fu-leads").addEventListener("click", (event) => {
   const id = event.target.closest("[data-fu-stop]")?.dataset.fuStop;
   if (id && window.confirm("Stop following up with this lead?")) fuDo(() => request(`/api/followups/leads/${id}/stop`, { method: "POST" }), "Stopped.");
-});
-
-document.querySelector("#fu-mailboxes").addEventListener("click", (event) => {
-  const sig = event.target.closest("[data-fu-sig]")?.dataset.fuSig;
-  if (sig) { const box = document.querySelector(`[data-fu-sig-box="${sig}"]`); box.hidden = !box.hidden; box.querySelector("[data-signature]").focus(); return; }
-  const save = event.target.closest("[data-fu-sig-save]")?.dataset.fuSigSave;
-  if (save) {
-    const html = document.querySelector(`[data-fu-sig-box="${save}"] [data-signature]`).innerHTML.trim();
-    fuDo(() => request(`/api/followups/mailboxes/${save}`, { method: "PATCH", body: JSON.stringify({ signature_html: html }) }),
-      html ? "Signature saved: follow-ups from this mailbox end with it." : "Signature cleared: Harvey uses the Outlook one on this PC, if any.");
-    return;
-  }
-  const button = event.target.closest("[data-fu-box]");
-  if (button) fuDo(() => request(`/api/followups/mailboxes/${button.dataset.fuBox}`, { method: "PATCH", body: JSON.stringify({ enabled: button.dataset.on === "1" }) }), "Saved.");
-});
-
-document.querySelector("#fu-mailbox-form").addEventListener("submit", (event) => {
-  event.preventDefault();
-  const f = event.target.elements;
-  const body = { address: f.address.value.trim(), password: f.password.value, sender_name: f.sender_name.value.trim(),
-    imap_host: f.imap_host.value.trim(), imap_port: Number(f.imap_port.value) || 993,
-    smtp_host: f.smtp_host.value.trim(), smtp_port: Number(f.smtp_port.value) || 465 };
-  const signature = event.target.querySelector("[data-signature]");
-  if (signature && signature.innerHTML.trim()) body.signature_html = signature.innerHTML.trim();
-  fuMessage("Finding the mail server and signing in…");
-  fuDo(async () => {
-    await request("/api/followups/mailboxes", { method: "POST", body: JSON.stringify(body) });
-    event.target.reset();
-    if (signature) signature.innerHTML = "";
-  }, `${body.address} connected. What you send from it now shows up in Harvey.`);
 });
 
 document.querySelector("#fu-script").addEventListener("click", async () => {

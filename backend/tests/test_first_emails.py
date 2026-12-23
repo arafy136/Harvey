@@ -151,6 +151,29 @@ class FirstEmailTests(test_followups.FollowupTests):
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(api.overview(staff)["drafts"], [])
 
+    def test_settings_page_mailboxes(self):
+        from app.api import followups as api
+        from fastapi import HTTPException
+        box = first.mailbox_settings()[0]
+        self.assertEqual((box["signature_from"], box["mine"], box["sent_today"]), ("outlook", True, 0))
+        self.assertIn("data:image/png;base64,", box["signature"])
+        self.assertNotIn("password", " ".join(box))
+        fu.set_mailbox(self.box, signature_html="<p>New</p>", enabled=False)
+        box = first.mailbox_settings()[0]                                # switched off ones stay on the page
+        self.assertEqual((box["signature_from"], box["signature"], box["enabled"]), ("pasted", "<p>New</p>", False))
+        with mock.patch.object(fu.integration_service, "_test_cpanel_connection", side_effect=OSError("no route")):
+            with self.assertRaisesRegex(ValueError, "ar@thenovatek.com"):
+                fu.check_mailbox(self.box)
+        self.assertEqual(first.mailbox_settings()[0]["status"], "error")
+        with mock.patch.object(fu.integration_service, "_test_cpanel_connection"):
+            fu.check_mailbox(self.box)
+        self.assertEqual((first.mailbox_settings()[0]["status"], first.mailbox_settings()[0]["last_error"]), ("connected", ""))
+        staff = SimpleNamespace(user=SimpleNamespace(id=77, role="sales"))
+        self.assertEqual(api.mailboxes(staff)["mailboxes"], [])
+        with self.assertRaises(HTTPException) as refused:
+            api.check_mailbox(self.box, staff)
+        self.assertEqual(refused.exception.status_code, 403)
+
 
 # Only this file's own tests run here, not the ones it inherits its mail setup from.
 for _name in [n for n in dir(test_followups.FollowupTests) if n.startswith("test_") and n not in FirstEmailTests.__dict__]:
