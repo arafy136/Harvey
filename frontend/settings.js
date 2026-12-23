@@ -15,25 +15,26 @@ function stMessage(text, isError = false) { setMessage(stEl("message"), text, is
 function stCard(m) {
   const state = m.status === "error" ? ["bad", "Problem"] : m.enabled ? ["ok", "Connected"] : ["soon", "Switched off"];
   const part = st.edit?.id === m.id ? st.edit.part : "";
-  const sign = { pasted: "Signature pasted in Harvey", outlook: "Signature from Outlook on this PC" }[m.signature_from];
+  const sign = { pasted: "Signature pasted in Harvey", outlook: "Signature from Outlook on this PC", made: "Signature made from the name, title, phone and website" }[m.signature_from];
   return `<li class="os-card st-box" data-st-id="${m.id}">
     <header class="st-head"><div><h3>${escapeHtml(m.address)}</h3><small class="muted">${escapeHtml([m.sender_name || "No name set", m.sender_title, m.owner_id ? `Staff: ${m.owner_name || m.owner_email}` : ""].filter(Boolean).join(" · "))}</small></div>
       <span class="os-chip ${state[0]}">${state[1]}</span></header>
     ${m.status === "error" && m.last_error ? `<p class="fe-note bad">${escapeHtml(m.last_error)}</p>` : ""}
-    <p class="muted st-facts">${m.sent_today} of ${m.daily_cap} emails sent today · ${sign || "<b>No signature yet: first emails can't go out</b>"}</p>
+    <p class="muted st-facts">${m.sent_today} of ${m.daily_cap} emails sent today · ${sign || "<b>Add a name so Harvey can make a signature</b>"}</p>
     ${m.signature && part !== "signature" ? `<details class="st-sign"><summary>See the signature</summary><iframe title="Signature of ${escapeHtml(m.address)}" sandbox="" data-st-frame="${m.id}"></iframe></details>` : ""}
     <div class="lh-row">
       <button type="button" class="button quiet" data-st-act="check">Check connection</button>
-      <button type="button" class="button quiet" data-st-act="details" aria-expanded="${part === "details"}">Name and title</button>
+      <button type="button" class="button quiet" data-st-act="details" aria-expanded="${part === "details"}">Name, title, phone</button>
       <button type="button" class="button quiet" data-st-act="signature" aria-expanded="${part === "signature"}">Signature</button>
       ${m.mine ? `<button type="button" class="button quiet" data-st-act="password" aria-expanded="${part === "password"}">Change password</button>` : ""}
       <button type="button" class="button quiet" data-st-act="switch">${m.enabled ? "Switch off" : "Switch on"}</button></div>
     ${part === "details" ? `<form class="fu-form st-edit" data-st-form="details"><label>Name people see<input name="sender_name" maxlength="80" value="${escapeHtml(m.sender_name)}" required></label>
       <label>Your title in first emails<input name="sender_title" maxlength="80" value="${escapeHtml(m.sender_title)}" placeholder="for example Business Development Executive"></label>
+      <label>Phone in the signature<input name="sender_phone" type="tel" maxlength="40" value="${escapeHtml(m.sender_phone)}"></label>
       <button type="submit" class="button primary">Save</button></form>` : ""}
     ${part === "signature" ? `<form class="fu-form st-edit" data-st-form="signature"><label>New signature <small>In Outlook, open an email you sent, copy your signature and paste it here.</small></label>
       <div class="fu-signature" contenteditable="true" data-signature role="textbox" aria-multiline="true" aria-label="New signature"></div>
-      <div class="lh-row"><button type="submit" class="button primary">Save signature</button>${m.signature_from === "pasted" ? '<button type="button" class="button quiet" data-st-act="unsign">Remove, use Outlook\'s</button>' : ""}</div></form>` : ""}
+      <div class="lh-row"><button type="submit" class="button primary">Save signature</button>${m.signature_from === "pasted" ? '<button type="button" class="button quiet" data-st-act="unsign">Remove</button>' : ""}</div></form>` : ""}
     ${part === "password" ? `<form class="fu-form st-edit" data-st-form="password"><label>New mailbox password<input name="password" type="password" maxlength="500" required autocomplete="new-password"></label>
       <button type="submit" class="button primary">Check and save</button></form>` : ""}
   </li>`;
@@ -85,7 +86,7 @@ stEl("boxes").addEventListener("click", async (e) => {
     await stDo(`Signing in to ${m.address}…`, () => request(`/api/followups/mailboxes/${m.id}/check`, { method: "POST" }), `${m.address} works: Harvey can read and send.`);
     loadSettings().catch(() => {});
   }
-  if (act === "unsign") await stDo("Saving…", () => stPatch(m.id, { signature_html: "" }), "Removed. Harvey uses the Outlook signature on this PC, if there is one.");
+  if (act === "unsign") await stDo("Saving…", () => stPatch(m.id, { signature_html: "" }), "Removed. Harvey uses the Outlook signature on this PC, or makes one from the name, title and phone.");
   if (act === "switch") {
     if (m.enabled && !window.confirm(`Switch off ${m.address}? Harvey stops reading it and sending from it until you switch it on again. Nothing is deleted.`)) return;
     await stDo("Saving…", () => stPatch(m.id, { enabled: !m.enabled }), m.enabled ? `${m.address} is switched off.` : `${m.address} is on again.`);
@@ -97,7 +98,7 @@ stEl("boxes").addEventListener("submit", async (e) => {
   const form = e.target;
   const m = st.data.mailboxes.find((b) => b.id === Number(form.closest("[data-st-id]").dataset.stId));
   if (form.dataset.stForm === "details") {
-    await stDo("Saving…", () => stPatch(m.id, { sender_name: form.elements.sender_name.value, sender_title: form.elements.sender_title.value }), "Saved.");
+    await stDo("Saving…", () => stPatch(m.id, { sender_name: form.elements.sender_name.value, sender_title: form.elements.sender_title.value, sender_phone: form.elements.sender_phone.value }), "Saved.");
   } else if (form.dataset.stForm === "signature") {
     const html = form.querySelector("[data-signature]").innerHTML.trim();
     if (!html) { stMessage("Paste your signature first.", true); return; }
@@ -124,7 +125,7 @@ stEl("form").addEventListener("submit", async (e) => {
   const signature = form.querySelector("[data-signature]");
   const address = f.address.value.trim().toLowerCase();
   if (st.data?.mailboxes.some((m) => m.address === address)) { stMessage(`${address} is already here. To give it a new password, use Change password on its card.`, true); return; }
-  const body = { address, password: f.password.value, sender_name: f.sender_name.value.trim(), sender_title: f.sender_title.value.trim(),
+  const body = { address, password: f.password.value, sender_name: f.sender_name.value.trim(), sender_title: f.sender_title.value.trim(), sender_phone: f.sender_phone.value.trim(),
     imap_host: f.imap_host.value.trim(), imap_port: Number(f.imap_port.value) || 993, smtp_host: f.smtp_host.value.trim(), smtp_port: Number(f.smtp_port.value) || 465 };
   if (signature.innerHTML.trim()) body.signature_html = signature.innerHTML.trim();
   f.password.value = "";

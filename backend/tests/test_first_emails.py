@@ -59,8 +59,6 @@ class FirstEmailTests(test_followups.FollowupTests):
         self.assertEqual(first.drafts()[0]["status"], "emailed")
 
     def test_refusals(self):
-        fu._signature_for.return_value = None
-        self.refused("no signature")
         fu._signature_for.return_value = SIGNATURE
         fu._db("INSERT INTO followup_mailboxes (address, sender_name, imap_host, smtp_host) VALUES ('s@thenovatek.com', 'Sarah Thompson', 'h', 'h')")
         other = first.save_draft(self.lead, "Hello", "Greetings,\n\nI am Sarah Thompson from Nova.")
@@ -150,6 +148,18 @@ class FirstEmailTests(test_followups.FollowupTests):
             api.send(draft, api.SendIn(mailbox_id=self.box), staff)
         self.assertEqual(caught.exception.status_code, 403)
         self.assertEqual(api.overview(staff)["drafts"], [])
+
+    def test_a_mailbox_without_a_signature_gets_one_made(self):
+        fu._signature_for.return_value = None
+        fu.set_mailbox(self.box, sender_name="Sarah <T>", sender_phone="+1 (346) 469-2178")
+        self.assertEqual(first.mailbox_settings()[0]["signature_from"], "made")
+        first.send(self.draft(), self.box)
+        page = FakeSmtp.sent[0].get_body(("html",)).get_content()
+        for part in ("Sarah &lt;T&gt;", "Business Development Executive", 'href="tel:+13464692178"', 'href="https://thenovatek.com/"'):
+            self.assertIn(part, page)
+        self.assertIn("+1 (346) 469-2178", FakeSmtp.sent[0].get_body(("plain",)).get_content())
+        fu.set_mailbox(self.box, signature_html="<p>Mine</p>")
+        self.assertEqual(first.mailbox_settings()[0]["signature"], "<p>Mine</p>")
 
     def test_settings_page_mailboxes(self):
         from app.api import followups as api

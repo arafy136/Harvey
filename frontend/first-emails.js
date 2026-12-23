@@ -41,8 +41,8 @@ function feRenderFrom() {
   note.classList.toggle("fe-problem", !feCanSend());
   note.textContent = !box ? "Connect a mailbox on the Settings page first."
     : !box.sender_name ? "This mailbox has no sender name, so it can't send yet."
-    : !box.signature ? "Harvey found no Outlook signature for this mailbox, so it can't send yet. Paste it on the Settings page."
-    : box.left_today ? `Its Outlook signature will be added. ${box.left_today} more ${box.left_today === 1 ? "email" : "emails"} allowed from it today.`
+    : !box.signature ? "This mailbox has no signature, so it can't send yet. Add its name on the Settings page."
+    : box.left_today ? `Its signature will be added. ${box.left_today} more ${box.left_today === 1 ? "email" : "emails"} allowed from it today.`
     : "This mailbox has reached today's limit.";
 }
 

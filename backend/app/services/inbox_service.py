@@ -398,7 +398,7 @@ def _reply_plan(owner, c):
     subject = last["subject"] if re.match(r"re:", last["subject"], re.I) else f"Re: {last['subject']}"
     box = next(b for b in fu._mailbox_rows(owner) if b["id"] == last["mailbox_id"])
     return {"to": to, "cc": cc, "subject": subject, "mailbox": box["address"], "answers": last["key"],
-            "signature": bool(box.get("signature_html") or fu._signature_for(box["address"])), "_box": box, "_last": last}
+            "signature": bool(fu.signature_of(box)), "_box": box, "_last": last}
 
 
 def open_conversation(owner, key):

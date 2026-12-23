@@ -174,9 +174,7 @@ def edit_draft(draft_id, subject=None, body=None, to_email=None, mailbox_id=None
 # ---------------------------------------------------------------- mailboxes and their signatures
 
 def _signature(box):
-    if box.get("signature_html"):
-        return {"name": "pasted", "html": box["signature_html"], "images": []}
-    return fu._signature_for(box["address"], new_email=True)
+    return fu.signature_of(box, new_email=True)
 
 
 def _signature_page(signature):
@@ -192,10 +190,10 @@ def mailbox_settings(viewer=None, owner=fu.ALL):
     cap, out = fu.settings()["daily_cap"], []
     for shown in fu.list_mailboxes(owner):
         signature = _signature(dict(fu._db("SELECT * FROM followup_mailboxes WHERE id = ?", (shown["id"],), "one")))
-        out.append({**{k: shown[k] for k in ("id", "address", "sender_name", "sender_title", "status", "last_error", "imap_host", "imap_port",
+        out.append({**{k: shown[k] for k in ("id", "address", "sender_name", "sender_title", "sender_phone", "status", "last_error", "imap_host", "imap_port",
                                              "smtp_host", "smtp_port", "owner_id", "owner_name", "owner_email")},
                     "enabled": bool(shown["enabled"]), "mine": (shown["owner_id"] or None) == (viewer or None),
-                    "signature": _signature_page(signature), "signature_from": "pasted" if shown["has_signature"] else "outlook" if signature else "",
+                    "signature": _signature_page(signature), "signature_from": {"pasted": "pasted", "made": "made"}.get(signature["name"], "outlook") if signature else "",
                     "sent_today": fu._sent_today(shown["id"]), "daily_cap": cap})
     return out
 
@@ -227,7 +225,7 @@ def _message(box, draft, signature):
     message["Date"] = email.utils.formatdate(localtime=True)
     message["Message-ID"] = make_msgid(domain=box["address"].split("@", 1)[1])
     text = LINK.sub(lambda m: f'<a href="{m.group(0)}">{m.group(0)}</a>', fu._plain_to_html(body))
-    message.set_content(body)
+    message.set_content(body + ("\n\n" + signature["text"] if signature.get("text") else ""))
     message.add_alternative(
         '<html><head><meta http-equiv="Content-Type" content="text/html; charset=utf-8">'
         '<style>p.MsoNormal, li.MsoNormal, div.MsoNormal {margin:0in; font-size:11.0pt; font-family:"Calibri",sans-serif;}'
@@ -277,7 +275,7 @@ def send(draft_id, mailbox_id):
         raise FollowupError(f"{box['address']} has no sender name. Add it first.")
     signature = _signature(box)
     if not signature:
-        raise FollowupError(f"{box['address']} has no signature. Paste it on the Settings page first.")
+        raise FollowupError(f"{box['address']} has no signature. Add its name on the Settings page first.")
     addresses = _lead_addresses(lead)
     if draft["to_email"] not in addresses:
         raise FollowupError(f"{draft['to_email']} is no longer on this lead. Choose the address again.")

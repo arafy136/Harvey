@@ -116,7 +116,7 @@ def create_followup_tables(cursor):
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
     box_columns = {row[1] for row in cursor.execute("PRAGMA table_info(followup_mailboxes)")}
-    for column in ("sent_seen", "signature_html", "sender_title"):
+    for column in ("sent_seen", "signature_html", "sender_title", "sender_phone"):
         if column not in box_columns:
             cursor.execute(f"ALTER TABLE followup_mailboxes ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     if "owner_id" not in box_columns:                       # NULL: the owner's (admin's) own mailbox
@@ -355,6 +355,9 @@ def update(values):
 
 # ---------------------------------------------------------------- mailboxes
 
+COMPANY_SITE = "https://thenovatek.com/"
+
+
 def _mailbox_config(row):
     return {"account_email": row["address"], "imap_host": row["imap_host"], "imap_port": row["imap_port"],
             "smtp_host": row["smtp_host"], "smtp_port": row["smtp_port"]}
@@ -433,7 +436,7 @@ def mail_candidates(address):
 
 
 def add_mailbox(address, password, sender_name="", imap_host="", imap_port=993, smtp_host="", smtp_port=465,
-                owner_id=None, signature_html=None, sender_title=None):
+                owner_id=None, signature_html=None, sender_title=None, sender_phone=None):
     """Connect a mailbox. Without server names Harvey finds them itself (the way Outlook's own setup does) and
     keeps the first that lets it sign in to both IMAP and SMTP."""
     address = str(address or "").strip().lower()
@@ -479,6 +482,8 @@ def add_mailbox(address, password, sender_name="", imap_host="", imap_port=993, 
         _db("UPDATE followup_mailboxes SET signature_html = ? WHERE address = ?", (_clean_signature(signature_html), address))
     if sender_title is not None:
         _db("UPDATE followup_mailboxes SET sender_title = ? WHERE address = ?", (" ".join(str(sender_title).split())[:80], address))
+    if sender_phone is not None:
+        _db("UPDATE followup_mailboxes SET sender_phone = ? WHERE address = ?", (" ".join(str(sender_phone).split())[:40], address))
     return list_mailboxes(owner_id if owner_id else ALL)
 
 
@@ -499,7 +504,7 @@ def mailbox_owner(mailbox_id):
     return row["owner_id"]
 
 
-def set_mailbox(mailbox_id, enabled=None, sender_name=None, signature_html=None, sender_title=None):
+def set_mailbox(mailbox_id, enabled=None, sender_name=None, signature_html=None, sender_title=None, sender_phone=None):
     if not _db("SELECT 1 FROM followup_mailboxes WHERE id = ?", (mailbox_id,), "one"):
         raise FollowupError("Mailbox not found.")
     if signature_html is not None:
@@ -508,6 +513,8 @@ def set_mailbox(mailbox_id, enabled=None, sender_name=None, signature_html=None,
         _db("UPDATE followup_mailboxes SET enabled = ? WHERE id = ?", (1 if enabled else 0, mailbox_id))
     if sender_title is not None:
         _db("UPDATE followup_mailboxes SET sender_title = ? WHERE id = ?", (" ".join(str(sender_title).split())[:80], mailbox_id))
+    if sender_phone is not None:
+        _db("UPDATE followup_mailboxes SET sender_phone = ? WHERE id = ?", (" ".join(str(sender_phone).split())[:40], mailbox_id))
     if sender_name is not None:
         _db("UPDATE followup_mailboxes SET sender_name = ? WHERE id = ?", (str(sender_name).strip()[:80], mailbox_id))
     return list_mailboxes()
@@ -2110,6 +2117,23 @@ def _signature_folder():
     return Path(os.environ.get("APPDATA", "")) / "Microsoft" / "Signatures"
 
 
+def signature_of(box, new_email=False):
+    """The signature an email from this mailbox ends with: the one pasted in Harvey, else Outlook's on this PC, else a
+    plain one made from the mailbox's name, title, phone and the company website. None only without a name."""
+    box = dict(box)
+    if box.get("signature_html"):
+        return {"name": "pasted", "html": box["signature_html"], "images": []}
+    found = _signature_for(box["address"], new_email=True) if new_email else _signature_for(box["address"])
+    name, title, phone = (" ".join(str(box.get(k) or "").split()) for k in ("sender_name", "sender_title", "sender_phone"))
+    if found or not name:
+        return found
+    safe, site = html_lib.escape, COMPANY_SITE.split("//", 1)[1].strip("/")
+    lines = [f'<b style="font-size:12.0pt">{safe(name)}</b>', safe(title),
+             f'<a href="tel:{re.sub(r"[^0-9+]", "", phone)}">{safe(phone)}</a>' if phone else "", f'<a href="{COMPANY_SITE}">{site}</a>']
+    return {"name": "made", "images": [], "text": "\n".join(v for v in (name, title, phone, site) if v),
+            "html": "".join(f'<p class="MsoNormal" style="margin:0in">{line}</p>' for line in lines if line)}
+
+
 def _signature_for(address, new_email=False):
     """The owner's Outlook signature for this mailbox: {"html", "images": [(cid, bytes, type)], "name"} or None."""
     name = _outlook_signature_names(new_email).get(address.lower())
@@ -2170,8 +2194,7 @@ def _reply_message(box, item, original, to_all, cc_all):
     message["In-Reply-To"] = item["in_reply_to"]
     message["References"] = item["references_hdr"] or item["in_reply_to"]
 
-    pasted = box["signature_html"] if "signature_html" in box.keys() else ""
-    signature = {"name": "pasted", "html": pasted, "images": []} if pasted else _signature_for(box["address"])
+    signature = signature_of(box)
     old_html_part = original.get_body(("html",))
     old_text_part = original.get_body(("plain",))
     old_html = old_html_part.get_content() if old_html_part else ""
@@ -2198,6 +2221,7 @@ def _reply_message(box, item, original, to_all, cc_all):
 
     plain_quote = "\n".join("> " + line for line in old_text.splitlines()) if old_text else ""
     plain = (item["body"].strip() + ("\n\n" + item["from_name"] if not signature and item["from_name"] else "") +
+             ("\n\n" + signature["text"] if signature and signature.get("text") else "") +
              f"\n\n-----Original Message-----\nFrom: {original['From']}\nSent: {_outlook_date(original['Date'])}\n"
              f"To: {original['To']}\nSubject: {original['Subject']}\n\n{plain_quote}")
     message.set_content(plain)

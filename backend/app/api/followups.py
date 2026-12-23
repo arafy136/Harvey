@@ -34,12 +34,14 @@ class MailboxIn(Strict):
     smtp_port: int = Field(default=465, ge=1, le=65535)
     signature_html: str | None = Field(default=None, max_length=20000)
     sender_title: str | None = Field(default=None, max_length=80)
+    sender_phone: str | None = Field(default=None, max_length=40)
 
 
 class MailboxPatch(Strict):
     enabled: bool | None = None
     sender_name: str | None = Field(default=None, max_length=80)
     sender_title: str | None = Field(default=None, max_length=80)
+    sender_phone: str | None = Field(default=None, max_length=40)
     signature_html: str | None = Field(default=None, max_length=20000)
 
 
