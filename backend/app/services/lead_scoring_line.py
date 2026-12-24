@@ -1,5 +1,5 @@
 """Lead scoring: the owner uploads a file of companies (500 and more a day); Harvey researches each one, scores it 0-100 and
-prepares a first email only for those above the pass mark.
+prepares a first email only for those that reach the pass mark (75 or more).
 
 1. Quick check, for every lead, without any AI: its website, the website's problems, and whether its email can receive mail.
 2. Deep search (Codex, on the owner's ChatGPT plan), only for leads that can still get above the mark: who owns it, what kind
@@ -65,7 +65,7 @@ def create_scoring_tables(cursor):
         CREATE TABLE IF NOT EXISTS scoring_state (
             id INTEGER PRIMARY KEY CHECK (id = 1),
             stopped INTEGER NOT NULL DEFAULT 0,
-            pass_mark INTEGER NOT NULL DEFAULT 80,
+            pass_mark INTEGER NOT NULL DEFAULT 74,  -- a score above this passes: 74 means 75 or more
             daily_goal INTEGER NOT NULL DEFAULT 500
         )""")
     cursor.execute("INSERT OR IGNORE INTO scoring_state (id) VALUES (1)")
@@ -514,7 +514,7 @@ def promote(row_id):
     row = _row(row_id)
     result, found, asked = row["data"]["result"], row["data"]["found"], row["asked"]
     if result["stop"] or result["score"] <= state()["pass_mark"]:
-        raise FollowupError(f"Its score is {result['score']}. Only leads above {state()['pass_mark']} are emailed.")
+        raise FollowupError(f"Its score is {result['score']}. Only leads with {state()['pass_mark'] + 1} or more are emailed.")
     lead_id, note = row["lead_id"], ""
     with SAVE:                                              # one row at a time in the sheet
         try:
@@ -564,7 +564,7 @@ def refuse_low(lead_id, addresses):
     row = fu._db(f"SELECT score FROM scored_leads WHERE status = 'done' AND (lead_id = ? OR email IN ({marks})) ORDER BY id DESC LIMIT 1", (lead_id, *addresses), "one")
     mark = state()["pass_mark"]
     if row and row["score"] <= mark:
-        raise FollowupError(f"This lead scored {row['score']}. Only leads above {mark} are emailed.")
+        raise FollowupError(f"This lead scored {row['score']}. Only leads with {mark + 1} or more are emailed.")
 
 
 # ---------------------------------------------------------------- the page
@@ -588,7 +588,7 @@ def overview(tab="passed", q="", limit=200):
                           FROM scored_leads WHERE day = ? AND status != 'skipped'""", (today,), "one"))
     ready = fu._db("SELECT COUNT(*) AS n FROM scored_leads s JOIN first_emails d ON d.lead_id = s.lead_id WHERE d.status = 'draft'", (), "one")["n"]
     paused = PAUSE["until"] - time.time()
-    return {"leads": [dict(r) for r in rows], "counts": counts, "today": {**day, "goal": now["daily_goal"]}, "ready": ready, "pass_mark": mark,
+    return {"leads": [dict(r) for r in rows], "counts": counts, "today": {**day, "goal": now["daily_goal"]}, "ready": ready, "needed": mark + 1,
             "stopped": bool(now["stopped"]), "paused": {"why": PAUSE["why"], "minutes": max(1, round(paused / 60))} if paused > 0 and counts["working"] else None}
 
 
@@ -601,7 +601,7 @@ def details(row_id):
             "niche": asked.get("niche", ""), "parts": (data.get("result") or {}).get("parts") or [] if row["status"] in ("done", "saving", "problem") else [],
             "facts": [f for f in look.get("facts") or [] if f[2] == "warn"], "what": (found.get("business") or {}).get("what", ""),
             "links": {k: v["url"] for k, v in (found.get("links") or {}).items()}, "searched": bool(found),
-            "draft_id": draft["id"] if draft else None, "draft": draft["status"] if draft else "", "pass_mark": state()["pass_mark"]}
+            "draft_id": draft["id"] if draft else None, "draft": draft["status"] if draft else "", "needed": state()["pass_mark"] + 1}
 
 
 def stop():

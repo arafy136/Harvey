@@ -5,7 +5,7 @@ pageViews["lead-scoring"] = document.querySelector("#lead-scoring-page");
 
 const ls = { data: null, tab: "passed", q: "", open: null, detail: null, busy: false, timer: null };
 const lsEl = (id) => document.querySelector(`#ls-${id}`);
-const LS_EMPTY = { passed: "No lead is above the mark yet.", low: "Nothing here yet.", working: "Nothing is waiting. Upload a file to start.", problem: "No problems.", skipped: "Nothing was left out." };
+const LS_EMPTY = { passed: "No lead has passed yet.", low: "Nothing here yet.", working: "Nothing is waiting. Upload a file to start.", problem: "No problems.", skipped: "Nothing was left out." };
 let lsClear = null;
 function lsMessage(text, isError = false, keep = false) {
   clearTimeout(lsClear);
@@ -20,13 +20,13 @@ function lsChip(l) {
   if (l.status === "deep") return '<span class="os-chip soon">Waiting for search</span>';
   if (["checking", "searching", "saving"].includes(l.status)) return '<span class="os-chip info">Working</span>';
   if (l.status !== "done") return "";
-  return `<b class="ls-score${l.score > ls.data.pass_mark ? " good" : ""}">${l.score}</b>`;
+  return `<b class="ls-score${l.score >= ls.data.needed ? " good" : ""}">${l.score}</b>`;
 }
 function lsRender() {
   const d = ls.data;
-  const tabs = [["passed", `Above ${d.pass_mark}`], ["low", `${d.pass_mark} and below`], ["working", "In progress"], ["problem", "Problems"], ["skipped", "Left out"]];
+  const tabs = [["passed", `${d.needed} and above`], ["low", `Below ${d.needed}`], ["working", "In progress"], ["problem", "Problems"], ["skipped", "Left out"]];
   lsEl("tabs").innerHTML = tabs.map(([key, label]) => `<button type="button" data-ls-tab="${key}" aria-pressed="${ls.tab === key}">${label} (${lsNumber(d.counts[key])})</button>`).join("");
-  lsEl("numbers").innerHTML = [["Given today", `${lsNumber(d.today.given)} of ${lsNumber(d.today.goal)}`], ["Scored today", lsNumber(d.today.scored)], [`Above ${d.pass_mark} today`, lsNumber(d.today.passed)], ["Emails ready to send", lsNumber(d.ready)]]
+  lsEl("numbers").innerHTML = [["Given today", `${lsNumber(d.today.given)} of ${lsNumber(d.today.goal)}`], ["Scored today", lsNumber(d.today.scored)], [`${d.needed} and above today`, lsNumber(d.today.passed)], ["Emails ready to send", lsNumber(d.ready)]]
     .map(([label, value]) => `<div><dt>${label}</dt><dd>${value}</dd></div>`).join("");
   const working = d.counts.working;
   lsEl("bar").hidden = !working;
@@ -37,7 +37,7 @@ function lsRender() {
     : `Researching. ${lsLeads(working)} still to do. You can use other pages; keep Harvey open.`;
   lsEl("toggle").hidden = !working && !d.counts.problem;
   lsEl("toggle").textContent = working ? (d.stopped || d.paused ? "Continue now" : "Stop") : "Try problems again";
-  lsEl("list").innerHTML = d.leads.map((l) => `<li class="fe-row${l.id === ls.open ? " open" : ""}"><button type="button" class="fe-open" data-ls-open="${l.id}"><strong>${escapeHtml(l.company || l.domain || l.email)}</strong><small class="muted">${escapeHtml(l.step || (["done", "queued", "deep"].includes(l.status) && !(l.score > d.pass_mark && l.note) ? l.domain || l.email : l.note) || l.email)}</small></button>${lsChip(l)}</li>`).join("")
+  lsEl("list").innerHTML = d.leads.map((l) => `<li class="fe-row${l.id === ls.open ? " open" : ""}"><button type="button" class="fe-open" data-ls-open="${l.id}"><strong>${escapeHtml(l.company || l.domain || l.email)}</strong><small class="muted">${escapeHtml(l.step || (["done", "queued", "deep"].includes(l.status) && !(l.score >= d.needed && l.note) ? l.domain || l.email : l.note) || l.email)}</small></button>${lsChip(l)}</li>`).join("")
     || `<li class="empty-state">${ls.q ? "Nothing matches your search." : LS_EMPTY[ls.tab]}</li>`;
   const more = d.counts[ls.tab] - d.leads.length;
   lsEl("more").textContent = more > 0 && !ls.q ? `${lsNumber(more)} more. Search to find one.` : "";
@@ -46,7 +46,7 @@ function lsRender() {
 function lsRenderDetail() {
   const d = ls.detail;
   if (!d) { lsEl("detail").innerHTML = `<p class="empty-state">${ls.open ? "Opening…" : "Choose a lead to see its score and the reasons."}</p>`; return; }
-  const passed = d.status === "done" && d.score > d.pass_mark;
+  const passed = d.status === "done" && d.score >= d.needed;
   const parts = d.parts.map(([label, points, of, why, link]) => `<li><div><b>${escapeHtml(label)}</b><span>${points} of ${of}</span></div><progress max="${of}" value="${points}" aria-label="${escapeHtml(label)}"></progress>
       <p>${escapeHtml(why)}${/^https?:/.test(link || "") ? ` ${slLink(link, "source")}` : ""}</p></li>`).join("");
   const links = Object.entries(d.links).map(([k, url]) => slLink(url, k[0].toUpperCase() + k.slice(1))).join(" ");
@@ -56,7 +56,7 @@ function lsRenderDetail() {
     : d.status === "problem" ? `<button type="button" class="button primary" data-ls-retry${off}>Try again</button>` : "";
   lsEl("detail").innerHTML = `
     <header class="fe-head"><div><h3>${escapeHtml(d.company)}</h3><small class="muted">${[d.niche, d.place, d.email, d.phone].filter(Boolean).map(escapeHtml).join(" · ")}${d.site ? ` · ${slLink(d.site, escapeHtml(d.domain || "website"))}` : ""}</small></div>${action}</header>
-    ${d.status === "done" ? `<p class="ls-verdict"><b class="ls-score big${passed ? " good" : ""}">${d.score}</b> <span>${passed ? "Above the mark: this lead gets an email." : `Not above ${d.pass_mark}: no email goes to this lead.`}</span></p>` : ""}
+    ${d.status === "done" ? `<p class="ls-verdict"><b class="ls-score big${passed ? " good" : ""}">${d.score}</b> <span>${passed ? "This lead gets an email." : `Below ${d.needed}: no email goes to this lead.`}</span></p>` : ""}
     ${d.note ? `<p class="fe-note${d.status === "problem" ? " bad" : ""}">${escapeHtml(d.note)}</p>` : ""}
     ${d.what ? `<p>${escapeHtml(d.what)}</p>` : ""}${links ? `<div class="dm-links">${links}</div>` : ""}
     ${parts ? `<ul class="ls-parts">${parts}</ul>` : ""}

@@ -130,14 +130,15 @@ class ScoringLineTests(unittest.TestCase):
         lead_id = page["leads"][0]["lead_id"]
         write.assert_called_once_with(lead_id, "https://sunbakery.com")
         self.assertEqual(json.loads(fu._db("SELECT data FROM decision_makers WHERE key = ?", (f"lead:{lead_id}",), "one")["data"])["people"][0]["name"], "Sue Lopez")
-        first._score_gate(first._lead(lead_id))                              # above the mark: allowed
-        fu._db("UPDATE scored_leads SET score = 80 WHERE lead_id = ?", (lead_id,))
-        with self.assertRaisesRegex(fu.FollowupError, "scored 80"):           # exactly 80 is not above 80
+        fu._db("UPDATE scored_leads SET score = 75 WHERE lead_id = ?", (lead_id,))
+        first._score_gate(first._lead(lead_id))                              # exactly 75 passes
+        fu._db("UPDATE scored_leads SET score = 74 WHERE lead_id = ?", (lead_id,))
+        with self.assertRaisesRegex(fu.FollowupError, "scored 74"):           # one point short
             first.write_draft(lead_id, "https://sunbakery.com")
         draft = first.save_draft(lead_id, "Your website", "Hello there, I looked at your website today.")
         fu._db("INSERT INTO followup_mailboxes (address, sender_name, enabled, imap_host, smtp_host) VALUES ('ray@a.com', 'Ray', 1, 'a', 'a')")
         with mock.patch.object(first, "_signature", return_value={"html": "x", "text": "", "images": []}), mock.patch.object(first.integration_service, "_open_smtp_connection") as smtp, \
-             self.assertRaisesRegex(fu.FollowupError, "scored 80"):
+             self.assertRaisesRegex(fu.FollowupError, "scored 74"):
             first.send(draft, fu._db("SELECT id FROM followup_mailboxes", (), "one")["id"])
         smtp.assert_not_called()
 
