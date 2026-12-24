@@ -20,7 +20,7 @@ function stCard(m) {
     <header class="st-head"><div><h3>${escapeHtml(m.address)}</h3><small class="muted">${escapeHtml([m.sender_name || "No name set", m.sender_title, m.owner_id ? `Staff: ${m.owner_name || m.owner_email}` : ""].filter(Boolean).join(" · "))}</small></div>
       <span class="os-chip ${state[0]}">${state[1]}</span></header>
     ${m.status === "error" && m.last_error ? `<p class="fe-note bad">${escapeHtml(m.last_error)}</p>` : ""}
-    <p class="muted st-facts">${m.sent_today} of ${m.daily_cap} emails sent today · ${sign || "<b>Add a name so Harvey can make a signature</b>"}</p>
+    <p class="muted st-facts">${m.sent_today} ${m.sent_today === 1 ? "email" : "emails"} sent in the last 24 hours · ${sign || "<b>Add a name so Harvey can make a signature</b>"}</p>
     ${m.signature && part !== "signature" ? `<details class="st-sign"><summary>See the signature</summary><iframe title="Signature of ${escapeHtml(m.address)}" sandbox="" data-st-frame="${m.id}"></iframe></details>` : ""}
     <div class="lh-row">
       <button type="button" class="button quiet" data-st-act="check">Check connection</button>

@@ -64,8 +64,6 @@ class FirstEmailTests(test_followups.FollowupTests):
         other = first.save_draft(self.lead, "Hello", "Greetings,\n\nI am Sarah Thompson from Nova.")
         self.refused("says Sarah Thompson", other)
         self.refused("placeholder", first.save_draft(self.lead, "Hello", "Greetings [First name], how are you today?"))
-        with mock.patch.object(fu, "settings", return_value={"daily_cap": 0}):
-            self.refused("today's limit")
         fu._db("INSERT INTO users (id, email, password_hash, role) VALUES (77, 'staff@x.com', 'x', 'sales')")
         fu._db("INSERT INTO followup_mailboxes (address, sender_name, imap_host, smtp_host, owner_id) VALUES ('staff@x.com', 'Staff', 'h', 'h', 77)")
         theirs = fu._db("SELECT id FROM followup_mailboxes WHERE owner_id = 77", (), "one")["id"]
@@ -73,6 +71,12 @@ class FirstEmailTests(test_followups.FollowupTests):
         self.assertEqual(first.drafts(77), [])
         with self.assertRaisesRegex(ValueError, "not one of this lead's"):
             self.draft(to_email="stranger@else.com")
+
+    def test_first_emails_have_no_daily_limit(self):
+        with mock.patch.object(fu, "settings", return_value={**fu.settings(), "daily_cap": 0}):
+            first.send(self.draft(), self.box)
+        self.assertEqual(len(FakeSmtp.sent), 1)
+        self.assertEqual((fu._sent_today(self.box), fu._sent_today(self.box, ("followup_queue",))), (1, 0))     # nor do they use up the follow-ups' limit
 
     def test_failed_send_stays_a_draft_and_can_be_retried(self):
         draft = self.draft()

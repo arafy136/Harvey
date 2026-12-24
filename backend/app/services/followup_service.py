@@ -1056,11 +1056,11 @@ def _upsert_sheet_leads(sheet_leads):
              json.dumps(lead.get("other_emails") or []), lead.get("owner_note") or ""))
 
 
-def _sent_today(mailbox_id):
-    """Emails Harvey sent from this mailbox in the last 24 hours: follow-ups and first emails together."""
+def _sent_today(mailbox_id, tables=("followup_queue", "first_emails")):
+    """Emails Harvey sent from this mailbox in the last 24 hours: follow-ups and first emails together, or only one of them."""
     since = _iso(_now() - timedelta(hours=24))
     return sum(_db(f"SELECT COUNT(*) AS n FROM {table} WHERE mailbox_id = ? AND status = 'sent' AND sent_at >= ?",
-                   (mailbox_id, since), "one")["n"] for table in ("followup_queue", "first_emails"))
+                   (mailbox_id, since), "one")["n"] for table in tables)
 
 
 def _in_window(current):
@@ -2018,10 +2018,10 @@ def send_item(item_id, current=None, quiet=False, any_hour=False):
     if not box or not box["enabled"]:
         raise FollowupError("The mailbox for this follow-up is switched off.")
     box = dict(box)
-    if _sent_today(box["id"]) >= current["daily_cap"]:
+    if _sent_today(box["id"], ("followup_queue",)) >= current["daily_cap"]:      # first emails have no limit and must not use this one up
         if quiet:
             return False
-        raise FollowupError(f"{box['address']} has reached today's limit of {current['daily_cap']} emails.")
+        raise FollowupError(f"{box['address']} has reached today's limit of {current['daily_cap']} follow-ups.")
     try:
         if not _still_quiet(box, item):
             _db("UPDATE followup_queue SET status = 'skipped', error = 'They replied' WHERE id = ?", (item_id,))

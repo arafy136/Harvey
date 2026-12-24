@@ -20,7 +20,7 @@ const feText = (text) => {
   const box = feBox();
   return box ? text.replaceAll("{sender_name}", box.sender_name).replaceAll("{sender_role}", box.role) : text;
 };
-const feCanSend = () => { const box = feBox(); return Boolean(box && box.signature && box.sender_name && box.left_today > 0); };
+const feCanSend = () => { const box = feBox(); return Boolean(box && box.signature && box.sender_name); };
 
 const feScore = (s, big = "") => s ? `<b class="ls-score${big}${s.passed ? " good" : ""}" title="Lead score: ${s.score} of 100">${s.score}</b>` : "";
 
@@ -44,8 +44,7 @@ function feRenderFrom() {
   note.textContent = !box ? "Connect a mailbox on the Settings page first."
     : !box.sender_name ? "This mailbox has no sender name, so it can't send yet."
     : !box.signature ? "This mailbox has no signature, so it can't send yet. Add its name on the Settings page."
-    : box.left_today ? `Its signature will be added. ${box.left_today} more ${box.left_today === 1 ? "email" : "emails"} allowed from it today.`
-    : "This mailbox has reached today's limit.";
+    : `Its signature will be added. ${box.sent_today} ${box.sent_today === 1 ? "email" : "emails"} sent from it in the last 24 hours.`;
 }
 
 function feRenderList() {
@@ -240,21 +239,24 @@ feEl("send-many").addEventListener("click", async () => {
   fe.stop = false;
   feEl("mailbox").disabled = true;
   feRender();
-  let sent = 0;
+  let sent = 0, refused = 0;               // refused: failures at the mail server in a row
   const failed = [];
   for (const [index, id] of ids.entries()) {
     if (fe.stop) break;
     const name = feDraft(id)?.company || "this lead";
     feMessage(`Sending ${index + 1} of ${ids.length}: ${name}…`, false, true);
-    try { await feSend(id); sent += 1; } catch (error) { failed.push(`${name}: ${error.message}`); }
+    try { await feSend(id); sent += 1; refused = 0; } catch (error) {
+      failed.push(`${name}: ${error.message}`);
+      refused = /^Sending to .* failed/.test(error.message) ? refused + 1 : 0;
+    }
     fe.picked.delete(id);
     await loadFirstEmails(true).catch(() => {});
-    if (!feCanSend()) break;
+    if (!feCanSend() || refused === 3) break;       // the mail server is refusing: trying the rest would only make it worse
     for (let s = 0; s < FE_GAP && index < ids.length - 1 && !fe.stop; s += 1) await new Promise((done) => setTimeout(done, 1000));
   }
   fe.busy = false;
   feEl("mailbox").disabled = false;
   await loadFirstEmails(true).catch(() => {});
   const left = ids.length - sent - failed.length;
-  feMessage(`${sent} sent.${left ? ` ${left} not sent yet.` : ""}${failed.length ? ` Problems: ${failed.join(" | ")}` : ""}`, failed.length > 0, true);
+  feMessage(`${sent} sent.${refused === 3 ? " Stopped: the mail server refused 3 in a row." : ""}${left ? ` ${left} not sent yet.` : ""}${failed.length ? ` Problems: ${failed.join(" | ")}` : ""}`, failed.length > 0, true);
 });

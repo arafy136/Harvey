@@ -194,14 +194,14 @@ def _signature_page(signature):
 
 def mailbox_settings(viewer=None, owner=fu.ALL):
     """Every mailbox this person looks after, switched off or not, for the Settings page. viewer: whose own ones are "mine"."""
-    cap, out = fu.settings()["daily_cap"], []
+    out = []
     for shown in fu.list_mailboxes(owner):
         signature = _signature(dict(fu._db("SELECT * FROM followup_mailboxes WHERE id = ?", (shown["id"],), "one")))
         out.append({**{k: shown[k] for k in ("id", "address", "sender_name", "sender_title", "sender_phone", "status", "last_error", "imap_host", "imap_port",
                                              "smtp_host", "smtp_port", "owner_id", "owner_name", "owner_email")},
                     "enabled": bool(shown["enabled"]), "mine": (shown["owner_id"] or None) == (viewer or None),
                     "signature": _signature_page(signature), "signature_from": {"pasted": "pasted", "made": "made"}.get(signature["name"], "outlook") if signature else "",
-                    "sent_today": fu._sent_today(shown["id"]), "daily_cap": cap})
+                    "sent_today": fu._sent_today(shown["id"])})
     return out
 
 
@@ -214,7 +214,7 @@ def mailboxes(owner=None):
         page = _signature_page(signature)
         out.append({"id": box["id"], "address": box["address"], "sender_name": box["sender_name"],
                     "sender_title": box["sender_title"], "role": _role(box), "signature": page,
-                    "left_today": max(fu.settings()["daily_cap"] - fu._sent_today(box["id"]), 0)})
+                    "sent_today": fu._sent_today(box["id"])})
     return out
 
 
@@ -302,9 +302,6 @@ def send(draft_id, mailbox_id):
             raise FollowupError(f"The text says {name}, but it would go out as {box['sender_name']}. Correct the text or the mailbox.")
     if re.search(r"\{\w*\}|\[[^\]\n]{2,40}\]", _render(draft["subject"] + draft["body"], box)):
         raise FollowupError("The email still has an unfilled placeholder.")
-    cap = fu.settings()["daily_cap"]
-    if fu._sent_today(box["id"]) >= cap:
-        raise FollowupError(f"{box['address']} has reached today's limit of {cap} emails.")
 
     from app.db.database import get_connection               # claim it, so a second click cannot send it again
     connection = get_connection()
