@@ -163,6 +163,21 @@ class FollowupTests(unittest.TestCase):
     def states(self):
         return {r["email"]: r["state"] for r in fu.leads()}
 
+    def test_a_seasonal_wish_ends_by_itself(self):
+        plain = fu.settings()["templates"]
+        today = datetime.now().strftime("%Y-%m-%d")
+        fu.set_wish("Happy holidays.", today)
+        fu.set_wish("Happy holidays.", today)                            # twice adds it once
+        fu.run_cycle(send=False)
+        waiting = fu._db("SELECT * FROM followup_queue WHERE status = 'waiting_approval'", (), "all")
+        self.assertTrue(waiting and all(q["body"].count("\n\nHappy holidays.\n\nBest regards,") == 1 for q in waiting))
+        fu._db("UPDATE followup_settings SET wish_until = '2020-01-01'")
+        fu.approve(waiting[0]["id"])                                      # approved after the last day
+        self.assertEqual(fu._item(waiting[0]["id"])["status"], "sent")
+        self.assertNotIn("Happy holidays", str(FakeSmtp.sent[-1]))
+        self.assertEqual(fu.settings()["templates"], plain)
+        self.assertFalse(fu._db("SELECT 1 FROM followup_queue WHERE body LIKE '%Happy holidays%'", (), "all"))
+
     def test_who_gets_a_follow_up(self):
         result = fu.run_cycle()
         self.assertEqual(self.states(), {"anna@bakery.co": "due", "tom@rio.com": "waiting", "max@max.io": "replied",

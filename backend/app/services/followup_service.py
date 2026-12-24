@@ -94,7 +94,7 @@ def create_followup_tables(cursor):
     have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_settings)")}
     if "waits" not in have:
         cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN waits TEXT NOT NULL DEFAULT '{DEFAULT_WAITS}'")
-    for column in ("daily_date", "daily_json"):
+    for column in ("daily_date", "daily_json", "wish_line", "wish_until"):
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     if "monthly_target" not in have:
@@ -286,6 +286,36 @@ def settings():
     row["waits"] = _waits(row.get("waits"))
     row["max_followups"] = len(row["waits"])
     return row
+
+
+def set_wish(line, until):
+    """Put a seasonal line in every follow-up text, above the closing, through the day `until` (YYYY-MM-DD)."""
+    line = " ".join(str(line or "").split())
+    until = datetime.strptime(until, "%Y-%m-%d").strftime("%Y-%m-%d")
+    if not line:
+        raise FollowupError("Write the line to add.")
+
+    def put(text):
+        if line in text:
+            return text
+        head, closing = text.rsplit("\n\n", 1) if "\n\n" in text else (text, "")
+        return "\n\n".join(x for x in (head, line, closing) if x)
+    _db("UPDATE followup_settings SET templates = ?, wish_line = ?, wish_until = ? WHERE id = 1",
+        (json.dumps([_check_template(put(t)) for t in settings()["templates"]]), line, until))
+
+
+def end_wish():
+    """After its last day, take the seasonal line out of the texts and of every follow-up not sent yet."""
+    row = _db("SELECT wish_line, wish_until, templates FROM followup_settings WHERE id = 1", (), "one")
+    line = row["wish_line"]
+    if not line or datetime.now().strftime("%Y-%m-%d") <= row["wish_until"]:
+        return
+    without = lambda text: text.replace(f"\n\n{line}", "")
+    templates = json.dumps([without(t) for t in json.loads(row["templates"] or "[]")])
+    for item in _db("SELECT id, body FROM followup_queue WHERE status IN ('waiting_approval', 'approved')", (), "all"):
+        if line in item["body"]:
+            _db("UPDATE followup_queue SET body = ? WHERE id = ?", (without(item["body"]), item["id"]))
+    _db("UPDATE followup_settings SET templates = ?, wish_line = '', wish_until = '' WHERE id = 1", (templates,))
 
 
 def _waits(text):
@@ -1040,6 +1070,7 @@ def _in_window(current):
 
 def run_cycle(send=True):
     """Sync the sheet and mailboxes, queue follow-ups that are due, and send approved ones. Returns a summary."""
+    end_wish()
     current = settings()
     notes, counts = [], {"replied": 0, "due": 0, "sent": 0, "waiting": 0, "not_emailed": 0, "done": 0}
     if current["sheet_connected"]:
@@ -1971,6 +2002,7 @@ def _still_quiet(box, item):
 
 def send_item(item_id, current=None, quiet=False, any_hour=False):
     """Send one approved follow-up in its thread, then file it in the mailbox's Sent folder. True when sent."""
+    end_wish()
     current = current or settings()
     item = _item(item_id)
     if item["status"] != "approved":
