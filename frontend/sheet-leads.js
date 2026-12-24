@@ -104,7 +104,7 @@ function renderSheetLeads() {
       <td>${slJobDot(job) || '<span class="muted">—</span>'}</td>
       <td>${lead.emails_found.map((e) => `<div>${escapeHtml(e)}</div>`).join("") || '<span class="muted">no email</span>'}${phone ? `<small class="muted">${escapeHtml(phone)}</small>` : ""}</td>
       <td><ul class="sl-emails">${emails}</ul></td>
-      <td>${slChip(lead.state)}${lead.next_at ? `<small class="muted">next ${escapeHtml(slShowTime(lead.next_at))}</small>` : ""}</td>
+      <td>${slChip(lead.state)}${lead.next_at ? `<small class="muted">next ${escapeHtml(slShowTime(lead.next_at))}${lead.away_until ? "<br>on holiday until then" : ""}</small>` : ""}</td>
       <td class="sl-more"><button type="button" class="sl-edit" data-sl-edit="${key}" title="Edit this lead" aria-label="Edit ${escapeHtml(company || client || "lead")}">✎</button>${open ? "▾" : "▸"}</td></tr>${details}`;
   }).join("");
   view("#sl-body").html = body || `<tr><td colspan="7" class="empty-state">No leads ${sl.by === "added" ? "added" : "emailed"} in this period.

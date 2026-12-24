@@ -143,7 +143,7 @@ def create_followup_tables(cursor):
         )""")
     have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_leads)")}
     for column in ("other_emails", "owner_note", "stop_reason", "stage", "stage_note", "summary", "summary_key", "thread",
-                   "next_meeting_note"):
+                   "next_meeting_note", "away_until"):        # away_until: the day they are back from holiday, from their automatic reply
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_leads ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     for column in ("stage_at", "thread_at", "next_meeting_at"):
@@ -1081,6 +1081,9 @@ def run_cycle(send=True):
     boxes = _mailbox_rows(ALL)
     if not boxes:
         raise FollowupError("Add at least one mailbox for follow-ups.")
+    from app.services import away_service, inbox_service
+    inbox_service.sync()                                              # holiday replies first: they hold a follow-up back
+    away_service.refresh()
     leads = [dict(r) for r in _db("""SELECT * FROM followup_leads WHERE state NOT IN ('replied', 'done')
                                      AND NOT (state = 'stopped' AND stop_reason IN ('owner', 'bounce', 'reply'))
                                      AND email NOT LIKE ?""", (f"%{NO_EMAIL}",), "all")]
@@ -1125,6 +1128,12 @@ def run_cycle(send=True):
         summary += " Problems: " + " ".join(dict.fromkeys(notes))
     _db("UPDATE followup_settings SET last_run_at = CURRENT_TIMESTAMP, last_summary = ? WHERE id = 1", (summary[:2000],))
     return {"summary": summary, **counts}
+
+
+def _not_before(lead):
+    """The day after they are back from holiday, when they are away; else None."""
+    from app.services import away_service
+    return away_service.free_from(lead)
 
 
 def _decide(lead, found, current, counts):
@@ -1174,7 +1183,7 @@ def _decide(lead, found, current, counts):
         counts["done"] += 1
         return
     due_at = last["date"] + timedelta(hours=wait_for(current, step))
-    if _now() < due_at:
+    if _now() < max(due_at, _not_before(lead) or due_at):
         _set_lead(lead_id, state="waiting", **values)
         return
     _set_lead(lead_id, state="due", **values)
@@ -1220,7 +1229,7 @@ def _cancel(lead_id, why="They replied or asked to stop"):
 
 def queue(status=None, limit=200, owner=ALL):
     where, args = _own(owner, "l.owner_id")
-    sql = f"""SELECT q.*, l.name, l.company, l.state AS lead_state, l.owner_id, m.address AS mailbox
+    sql = f"""SELECT q.*, l.name, l.company, l.state AS lead_state, l.owner_id, l.away_until, m.address AS mailbox
              FROM followup_queue q JOIN followup_leads l ON l.id = q.lead_id
              LEFT JOIN followup_mailboxes m ON m.id = q.mailbox_id WHERE {where}"""
     if status:
@@ -1232,6 +1241,11 @@ def queue(status=None, limit=200, owner=ALL):
         for i in items:
             if i["status"] == "approved":
                 i["goes_out_at"] = at
+    for i in items:
+        back = _not_before(i)
+        i["away_until"] = i["away_until"] if back else ""
+        if back and i["status"] == "approved":
+            i["goes_out_at"] = next_send_time(now=back.replace(tzinfo=None)).strftime("%Y-%m-%dT%H:%M:%S")
     return items
 
 
@@ -1244,7 +1258,9 @@ def leads(limit=500, owner=ALL):
     for row in rows:
         last = _parse(row["last_sent_at"])
         step = max(1, row["sent_count"] or 1)
-        row["next_at"] = _iso(last + timedelta(hours=wait_for(current, step))) \
+        back = _not_before(row)
+        row["away_until"] = row["away_until"] if back else ""
+        row["next_at"] = _iso(max(last + timedelta(hours=wait_for(current, step)), back or last)) \
             if last and row["state"] in ("waiting", "due") else None
         if row["email"].endswith(NO_EMAIL):                 # a Harvey lead still without an address
             row.update(email="", state="no_email")
@@ -2010,6 +2026,12 @@ def send_item(item_id, current=None, quiet=False, any_hour=False):
     if _suppressed(item["to_email"]):
         _db("UPDATE followup_queue SET status = 'skipped', error = 'On the do-not-contact list' WHERE id = ?", (item_id,))
         return False
+    lead = dict(_db("SELECT away_until FROM followup_leads WHERE id = ?", (item["lead_id"],), "one") or {})
+    back = _not_before(lead)
+    if back:
+        if quiet:
+            return False
+        raise FollowupError(f"They are on holiday until {datetime.fromisoformat(lead['away_until']):%d %b %Y}. This follow-up goes out by itself from {back:%d %b}.")
     if not any_hour and not _in_window(current):
         if quiet:
             return False
@@ -2657,6 +2679,7 @@ def all_leads(refresh=False):
             "sent_count": lead["sent_count"] if lead else 0,
             "replied_at": lead.get("replied_at") if lead else None,
             "next_at": lead.get("next_at") if lead else None,
+            "away_until": (lead.get("away_until") or "") if lead else "",
             "mailbox": (lead.get("mailbox") or "") if lead else "",
             "subject": (lead.get("subject") or "") if lead else "",
             "stop_reason": (lead.get("stop_reason") or "") if lead else "",

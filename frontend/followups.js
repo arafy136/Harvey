@@ -342,17 +342,18 @@ function renderFollowups() {
       <article class="fu-item fu-approved" data-fu-item="${q.id}">
         <div class="lh-row"><strong>${escapeHtml(q.name || q.company || q.to_email)}</strong><small class="muted">${escapeHtml(q.company || "")} · follow-up ${q.step} · to ${escapeHtml(q.to_all || q.to_email)}${q.cc_all ? ` · cc ${escapeHtml(q.cc_all)}` : ""} · from ${escapeHtml(q.mailbox || "")}</small></div>
         <div class="lh-row"><small>${escapeHtml(q.subject)}</small>
-          <button type="button" class="button primary" data-fu-now="${q.id}">Send now</button></div>
+          ${q.away_until ? `<small class="muted">On holiday. Goes out by itself on ${new Date(q.goes_out_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}.</small>` : `<button type="button" class="button primary" data-fu-now="${q.id}">Send now</button>`}</div>
       </article>`).join("");
   }
   const failed = queue.filter((q) => q.status === "failed").slice(0, 5);
   if (failed.length) fuMessage(`Could not send: ${failed.map((q) => `${q.to_email} (${q.error})`).join("; ")}`, true);
 
+  const away = (day) => day ? `<br><small class="muted">On holiday until ${new Date(`${day}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small>` : "";
   view("#fu-leads").html = leads.length ? leads.map((l) => `<tr>
       <td><strong>${escapeHtml(l.name || l.company || l.email)}</strong><br><small>${escapeHtml(l.email || "no email yet")}${l.company ? ` · ${escapeHtml(l.company)}` : ""}</small></td>
       <td><small>${escapeHtml(l.from_name || "")}${l.mailbox ? `<br>${escapeHtml(l.mailbox)}` : ""}</small></td>
       <td>${l.sent_count || 0}</td><td>${l.last_sent_at ? when(l.last_sent_at) : "—"}</td>
-      <td>${l.next_at ? when(l.next_at) : "—"}</td><td>${fuChip(l.state)}</td>
+      <td>${l.next_at ? when(l.next_at) : "—"}${away(l.away_until)}</td><td>${fuChip(l.state)}</td>
       <td>${["waiting", "due", "new", "not_emailed"].includes(l.state) ? `<button type="button" class="button quiet" data-fu-stop="${l.id}">Stop</button>` : ""}</td></tr>`).join("")
     : `<tr><td colspan="7" class="muted">${admin ? "No leads yet. Connect your sheet below." : "No leads yet. Add one with + New lead on the Dashboard."}</td></tr>`;
 
