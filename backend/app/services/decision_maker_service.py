@@ -196,18 +196,22 @@ Return JSON: {{"people": [{{"name": "first and last name", "title": "", "linkedi
 At most 3 people, the best one first. Leave out anyone without a source. Use null or an empty list when you did not find something."""
 
 
-def _ask(asked, text, step):
-    """The AI's findings, and the search results it saw. (answer, urls, note)"""
+def _ask(asked, text, step, extra=""):
+    """The AI's findings, and the search results it saw. (answer, urls, note). With `extra` questions only a real web search will do."""
     prompt = PROMPT.format(business=json.dumps({k: asked.get(k) for k in ("company", "website", "phone", "emails", "name")}, ensure_ascii=False),
-                           text=text[:9000] or "not available")
+                           text=text[:9000] or "not available") + extra
     try:
         step("Searching the web (Codex)")
         answer, sources, _ = hunter._call_codex(prompt, True)
         return hunter._parse_json(answer), {s["url"] for s in sources}, ""
     except hunter.CodexUnavailable as error:
+        if extra:
+            raise
         problem = str(error)
     except hunter.LeadHunterError:
         problem = "The web search gave an answer Harvey could not read."
+        if extra:
+            raise FollowupError(problem) from None
     if not text:
         raise FollowupError(f"{problem} The website could not be read either, so there was nothing to search.")
     step("Reading the website with Gemini")
@@ -236,17 +240,18 @@ def _proof(person, asked, pages):
     return ""
 
 
-def search(asked, step=lambda text: None):
-    """Everything found for one company: {"people", "links", "general", "note"}. Writes nothing."""
-    site, note = {}, ""
-    if asked.get("website"):
+def search(asked, step=lambda text: None, extra="", site=None):
+    """Everything found for one company: {"people", "links", "general", "note"}. Writes nothing.
+    `extra` adds questions to the same search and returns the whole answer as "raw"; `site` is a website already read."""
+    site, note = site or {}, ""
+    if asked.get("website") and not site:
         step("Reading the website")
         try:
             site = web_checks.crawl_site(asked["website"])
         except (web_checks.CheckError, ValueError) as error:
             note = f"The website could not be read: {error}"
     pages = site.get("pages") or []
-    answer, seen, warning = _ask(asked, "\n---\n".join(f"{p['url']}\n{p['text'][:2500]}" for p in pages), step)
+    answer, seen, warning = _ask(asked, "\n---\n".join(f"{p['url']}\n{p['text'][:2500]}" for p in pages), step, extra)
     note = " ".join(x for x in (warning, note) if x)
     step("Checking what was found")
     raw = [p for p in answer.get("people") or [] if isinstance(p, dict) and hunter.looks_like_person(p.get("name")) and len(str(p["name"]).split()) > 1][:3]
@@ -284,7 +289,8 @@ def search(asked, step=lambda text: None):
         other = _social_link((answer.get("company") or {}).get(kind), kind, asked["company"], web_checks.domain_of(asked.get("website") or "").split(".")[0])
         if own or other:
             links[kind] = {"url": own or other, "from": "website" if own else "search"}
-    return {"people": people, "links": links, "general": [g["address"] for g in general], "note": note}
+    found = {"people": people, "links": links, "general": [g["address"] for g in general], "note": note}
+    return {**found, "raw": answer, "seen": seen} if extra else found
 
 
 def _published(address, url):

@@ -260,6 +260,11 @@ def _already_emailed(boxes, sending, addresses):
     return None
 
 
+def _score_gate(lead):
+    from app.services import lead_scoring_line
+    lead_scoring_line.refuse_low(lead["id"], _lead_addresses(lead))
+
+
 def send(draft_id, mailbox_id):
     """Send one first email now. Every check is made again here, whatever the page showed."""
     draft = _get(draft_id)
@@ -281,6 +286,7 @@ def send(draft_id, mailbox_id):
         raise FollowupError(f"{draft['to_email']} is no longer on this lead. Choose the address again.")
     if any(fu._suppressed(a) for a in addresses):
         raise FollowupError("This lead is on the do-not-contact list.")
+    _score_gate(lead)
     if lead["first_sent_at"] or lead["state"] in ("replied", "stopped"):
         raise FollowupError("This lead was already emailed, replied or was stopped.")
     for other in fu._mailbox_rows(fu.ALL):
@@ -508,6 +514,7 @@ def write_draft(lead_id, website):
         raise FollowupError("This lead has no email address yet.")
     if lead["first_sent_at"]:
         raise FollowupError("This lead was already emailed.")
+    _score_gate(lead)
     old = fu._db("SELECT status FROM first_emails WHERE lead_id = ?", (lead_id,), "one")
     if old and old["status"] != "draft":
         raise FollowupError("This lead's first email was already sent.")
@@ -520,8 +527,12 @@ def write_draft(lead_id, website):
                         "page_text": research["text"]}, ensure_ascii=False)
     try:
         answer = agent_llm._gemini(WRITER, [{"role": "user", "content": asked}])
-    except agent_llm.BrainError as error:
-        raise FollowupError(f"The website is checked, but the email could not be written: {error}") from None
+    except agent_llm.BrainError as error:                   # Gemini's daily limit is small: the owner's Codex writes instead
+        from app.services import lead_hunter_service as hunter
+        try:
+            answer = hunter._parse_json(hunter._call_codex(f"{WRITER}\n\nThe JSON:\n{asked}", False)[0])
+        except hunter.LeadHunterError as second:
+            raise FollowupError(f"The website is checked, but the email could not be written: {error} {second}") from None
     flat = lambda t: re.sub(r"\W+", " ", str(t or "")).strip().lower()
     known = _numbers(asked)
     honest = lambda t: bool(t) and _numbers(t) <= known and not re.search(r"[{}\[\]<>]", t)

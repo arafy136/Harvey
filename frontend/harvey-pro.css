@@ -654,3 +654,31 @@ html[data-theme="dark"] .ib-badge { color: #0b1120; }
 .dm-actions .button { width: auto; flex: none; margin: 0; }
 #dm-detail a { color: #2563eb; }
 html[data-theme="dark"] #dm-detail a { color: #7db4ff; }
+
+/* Lead scoring */
+.ls-top { display: grid; grid-template-columns: 330px minmax(0, 1fr); gap: 1rem; margin-bottom: 1rem; }
+.ls-drop { display: grid; gap: .3rem; place-content: center; text-align: center; padding: 1.2rem; border: 2px dashed var(--pro-line); border-radius: 12px; cursor: pointer; font-size: .86rem; }
+.ls-drop:hover, .ls-drop.over, .ls-drop:focus-within { border-color: var(--pro-accent); background: var(--pro-accent-soft); }
+.ls-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
+.ls-now { padding: 1rem 1.2rem; display: grid; gap: .8rem; align-content: center; min-width: 0; }
+.ls-now dl { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: .8rem; margin: 0; }
+.ls-now dt { color: var(--pro-muted); font-size: .78rem; }
+.ls-now dd { margin: 0; font-size: 1.35rem; font-weight: 650; color: var(--pro-ink); font-variant-numeric: tabular-nums; }
+.ls-bar { height: 6px; border-radius: 6px; background: var(--pro-inset); overflow: hidden; }
+.ls-bar span { display: block; height: 100%; background: var(--pro-accent); transition: width .4s; }
+.ls-line { display: flex; gap: 1rem; justify-content: space-between; align-items: center; font-size: .88rem; }
+.ls-line p { margin: 0; }
+.ls-line .button { flex: none; width: auto; margin: 0; }
+.ls-score { flex: none; min-width: 2.2rem; text-align: right; font-variant-numeric: tabular-nums; color: var(--pro-muted); }
+.ls-score.good { color: var(--pro-good); }
+.ls-score.big { font-size: 2rem; text-align: left; line-height: 1; }
+#ls-detail .fe-head .button { width: auto; flex: none; margin: 0; }
+.ls-verdict { display: flex; gap: .8rem; align-items: center; margin: 1rem 0 .6rem; }
+.ls-parts { list-style: none; margin: 1rem 0; padding: 0; display: grid; gap: .9rem; }
+.ls-parts div { display: flex; justify-content: space-between; font-size: .88rem; }
+.ls-parts p { margin: .2rem 0 0; font-size: .84rem; color: var(--pro-ink-2); overflow-wrap: anywhere; }
+.ls-parts progress { width: 100%; height: 6px; accent-color: var(--pro-accent); }
+#ls-detail a { color: #2563eb; }
+html[data-theme="dark"] #ls-detail a { color: #7db4ff; }
+@media (max-width: 1000px) { .ls-top { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 600px) { .ls-now dl { grid-template-columns: repeat(2, minmax(0, 1fr)); } .ls-line { flex-wrap: wrap; } }

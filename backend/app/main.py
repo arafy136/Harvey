@@ -21,6 +21,7 @@ from app.api.followups import router as followups_router
 from app.api.decision_makers import router as decision_makers_router
 from app.api.inbox import router as inbox_router
 from app.api.integrations import router as integrations_router
+from app.api.lead_scoring import router as lead_scoring_router
 from app.api.leads import router as leads_router
 from app.api.missions import router as missions_router
 from app.api.onboarding import router as onboarding_router
@@ -30,7 +31,7 @@ from app.api.voice import router as voice_router
 from app.api.focus import router as focus_router
 from app.api.voice_os import router as voice_os_router
 from app.db.schema import initialize_database
-from app.services import followup_service
+from app.services import followup_service, lead_scoring_line
 from app.services.agent_runtime import run_agent_scheduler
 from app.services.agent_service import ensure_builtin_team
 from app.services.operator_agent import recover_interrupted as recover_operator_tasks
@@ -47,6 +48,7 @@ async def lifespan(_: FastAPI):
     ensure_builtin_team()
     recover_operator_tasks()
     recover_lead_hunts()
+    lead_scoring_line.resume()
     autopilot_task = asyncio.create_task(run_due_autopilot_loop())
     agents_task = asyncio.create_task(run_agent_scheduler())
     live_task = asyncio.create_task(followup_service.run_live_watch())    # emails sent from Outlook show up live
@@ -89,6 +91,7 @@ app.include_router(followups_router)
 app.include_router(first_emails_router)
 app.include_router(inbox_router)
 app.include_router(decision_makers_router)
+app.include_router(lead_scoring_router)
 app.include_router(integrations_router)
 app.include_router(leads_router)
 app.include_router(missions_router)

@@ -112,7 +112,8 @@ class AuthenticationTests(unittest.TestCase):
                 "voice_provider_selection",
             } | set(AGENT_TABLES) | set(DESKTOP_TABLES) | set(OPERATOR_TABLES) | set(LEAD_HUNTER_TABLES) | {"harvey_focus", "harvey_voice", "lead_autopilot", "lead_autopilot_seen",
                "followup_settings", "followup_mailboxes", "followup_leads", "followup_activity", "user_prefs", "followup_queue",
-             "first_emails", "inbox_messages", "inbox_state", "decision_makers"},
+             "first_emails", "inbox_messages", "inbox_state", "decision_makers",
+             "scored_leads", "scoring_state"},
         )
 
     def test_password_hashes_are_salted_and_verifiable(self):

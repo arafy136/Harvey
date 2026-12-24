@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
-    <link rel="stylesheet" href="harvey-pro.css?v=19">
+    <link rel="stylesheet" href="harvey-pro.css?v=20">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -71,6 +71,7 @@
               <button class="nav-item" type="button" data-page-nav="home" title="Dashboard"><span class="nav-icon" aria-hidden="true">◧</span><span class="nav-label">Dashboard</span></button>
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon" aria-hidden="true">⊕</span><span class="nav-label">Lead Hunter</span></button>
+              <button class="nav-item" type="button" data-page-nav="lead-scoring" title="Lead scoring"><span class="nav-icon" aria-hidden="true">★</span><span class="nav-label">Lead scoring</span></button>
               <button class="nav-item" type="button" data-page-nav="decision-makers" title="Decision makers"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">Decision makers</span></button>
               <button class="nav-item" type="button" data-page-nav="first-emails" title="First emails"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">First emails</span></button>
               <button class="nav-item" type="button" data-page-nav="inbox" title="Inbox"><span class="nav-icon" aria-hidden="true">⇥</span><span class="nav-label">Inbox</span><b id="ib-badge" class="ib-badge" aria-label="new replies" hidden></b></button>
@@ -1504,6 +1505,30 @@
             <div class="sl-brief-body" id="sl-brief-body"></div>
           </dialog>
         </section>
+        <section id="lead-scoring-page" class="page-view" hidden aria-labelledby="lead-scoring-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">LEAD SCORING</p>
+              <h2 id="lead-scoring-title">Only the best leads get an email.</h2>
+              <p class="muted">Upload the day's leads. Harvey checks each website and email, searches the web for the promising ones, and scores them from 0 to 100. Leads above 80 go into your sheet with a drafted email. You press Send.</p>
+            </div>
+          </header>
+          <p id="ls-message" class="form-message" role="status" hidden></p>
+          <div class="ls-top">
+            <label class="ls-drop" id="ls-drop"><strong>Choose a file, or drop it here</strong><span class="muted">CSV or Excel with the company and its website, up to 5,000 leads</span><input type="file" id="ls-file" accept=".csv,.tsv,.txt,.xlsx"></label>
+            <div class="os-card ls-now"><dl id="ls-numbers"></dl><div class="ls-bar" id="ls-bar" hidden><span></span></div>
+              <div class="ls-line"><p id="ls-state" role="status">Opening…</p><button type="button" class="button quiet" id="ls-toggle" hidden>Stop</button></div></div>
+          </div>
+          <div class="fe-bar">
+            <div class="sl-seg" role="group" aria-label="Show" id="ls-tabs"></div>
+            <label class="sl-field sl-grow">Search <input type="search" id="ls-search" placeholder="Company, email or website" autocomplete="off"></label>
+          </div>
+          <section class="fe-layout">
+            <div class="os-card fe-list-card"><ul id="ls-list" class="fe-list"></ul><small class="muted" id="ls-more"></small></div>
+            <div class="os-card fe-detail" id="ls-detail"></div>
+          </section>
+        </section>
+
         <section id="decision-makers-page" class="page-view" hidden aria-labelledby="decision-makers-title">
           <header class="page-header">
             <div>
@@ -2092,6 +2117,7 @@
     <script src="first-emails.js?v=5" defer></script>
     <script src="inbox.js?v=2" defer></script>
     <script src="decision-makers.js?v=1" defer></script>
+    <script src="lead-scoring.js?v=1" defer></script>
     <script src="settings.js?v=3" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
