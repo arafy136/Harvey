@@ -136,6 +136,10 @@ class ScoringLineTests(unittest.TestCase):
         with self.assertRaisesRegex(fu.FollowupError, "scored 74"):           # one point short
             first.write_draft(lead_id, "https://sunbakery.com")
         draft = first.save_draft(lead_id, "Your website", "Hello there, I looked at your website today.")
+        other = fu._db("SELECT id FROM followup_leads WHERE email = 'old@lead.com'", (), "one")["id"]
+        first.save_draft(other, "Your website", "Hello there, I looked at your website today.")
+        shown = {d["lead_id"]: d["scored"] for d in first.drafts()}            # First emails shows the score; a lead never scored has none
+        self.assertEqual((shown[lead_id]["score"], shown[lead_id]["passed"], len(shown[lead_id]["parts"]), shown[other]), (74, False, 5, None))
         fu._db("INSERT INTO followup_mailboxes (address, sender_name, enabled, imap_host, smtp_host) VALUES ('ray@a.com', 'Ray', 1, 'a', 'a')")
         with mock.patch.object(first, "_signature", return_value={"html": "x", "text": "", "images": []}), mock.patch.object(first.integration_service, "_open_smtp_connection") as smtp, \
              self.assertRaisesRegex(fu.FollowupError, "scored 74"):

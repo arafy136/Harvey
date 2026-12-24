@@ -22,6 +22,8 @@ const feText = (text) => {
 };
 const feCanSend = () => { const box = feBox(); return Boolean(box && box.signature && box.sender_name && box.left_today > 0); };
 
+const feScore = (s, big = "") => s ? `<b class="ls-score${big}${s.passed ? " good" : ""}" title="Lead score: ${s.score} of 100">${s.score}</b>` : "";
+
 function feRows() {
   const q = fe.q.trim().toLowerCase();
   const hit = (...parts) => !q || parts.join(" ").toLowerCase().includes(q);
@@ -53,7 +55,7 @@ function feRenderList() {
   const rows = feRows();
   feEl("pick").hidden = fe.tab !== "draft" || !rows.length;
   if (fe.tab === "missing") {
-    feEl("list").innerHTML = rows.map((l) => `<li class="fe-row"><div class="fe-open"><strong>${escapeHtml(l.company || l.email)}</strong><small class="muted">${escapeHtml(l.email)}${l.website ? "" : " · no website"}</small></div>
+    feEl("list").innerHTML = rows.map((l) => `<li class="fe-row"><div class="fe-open"><strong>${escapeHtml(l.company || l.email)}</strong><small class="muted">${escapeHtml(l.email)}${l.website ? "" : " · no website"}</small></div>${feScore(l.scored)}
       <button type="button" class="button quiet" data-fe-write="${l.lead_id}"${l.website ? "" : ' disabled title="Add this lead\'s website first"'}>Research and write</button></li>`).join("")
       || `<li class="empty-state">${escapeHtml(fe.missingError || (fe.missing ? "Every new lead has a draft." : "Reading your leads…"))}</li>`;
     return;
@@ -63,7 +65,7 @@ function feRenderList() {
     const mark = d.error ? '<span class="os-chip bad">NOT SENT</span>' : d.hold ? '<span class="os-chip bad">HOLD</span>' : d.note && d.status === "draft" ? '<span class="os-chip warn">CHECK</span>' : "";
     const side = d.status === "draft" ? `<input type="checkbox" data-fe-pick="${d.id}" aria-label="Select ${escapeHtml(d.company)}"${fe.picked.has(d.id) ? " checked" : ""}>` : "";
     const when = d.status === "closed" ? "stopped or replied" : d.sent_at ? `${d.status === "emailed" ? "sent from Outlook" : `from ${d.mailbox}`} · ${slShowTime(d.sent_at)}` : d.to_email;
-    return `<li class="fe-row${d.id === fe.open ? " open" : ""}">${side}<button type="button" class="fe-open" data-fe-open="${d.id}"><strong>${escapeHtml(d.company || d.to_email)}</strong><small class="muted">${escapeHtml(when)}</small></button>${mark}</li>`;
+    return `<li class="fe-row${d.id === fe.open ? " open" : ""}">${side}<button type="button" class="fe-open" data-fe-open="${d.id}"><strong>${escapeHtml(d.company || d.to_email)}</strong><small class="muted">${escapeHtml(when)}</small></button>${mark}${feScore(d.scored)}</li>`;
   }).join("") || `<li class="empty-state">${fe.q ? "Nothing matches your search." : fe.tab === "draft" ? "No drafts waiting." : "Nothing sent yet."}</li>`;
   const open = rows.filter((d) => d.status === "draft" && !d.hold);
   feEl("all").checked = open.length > 0 && open.every((d) => fe.picked.has(d.id));
@@ -98,7 +100,11 @@ function feRenderDetail() {
         <div class="lh-row"><button type="submit" class="button primary"${feCanSend() && !fe.busy ? "" : " disabled"}>Send from ${escapeHtml(mine?.address || "…")}</button>
           <button type="button" class="button quiet" data-fe-save>Save changes</button></div>` : ""}
       </form>
-      <aside class="fe-research"><h4>Research</h4>
+      <aside class="fe-research"><h4>Lead score</h4>
+        ${d.scored ? `<p class="fe-score">${feScore(d.scored, " big")} <span class="muted">of 100</span></p>
+        <dl class="fe-parts">${d.scored.parts.map(([label, points, of, why]) => `<div><dt>${escapeHtml(label)} <b>${points} of ${of}</b></dt><dd>${escapeHtml(why)}</dd></div>`).join("")}</dl>`
+        : '<p class="muted">Not scored. This lead did not come through Lead scoring.</p>'}
+        <h4>Research</h4>
         ${r.checked_at ? `<small class="muted">Website checked ${escapeHtml(slShowTime(r.checked_at))}</small>` : ""}
         ${facts ? `<dl>${facts}</dl>` : '<p class="muted">No research saved for this one.</p>'}</aside>
     </div>`;

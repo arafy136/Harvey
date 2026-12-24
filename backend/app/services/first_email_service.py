@@ -133,7 +133,14 @@ def drafts(owner=None):
                     "body": row["body"], "research": research, "note": row["note"], "hold": bool(row["hold"]),
                     "status": status, "error": row["error"], "mailbox": row["mailbox"] or "",
                     "sent_at": row["sent_at"] or (row["first_sent_at"] if status == "emailed" else None)})
-    return out
+    return _with_scores(out, "addresses")
+
+
+def _with_scores(rows, key):
+    """Each lead with its lead-scoring result, or None when it was never scored."""
+    from app.services import lead_scoring_line
+    found = lead_scoring_line.scores([(r["lead_id"], r[key] if isinstance(r[key], list) else [r[key]]) for r in rows])
+    return [{**r, "scored": found.get(r["lead_id"])} for r in rows]
 
 
 def _role(box):
@@ -576,7 +583,7 @@ def without_draft(owner=None):
             pick = lambda pattern: next((v for h, v in values.items() if v and re.search(pattern, h.strip(), re.I)), "")
             out.append({"lead_id": lead["lead_id"], "company": pick(r"^company|business"), "email": lead["emails_found"][0],
                         "website": pick(r"web ?site")})
-    return out
+    return _with_scores(out, "email")
 
 
 def write_for(lead_id, owner=None):

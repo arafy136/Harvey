@@ -558,6 +558,21 @@ def _add(values, email):
     return fu._db("SELECT id FROM followup_leads WHERE email = ?", (email,), "one")["id"]
 
 
+def scores(leads):
+    """{lead_id: {"score", "passed", "parts"}} for [(lead_id, addresses)]; the newest score counts, as in refuse_low. Unscored leads are left out."""
+    by_lead, by_email = {}, {}
+    for row in fu._db("SELECT id, lead_id, email, score FROM scored_leads WHERE status = 'done' ORDER BY id", (), "all"):
+        by_lead[row["lead_id"]] = by_email[row["email"]] = row
+    mark, out = state()["pass_mark"], {}
+    for lead_id, addresses in leads:
+        rows = [r for r in (by_lead.get(lead_id), *(by_email.get(a) for a in addresses)) if r]
+        if rows:
+            row = max(rows, key=lambda r: r["id"])
+            parts = (_row(row["id"])["data"].get("result") or {}).get("parts") or []
+            out[lead_id] = {"score": row["score"], "passed": row["score"] > mark, "parts": [p[:4] for p in parts]}
+    return out
+
+
 def refuse_low(lead_id, addresses):
     """First emails ask this before writing or sending: a scored lead must be above the mark. Unscored leads are the owner's own."""
     marks = ",".join("?" * len(addresses))

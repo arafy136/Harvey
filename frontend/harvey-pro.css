@@ -568,6 +568,10 @@ button.fe-open { cursor: pointer; }
 .fe-research dl { margin: .6rem 0 0; display: grid; gap: .55rem; font-size: .84rem; }
 .fe-research dt { color: var(--pro-muted); font-size: .76rem; }
 .fe-research dd { margin: 0; color: var(--pro-ink); overflow-wrap: anywhere; }
+.fe-score { display: flex; align-items: baseline; gap: .4rem; margin: .5rem 0 0; }
+.fe-research .fe-parts { margin-bottom: 1.2rem; }
+.fe-parts dt { display: flex; justify-content: space-between; gap: .5rem; }
+.fe-parts b { color: var(--pro-ink); font-variant-numeric: tabular-nums; }
 .fe-research .warn dt { color: var(--pro-warn); }
 @media (max-width: 1250px) { .fe-two { grid-template-columns: 1fr; } }
 @media (max-width: 1000px) { .fe-layout { grid-template-columns: 1fr; } .fe-list-card { position: static; } .fe-list { max-height: 46vh; } }
