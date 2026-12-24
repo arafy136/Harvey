@@ -104,7 +104,7 @@ const pageViews = {
 let focusPages = [];
 
 function pageAllowed(page) {
-  if (currentUser?.role === "sales") return ["home", "followups", "first-emails", "inbox", "sheet-leads", "settings"].includes(page);   // sales staff: their own work
+  if (currentUser?.role === "sales") return ["home", "followups", "first-emails", "inbox", "decision-makers", "sheet-leads", "settings"].includes(page);   // sales staff: their own work
   return page === "home" || page === "settings" || !focusPages.length || focusPages.includes(page);      // the Dashboard is always there
 }
 

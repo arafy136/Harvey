@@ -85,7 +85,8 @@ function feRenderDetail() {
   const facts = (r.facts || []).map(([label, value, tone]) => `<div class="${tone === "warn" ? "warn" : ""}"><dt>${escapeHtml(label)}</dt><dd>${escapeHtml(value)}</dd></div>`).join("");
   const mine = feBox();
   box.innerHTML = `
-    <header class="fe-head"><div><h3>${escapeHtml(d.company || d.to_email)}</h3><small class="muted">${escapeHtml(d.name || "No contact name")}${r.site ? ` · ${slLink(r.site, escapeHtml(r.site.replace(/^https?:\/\//, "").replace(/\/$/, "")))}` : ""}</small></div></header>
+    <header class="fe-head"><div><h3>${escapeHtml(d.company || d.to_email)}</h3><small class="muted">${escapeHtml(d.name || "No contact name")}${r.site ? ` · ${slLink(r.site, escapeHtml(r.site.replace(/^https?:\/\//, "").replace(/\/$/, "")))}` : ""}</small></div>
+      ${draft && pageAllowed("decision-makers") ? `<button type="button" class="button quiet" data-dm-lead="lead:${d.lead_id}">Find decision maker</button>` : ""}</header>
     ${d.error ? `<p class="fe-note bad">${escapeHtml(d.error)}</p>` : ""}
     ${d.note && draft ? `<p class="fe-note${d.hold ? " bad" : ""}"><b>${d.hold ? "On hold:" : "Check first:"}</b> ${escapeHtml(d.note)}</p>` : ""}
     <div class="fe-two">

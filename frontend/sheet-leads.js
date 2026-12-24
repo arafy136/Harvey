@@ -414,6 +414,7 @@ function slContactStrip(lead) {
   ];
   if (site && /^https?:\/\//i.test(site)) parts.push(item("🌐", "website", site, site));
   if (post && /^https?:\/\//i.test(post)) parts.push(item("📄", "job post", post, post));
+  if (lead.lead_id && pageAllowed("decision-makers")) parts.push(`<div class="sl-contact"><button type="button" class="sl-copy" data-dm-lead="lead:${lead.lead_id}">Find decision maker</button></div>`);
   if (!lead.emails_found.length && !phones.length) parts.unshift('<div class="sl-contact muted">No email or number saved for this lead yet.</div>');
   return parts.join("");
 }

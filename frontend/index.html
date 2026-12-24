@@ -10,7 +10,7 @@
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
-    <link rel="stylesheet" href="harvey-pro.css?v=18">
+    <link rel="stylesheet" href="harvey-pro.css?v=19">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -71,6 +71,7 @@
               <button class="nav-item" type="button" data-page-nav="home" title="Dashboard"><span class="nav-icon" aria-hidden="true">◧</span><span class="nav-label">Dashboard</span></button>
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon" aria-hidden="true">⌂</span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon" aria-hidden="true">⊕</span><span class="nav-label">Lead Hunter</span></button>
+              <button class="nav-item" type="button" data-page-nav="decision-makers" title="Decision makers"><span class="nav-icon" aria-hidden="true">◎</span><span class="nav-label">Decision makers</span></button>
               <button class="nav-item" type="button" data-page-nav="first-emails" title="First emails"><span class="nav-icon" aria-hidden="true">✉</span><span class="nav-label">First emails</span></button>
               <button class="nav-item" type="button" data-page-nav="inbox" title="Inbox"><span class="nav-icon" aria-hidden="true">⇥</span><span class="nav-label">Inbox</span><b id="ib-badge" class="ib-badge" aria-label="new replies" hidden></b></button>
               <button class="nav-item" type="button" data-page-nav="followups" title="Follow-ups"><span class="nav-icon" aria-hidden="true">↻</span><span class="nav-label">Follow-ups</span></button>
@@ -1503,6 +1504,29 @@
             <div class="sl-brief-body" id="sl-brief-body"></div>
           </dialog>
         </section>
+        <section id="decision-makers-page" class="page-view" hidden aria-labelledby="decision-makers-title">
+          <header class="page-header">
+            <div>
+              <p class="eyebrow">DECISION MAKERS</p>
+              <h2 id="decision-makers-title">Write to the person who decides.</h2>
+              <p class="muted">Harvey reads the company's website, searches the web for its owner, and finds the LinkedIn, Facebook and Instagram pages. You see where each name came from and choose what goes into the lead.</p>
+            </div>
+          </header>
+          <p id="dm-message" class="form-message" role="status" hidden></p>
+          <div class="fe-bar">
+            <div class="sl-seg" role="group" aria-label="Show" id="dm-tabs"></div>
+            <label class="sl-field sl-grow">Search <input type="search" id="dm-search" placeholder="Company, name or email" autocomplete="off"></label>
+          </div>
+          <section class="fe-layout">
+            <div class="os-card fe-list-card">
+              <div class="fe-pick"><label><input type="checkbox" id="dm-all"> <span id="dm-picked">Select all</span></label>
+                <button type="button" class="button primary" id="dm-many" disabled>Find selected</button></div>
+              <ul id="dm-list" class="fe-list"></ul>
+            </div>
+            <div class="os-card fe-detail" id="dm-detail"></div>
+          </section>
+        </section>
+
         <section id="first-emails-page" class="page-view" hidden aria-labelledby="first-emails-title">
           <header class="page-header">
             <div>
@@ -1564,7 +1588,13 @@
           </header>
           <p id="st-message" class="form-message" role="status" hidden></p>
           <section class="st-layout">
-            <ul id="st-boxes" class="st-boxes"></ul>
+            <div class="st-boxes"><ul id="st-boxes" class="st-boxes"></ul>
+              <form id="st-key-form" class="os-card st-box fu-form" data-admin-only>
+                <div class="st-head"><h3>GetProspect</h3><span id="st-key-state" class="os-chip soon">Not connected</span></div>
+                <p class="muted st-facts">Finds a decision maker's own email and mobile. Harvey asks it only when you press the button for one person. Free plan (their December 2026 prices): 50 emails a month and $1 for phones, $0.12 each when found. Get your key at app.getprospect.com, under API. If Novagistics uses the same key, both share one balance.</p>
+                <label>API key <small>Windows Credential Manager keeps it, not Harvey's database.</small><input name="api_key" type="password" minlength="8" maxlength="300" required autocomplete="off"></label>
+                <button type="submit" class="button primary">Check and save key</button>
+              </form></div>
             <form id="st-form" class="os-card fu-form">
               <h3>Connect a mailbox</h3>
               <label>Email address<input name="address" type="email" maxlength="254" required placeholder="you@company.com" autocomplete="off"></label>
@@ -2052,16 +2082,17 @@
             </form>
           </dialog>
     </main>
-    <script src="app.js?v=settings-20261223" defer></script>
+    <script src="app.js?v=makers-20261224" defer></script>
     <script src="agents.js?v=5" defer></script>
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=12" defer></script>
     <script src="followups.js?v=18" defer></script>
-    <script src="sheet-leads.js?v=10" defer></script>
-    <script src="first-emails.js?v=4" defer></script>
+    <script src="sheet-leads.js?v=11" defer></script>
+    <script src="first-emails.js?v=5" defer></script>
     <script src="inbox.js?v=2" defer></script>
-    <script src="settings.js?v=2" defer></script>
+    <script src="decision-makers.js?v=1" defer></script>
+    <script src="settings.js?v=3" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=5" defer></script>
     <script src="brain3d.js?v=5" defer></script>

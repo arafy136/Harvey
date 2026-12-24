@@ -48,6 +48,15 @@ function stRender() {
   }
 }
 async function loadSettings() { st.data = await request("/api/followups/mailboxes"); stRender(); }
+function stKeyState(s) {
+  const chip = document.querySelector("#st-key-state");
+  chip.className = `os-chip ${s.error ? "bad" : s.connected ? "ok" : "soon"}`;
+  chip.textContent = s.error ? "Problem" : !s.connected ? "Not connected" : typeof s.credits === "number" ? `Connected · ${s.credits} emails left` : "Connected";
+}
+async function stLoadKey() {
+  if (currentUser?.role !== "admin") return;
+  try { stKeyState(await request("/api/decision-makers/getprospect")); } catch { stKeyState({ error: true }); }
+}
 
 /* One thing at a time; the form that was open stays open when something goes wrong. */
 async function stDo(waiting, work, said) {
@@ -71,7 +80,17 @@ const stPatch = (id, values) => request(`/api/followups/mailboxes/${id}`, { meth
 document.querySelectorAll('[data-page-nav="settings"]').forEach((button) => button.addEventListener("click", () => {
   stMessage("");
   loadSettings().catch((error) => stMessage(error.message, true));
+  document.querySelector("#st-key-form").hidden = currentUser?.role !== "admin";
+  stLoadKey();
 }));
+
+document.querySelector("#st-key-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const field = e.target.elements.api_key;
+  const api_key = field.value.trim();
+  field.value = "";
+  await stDo("Checking the key with GetProspect…", async () => stKeyState(await request("/api/decision-makers/getprospect", { method: "POST", body: JSON.stringify({ api_key }) })), "The key works and is saved.");
+});
 
 stEl("boxes").addEventListener("click", async (e) => {
   const act = e.target.closest("[data-st-act]")?.dataset.stAct;
