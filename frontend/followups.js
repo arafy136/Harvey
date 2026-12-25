@@ -15,7 +15,7 @@ function fuMessage(text, isError = false) {
 }
 function fuChip(key) {
   const [text, tone] = fuStates[key] || [key, ""];
-  return `<span class="os-chip ${tone}">${escapeHtml(text.toUpperCase())}</span>`;
+  return `<span class="os-chip ${tone}">${escapeHtml(text.charAt(0).toUpperCase() + text.slice(1))}</span>`;
 }
 
 async function loadFollowups() {
@@ -110,7 +110,7 @@ async function openLeadForm(edit = null) {
   fu.native = native;
   document.querySelector("#fu-lead-title").textContent = edit ? (native ? "Edit lead" : `Edit lead · sheet row ${edit.row}`) : native ? "Add a lead" : "Add a lead to your sheet";
   document.querySelector("#fu-lead-save").textContent = edit ? "Save changes" : native ? "Add lead" : "Add to sheet";
-  document.querySelector("#fu-lead-eyebrow").textContent = edit ? "EDIT LEAD" : "NEW LEAD";
+  document.querySelector("#fu-lead-eyebrow").textContent = edit ? "Edit lead" : "New lead";
   document.querySelector("#fu-lead-another").hidden = Boolean(edit);
   const dialog = document.querySelector("#fu-lead-dialog");
   const box = document.querySelector("#fu-lead-fields");

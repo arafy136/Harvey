@@ -9,7 +9,7 @@ const SL_STATES = { ...fuStates, no_email: ["No email yet", "warn"], not_checked
 
 function slChip(key) {
   const [text, tone] = SL_STATES[key] || [key, ""];
-  return `<span class="os-chip ${tone}">${escapeHtml(text.toUpperCase())}</span>`;
+  return `<span class="os-chip ${tone}">${escapeHtml(text.charAt(0).toUpperCase() + text.slice(1))}</span>`;
 }
 
 const slUtc = (t) => new Date(`${String(t).replace(" ", "T")}Z`);
@@ -459,7 +459,7 @@ function slRenderBrief(d) {
   const summary = s ? `
     <div class="sl-brief-summary">
       <div class="sl-brief-headline"><span class="os-chip ${mood[1]}">${mood[0]}</span><p>${escapeHtml(s.headline)}</p></div>
-      ${s.next_step ? `<div class="sl-brief-next"><small>NEXT STEP</small><p>${escapeHtml(s.next_step)}</p></div>` : ""}
+      ${s.next_step ? `<div class="sl-brief-next"><small>Next step</small><p>${escapeHtml(s.next_step)}</p></div>` : ""}
       ${slList("What happened", s.story)}
       <div class="sl-brief-grid">${slList("What they want", s.they_want)}${slList("What we offered", s.we_promised)}</div>
       ${slList("Still open", s.open_questions)}
@@ -743,7 +743,7 @@ function slRenderStats(stats) {
   const box = document.querySelector("#sl-team-stats");
   if (!box) return;
   const people = (stats.people || []);
-  box.innerHTML = people.length ? `<p class="eyebrow">${escapeHtml((stats.month || "").toUpperCase())}</p>
+  box.innerHTML = people.length ? `<p class="eyebrow">${escapeHtml(stats.month || "")}</p>
     <div class="sl-stats-grid">${people.map((p) => `
       <article class="sl-stat-card">
         <header><span class="sl-avatar">${escapeHtml(slInitials(p.name))}</span><div><strong>${escapeHtml(p.name)}${p.role === "admin" ? " (you)" : ""}</strong><small class="muted">${escapeHtml(p.role)}</small></div>

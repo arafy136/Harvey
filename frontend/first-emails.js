@@ -61,7 +61,7 @@ function feRenderList() {
   }
   for (const id of fe.picked) if (feDraft(id)?.status !== "draft") fe.picked.delete(id);
   feEl("list").innerHTML = rows.map((d) => {
-    const mark = d.error ? '<span class="os-chip bad">NOT SENT</span>' : d.hold ? '<span class="os-chip bad">HOLD</span>' : d.note && d.status === "draft" ? '<span class="os-chip warn">CHECK</span>' : "";
+    const mark = d.error ? '<span class="os-chip bad">Not sent</span>' : d.hold ? '<span class="os-chip bad">Hold</span>' : d.note && d.status === "draft" ? '<span class="os-chip warn">Check</span>' : "";
     const side = d.status === "draft" ? `<input type="checkbox" data-fe-pick="${d.id}" aria-label="Select ${escapeHtml(d.company)}"${fe.picked.has(d.id) ? " checked" : ""}>` : "";
     const when = d.status === "closed" ? "stopped or replied" : d.sent_at ? `${d.status === "emailed" ? "sent from Outlook" : `from ${d.mailbox}`} · ${slShowTime(d.sent_at)}` : d.to_email;
     return `<li class="fe-row${d.id === fe.open ? " open" : ""}">${side}<button type="button" class="fe-open" data-fe-open="${d.id}"><strong>${escapeHtml(d.company || d.to_email)}</strong><small class="muted">${escapeHtml(when)}</small></button>${mark}${feScore(d.scored)}</li>`;

@@ -62,15 +62,15 @@ function renderChips(data) {
   const chips = document.querySelector("#os-chips");
   if (!chips) return;
   if (!data) {
-    chips.innerHTML = ccChip("SYSTEM: OFFLINE", "bad");
+    chips.innerHTML = ccChip("System offline", "bad");
     return;
   }
   const s = data.status;
   chips.innerHTML = [
-    ccChip(s.agents_error ? "SYSTEM: NEEDS ATTENTION" : "SYSTEM: ACTIVE", s.agents_error ? "warn" : "ok"),
-    ccChip(`ACTIVE GOALS: ${s.goals_active + s.missions_active}`),
-    ccChip(`AGENTS: ${s.agents_available}/${s.agents_total} READY${s.agents_working ? ` · ${s.agents_working} WORKING` : ""}`),
-    ccChip(`APPROVALS: ${s.approvals_pending}`, s.approvals_pending ? "warn" : ""),
+    ccChip(s.agents_error ? "System needs attention" : "System active", s.agents_error ? "warn" : "ok"),
+    ccChip(`Active goals: ${s.goals_active + s.missions_active}`),
+    ccChip(`Agents: ${s.agents_available}/${s.agents_total} ready${s.agents_working ? ` · ${s.agents_working} working` : ""}`),
+    ccChip(`Approvals: ${s.approvals_pending}`, s.approvals_pending ? "warn" : ""),
   ].join("");
 }
 
@@ -89,7 +89,7 @@ function renderCommandCenter(data) {
   }
 
   document.querySelector("#os-agents-ready").textContent =
-    `SPECIALIST AGENTS (${status.agents_available} OF ${status.agents_total} READY${status.agents_working ? `, ${status.agents_working} WORKING` : ""})`;
+    `Specialist agents (${status.agents_available} of ${status.agents_total} ready${status.agents_working ? `, ${status.agents_working} working` : ""})`;
   const half = Math.ceil(agents.length / 2);
   const left = agents.slice(0, half).map((agent, i) => ccAgentCard(agent, i)).join("");
   const right = agents.slice(half).map((agent, i) => ccAgentCard(agent, i + half)).join("");

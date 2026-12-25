@@ -17,7 +17,7 @@ const lhKinds = {
 function lhMessage(text, isError = false) { showMessage("#lh-message", text, isError); }
 function lhChip(map, key) {
   const [label, tone] = map[key] || [key, ""];
-  return `<span class="os-chip ${tone}">${escapeHtml(String(label).toUpperCase())}</span>`;
+  return `<span class="os-chip ${tone}">${escapeHtml(String(label).charAt(0).toUpperCase() + String(label).slice(1))}</span>`;
 }
 function lhUrl(value) { return /^https?:\/\//i.test(value || "") ? value : ""; }
 function lhLink(url, label) {
