@@ -94,7 +94,7 @@ def create_followup_tables(cursor):
     have = {row[1] for row in cursor.execute("PRAGMA table_info(followup_settings)")}
     if "waits" not in have:
         cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN waits TEXT NOT NULL DEFAULT '{DEFAULT_WAITS}'")
-    for column in ("daily_date", "daily_json", "wish_line", "wish_until"):
+    for column in ("daily_date", "daily_json", "wish_line", "wish_until", "paused_until"):
         if column not in have:
             cursor.execute(f"ALTER TABLE followup_settings ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     if "monthly_target" not in have:
@@ -318,6 +318,25 @@ def end_wish():
     _db("UPDATE followup_settings SET templates = ?, wish_line = '', wish_until = '' WHERE id = 1", (templates,))
 
 
+def pause(until):
+    """Hold every follow-up until the day `until` (YYYY-MM-DD). That morning they start again by themselves."""
+    until = datetime.strptime(until, "%Y-%m-%d").strftime("%Y-%m-%d")
+    _db("UPDATE followup_settings SET enabled = 0, paused_until = ? WHERE id = 1", (until,))
+
+
+def paused():
+    """The moment the pause ends, or None when nothing is paused."""
+    until = _db("SELECT paused_until FROM followup_settings WHERE id = 1", (), "one")["paused_until"]
+    moment = datetime.strptime(until, "%Y-%m-%d").astimezone() if until else None
+    return moment if moment and moment > _now() else None
+
+
+def end_pause():
+    """On its day the pause is over: the agent is on again."""
+    if not paused():
+        _db("UPDATE followup_settings SET enabled = 1, paused_until = '' WHERE id = 1 AND paused_until != ''")
+
+
 def _waits(text):
     try:
         hours = [int(x) for x in str(text or DEFAULT_WAITS).replace(" ", "").split(",") if x]
@@ -366,6 +385,7 @@ def update(values):
         changes["mode"] = values["mode"]
     if values.get("enabled") is not None:
         changes["enabled"] = 1 if values["enabled"] else 0
+        changes["paused_until"] = ""                                  # the owner's own switch ends a pause
     if values.get("sheet_tab") is not None:
         changes["sheet_tab"] = str(values["sheet_tab"]).strip()[:100]
     if values.get("templates") is not None:
@@ -1136,6 +1156,11 @@ def _not_before(lead):
     return away_service.free_from(lead)
 
 
+def _held(lead):
+    """When a follow-up to them may go at the earliest, because everything is paused or they are on holiday; else None."""
+    return max((m for m in (paused(), _not_before(lead)) if m), default=None)
+
+
 def _decide(lead, found, current, counts):
     lead_id = lead["id"]
     if any(_suppressed(a) for a in _addresses(lead)):
@@ -1183,7 +1208,7 @@ def _decide(lead, found, current, counts):
         counts["done"] += 1
         return
     due_at = last["date"] + timedelta(hours=wait_for(current, step))
-    if _now() < max(due_at, _not_before(lead) or due_at):
+    if _now() < max(due_at, _held(lead) or due_at):
         _set_lead(lead_id, state="waiting", **values)
         return
     _set_lead(lead_id, state="due", **values)
@@ -1244,8 +1269,9 @@ def queue(status=None, limit=200, owner=ALL):
     for i in items:
         back = _not_before(i)
         i["away_until"] = i["away_until"] if back else ""
-        if back and i["status"] == "approved":
-            i["goes_out_at"] = next_send_time(now=back.replace(tzinfo=None)).strftime("%Y-%m-%dT%H:%M:%S")
+        held = _held(i)
+        if held and i["status"] == "approved":
+            i["goes_out_at"] = next_send_time(now=held.replace(tzinfo=None)).strftime("%Y-%m-%dT%H:%M:%S")
     return items
 
 
@@ -1260,7 +1286,7 @@ def leads(limit=500, owner=ALL):
         step = max(1, row["sent_count"] or 1)
         back = _not_before(row)
         row["away_until"] = row["away_until"] if back else ""
-        row["next_at"] = _iso(max(last + timedelta(hours=wait_for(current, step)), back or last)) \
+        row["next_at"] = _iso(max(last + timedelta(hours=wait_for(current, step)), _held(row) or last)) \
             if last and row["state"] in ("waiting", "due") else None
         if row["email"].endswith(NO_EMAIL):                 # a Harvey lead still without an address
             row.update(email="", state="no_email")
@@ -2028,9 +2054,12 @@ def send_item(item_id, current=None, quiet=False, any_hour=False):
         return False
     lead = dict(_db("SELECT away_until FROM followup_leads WHERE id = ?", (item["lead_id"],), "one") or {})
     back = _not_before(lead)
-    if back:
+    stop = paused()
+    if back or stop:
         if quiet:
             return False
+        if stop:
+            raise FollowupError(f"All follow-ups are paused. They start again by themselves on {stop:%d %b %Y}.")
         raise FollowupError(f"They are on holiday until {datetime.fromisoformat(lead['away_until']):%d %b %Y}. This follow-up goes out by itself from {back:%d %b}.")
     if not any_hour and not _in_window(current):
         if quiet:
@@ -2885,7 +2914,7 @@ def daily_brief(refresh=False, owner=None):
             "due_today_names": [l["name"] or l["company"] or l["email"] for l in due_today][:12],
             "waiting_followups": waiting_followups, "waiting_agents": waiting_agents,
             "waiting_total": waiting_followups + waiting_agents, "approved_waiting": approved_waiting,
-            "agent_on": settings()["enabled"], "target": today_target(refresh=refresh), "goal": month_goal(refresh=refresh)}
+            "agent_on": settings()["enabled"], "paused_until": settings()["paused_until"], "target": today_target(refresh=refresh), "goal": month_goal(refresh=refresh)}
 
 
 def _staff_daily(refresh, owner):
@@ -2911,14 +2940,14 @@ def _staff_daily(refresh, owner):
     return {**cached, "yesterday_followups": yesterday_followups, "replied_yesterday": replied,
             "due_today": len(due_today), "due_today_names": [l["name"] or l["company"] or l["email"] for l in due_today][:12],
             "waiting_followups": waiting, "waiting_agents": 0, "waiting_total": waiting, "approved_waiting": approved,
-            "agent_on": settings()["enabled"], "target": today_target(refresh=refresh, owner=owner),
+            "agent_on": settings()["enabled"], "paused_until": settings()["paused_until"], "target": today_target(refresh=refresh, owner=owner),
             "goal": month_goal(refresh=refresh, owner=owner)}
 
 
 # ---------------------------------------------------------------- the agent
 
 def _due(current):
-    if not current["enabled"]:
+    if not current["enabled"] and not current["paused_until"]:         # paused: replies are still read, nothing is sent
         return False
     last = _parse(current["last_run_at"])
     return not last or _now() - last >= timedelta(minutes=current["every_minutes"])
@@ -2926,6 +2955,7 @@ def _due(current):
 
 def schedule(force=False, actor_id=None):
     """Give Quill (the outreach writer) the follow-up round when it is due. Returns the task id or None."""
+    end_pause()
     current = settings()
     if not force and not _due(current):
         return None

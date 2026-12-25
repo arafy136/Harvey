@@ -291,7 +291,7 @@ function dailyTiles(d, withGoals = true) {
     tile("Follow-ups due today", d.due_today, (d.due_today_names || []).slice(0, 4).join(", ")) +
     tile("Waiting for your decision", d.waiting_total, `${d.waiting_followups} follow-ups · ${d.waiting_agents} agent requests`) +
     tile("Replies yesterday", d.replied_yesterday) +
-    (d.approved_waiting ? tile("Approved, not sent yet", d.approved_waiting, d.agent_on ? "goes out in sending hours" : "turn the agent on to send") : "");
+    (d.approved_waiting ? tile("Approved, not sent yet", d.approved_waiting, d.paused_until ? `paused until ${fuDay(d.paused_until)}` : d.agent_on ? "goes out in sending hours" : "turn the agent on to send") : "");
 }
 
 async function loadDaily() {
@@ -308,10 +308,12 @@ async function loadDaily() {
   }
 }
 
+const fuDay = (day) => new Date(`${day}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" });
 function renderFollowups() {
   const { settings: s, mailboxes, queue, leads } = fu.data;
   document.querySelector("#fu-state").textContent = s.enabled
-    ? `Follow-ups are on · ${s.mode === "auto" ? "sending automatically" : "each one waits for your approval"}` : "Follow-ups are off";
+    ? `Follow-ups are on · ${s.mode === "auto" ? "sending automatically" : "each one waits for your approval"}`
+    : s.paused_until ? `All follow-ups are paused. They start again by themselves on ${fuDay(s.paused_until)}.` : "Follow-ups are off";
   const admin = currentUser?.role === "admin";
   document.querySelector("#fu-last").textContent = !admin ? "Harvey checks your mailbox by itself; follow-ups for your leads wait here for your click."
     : s.last_run_at ? `Last check ${when(s.last_run_at)}: ${s.last_summary}` : "Not checked yet.";
@@ -337,18 +339,18 @@ function renderFollowups() {
   document.querySelector("#fu-approved-card").hidden = !approved.length;
   document.querySelector("#fu-approved-count").textContent = approved.length ? `${approved.length}` : "";
   if (approved.length) {
-    document.querySelector("#fu-approved-note").textContent = "These were approved but could not go out yet (for example today's limit was reached). Press Send now to try again.";
+    document.querySelector("#fu-approved-note").textContent = s.paused_until ? `They go out by themselves from ${fuDay(s.paused_until)}, inside the sending hours.` : "These were approved but could not go out yet (for example today's limit was reached). Press Send now to try again.";
     view("#fu-approved").html = approved.map((q) => `
       <article class="fu-item fu-approved" data-fu-item="${q.id}">
         <div class="lh-row"><strong>${escapeHtml(q.name || q.company || q.to_email)}</strong><small class="muted">${escapeHtml(q.company || "")} · follow-up ${q.step} · to ${escapeHtml(q.to_all || q.to_email)}${q.cc_all ? ` · cc ${escapeHtml(q.cc_all)}` : ""} · from ${escapeHtml(q.mailbox || "")}</small></div>
         <div class="lh-row"><small>${escapeHtml(q.subject)}</small>
-          ${q.away_until ? `<small class="muted">On holiday. Goes out by itself on ${new Date(q.goes_out_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}.</small>` : `<button type="button" class="button primary" data-fu-now="${q.id}">Send now</button>`}</div>
+          ${q.away_until ? `<small class="muted">On holiday. Goes out by itself on ${new Date(q.goes_out_at).toLocaleDateString(undefined, { day: "numeric", month: "short" })}.</small>` : s.paused_until ? "" : `<button type="button" class="button primary" data-fu-now="${q.id}">Send now</button>`}</div>
       </article>`).join("");
   }
   const failed = queue.filter((q) => q.status === "failed").slice(0, 5);
   if (failed.length) fuMessage(`Could not send: ${failed.map((q) => `${q.to_email} (${q.error})`).join("; ")}`, true);
 
-  const away = (day) => day ? `<br><small class="muted">On holiday until ${new Date(`${day}T00:00`).toLocaleDateString(undefined, { day: "numeric", month: "short" })}</small>` : "";
+  const away = (day) => day ? `<br><small class="muted">On holiday until ${fuDay(day)}</small>` : "";
   view("#fu-leads").html = leads.length ? leads.map((l) => `<tr>
       <td><strong>${escapeHtml(l.name || l.company || l.email)}</strong><br><small>${escapeHtml(l.email || "no email yet")}${l.company ? ` · ${escapeHtml(l.company)}` : ""}</small></td>
       <td><small>${escapeHtml(l.from_name || "")}${l.mailbox ? `<br>${escapeHtml(l.mailbox)}` : ""}</small></td>
@@ -391,8 +393,11 @@ document.querySelectorAll('[data-page-nav="followups"]').forEach((button) => but
   }, 15000);
 }));
 
-document.querySelector("#fu-enabled").addEventListener("change", (event) =>
-  fuDo(() => fuPatch({ enabled: event.target.checked }), event.target.checked ? "Follow-up agent is on." : "Follow-up agent is off."));
+document.querySelector("#fu-enabled").addEventListener("change", (event) => {
+  const until = fu.data?.settings.paused_until;
+  if (event.target.checked && until && !window.confirm(`Follow-ups are paused until ${fuDay(until)}. Start them now instead?`)) { event.target.checked = false; return; }
+  fuDo(() => fuPatch({ enabled: event.target.checked }), event.target.checked ? "Follow-up agent is on." : "Follow-up agent is off.");
+});
 document.querySelector("#fu-mode").addEventListener("change", (event) => {
   if (event.target.value === "auto" && !window.confirm("Send follow-ups automatically, without asking you each time?")) {
     event.target.value = "approve";

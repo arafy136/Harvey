@@ -56,6 +56,28 @@ class AwayTests(unittest.TestCase):
                 fu.run_cycle()
         self.assertEqual(len(base.FakeSmtp.sent), 1)
 
+    def test_a_pause_holds_every_follow_up_and_ends_by_itself(self):
+        fu.run_cycle()
+        item = fu.queue()[0]
+        fu._db("UPDATE followup_queue SET status = 'approved' WHERE id = ?", (item["id"],))
+        day = fu._now().astimezone().date() + timedelta(days=9)
+        fu.pause(day.isoformat())
+        with mock.patch.object(fu, "_in_window", return_value=True):
+            fu.schedule()                                            # the pause is not over: it stays off
+            fu.run_cycle()
+            with self.assertRaisesRegex(ValueError, "All follow-ups are paused"):
+                fu.approve(item["id"])
+            self.assertEqual((base.FakeSmtp.sent, fu.settings()["enabled"]), ([], False))
+            self.assertEqual(fu.queue()[0]["goes_out_at"][:10], day.isoformat())
+            days = [fu._parse(l["next_at"]).astimezone().date() for l in fu.leads() if l["next_at"]]
+            self.assertTrue(days and min(days) >= day)
+            now = fu._now()
+            with mock.patch.object(fu, "_now", side_effect=lambda: now + timedelta(days=9)):
+                fu.schedule()
+                self.assertEqual((fu.settings()["enabled"], fu.settings()["paused_until"]), (True, ""))
+                fu.run_cycle()
+        self.assertEqual(len(base.FakeSmtp.sent), 1)
+
     def test_a_holiday_reply_from_someone_else_holds_nothing(self):
         fu.run_cycle()
         self.holiday(fu.queue()[0], fu._now().date() + timedelta(days=10), "stranger@elsewhere.test")
