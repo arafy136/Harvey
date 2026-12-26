@@ -37,14 +37,15 @@ function mtRender() {
     const stamp = (t) => new Date(t).toISOString().replace(/[-:]|\.\d+/g, "");
     const google = `https://calendar.google.com/calendar/render?${new URLSearchParams({ action: "TEMPLATE", text: `Call with ${who}`, dates: `${stamp(at)}/${stamp(at.getTime() + 30 * 60000)}`, details: m.note })}`;
     return `<li class="mt-row"><time>${at.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</time>
-      <div class="mt-who"><strong>${escapeHtml(who)}</strong><small class="muted">${escapeHtml([m.name !== who && m.name, m.note, m.stage].filter(Boolean).join(" · "))}</small></div>
+      <div class="mt-who"><strong>${escapeHtml(who)}</strong><small class="muted">${escapeHtml([m.name !== who && m.name, m.note, m.stage].filter(Boolean).join(" · "))}</small>${m.event ? `<small>${m.event.booked ? `In Google Calendar${m.event.invited ? ", client invited" : ""}` : "Not confirmed by Google. Press Change and book it again."}${m.event.meet ? ` · ${slLink(m.event.meet, "Meet link")}` : ""}</small>` : ""}</div>
       <div class="dm-actions">${past ? `<button type="button" class="button primary" data-mt-done="${m.lead_id}">It took place</button><button type="button" class="button quiet" data-mt-edit="${m.lead_id}">Move it</button>`
-        : `<button type="button" class="button" data-mt-outlook="${m.lead_id}">Add to Outlook</button><a class="button" href="${escapeHtml(google)}" target="_blank" rel="noopener noreferrer">Google Calendar</a><button type="button" class="button quiet" data-mt-edit="${m.lead_id}">Change</button><button type="button" class="button quiet" data-mt-clear="${m.lead_id}">Cancel</button>`}</div></li>`;
+        : `<button type="button" class="button" data-mt-outlook="${m.lead_id}">Add to Outlook</button>${m.event ? "" : d.calendar.connected ? `<button type="button" class="button" data-mt-edit="${m.lead_id}">Google Calendar</button>` : `<a class="button" href="${escapeHtml(google)}" target="_blank" rel="noopener noreferrer">Google Calendar</a>`}<button type="button" class="button quiet" data-mt-edit="${m.lead_id}">Change</button><button type="button" class="button quiet" data-mt-clear="${m.lead_id}">Cancel</button>`}</div></li>`;
   };
   dlEl("mt-list").innerHTML = Object.entries(days).map(([day, list]) => {
     const late = new Date(day) < new Date(today);
     return `<section class="os-card mt-day${late ? " late" : ""}"><h3>${day === today ? "Today" : new Date(day).toLocaleDateString("en-GB", { weekday: "long", day: "numeric", month: "long" })}${late ? ' <span class="muted">what happened?</span>' : ""}</h3><ul>${list.map(card).join("")}</ul></section>`;
   }).join("") || '<div class="os-card mt-day"><p class="empty-state">No meetings yet. Plan one above, or in a lead\'s own window.</p></div>';
+  mtCalendar();
   if (!dlEl("mt-lead").value) dlEl("mt-lead").innerHTML = dlLeadOptions(d.leads, null, "Choose a lead");
   mtBadge();
 }
@@ -53,6 +54,55 @@ function mtBadge() {
   dlEl("mt-badge").hidden = !n;
   dlEl("mt-badge").textContent = n;
 }
+/* Google Calendar: free times and booking, once the owner has connected it. */
+const MT_DAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+function mtCalendar() {
+  const c = dl.meetings.calendar, on = c.connected;
+  dlEl("mt-book").hidden = !on;
+  dlEl("mt-save").className = `button${on ? " quiet" : " primary"}`;
+  dlEl("mt-save").textContent = on ? "Save without Google" : "Save meeting";
+  dlEl("mt-google-state").textContent = on ? `Connected${c.account ? ` · ${c.account}` : ""}` : "Not connected";
+  dlEl("mt-google-state").className = `os-chip ${on ? "ok" : "soon"}`;
+  dlEl("mt-connect").hidden = on;
+  dlEl("mt-hours").hidden = !on;
+  if (!dlEl("mt-days").innerHTML) {
+    dlEl("mt-days").innerHTML = MT_DAYS.map((d, i) => `<label><input type="checkbox" value="${i}"${c.days.includes(i) ? " checked" : ""}> ${d}</label>`).join("");
+    dlEl("mt-from").value = c.from_hour;
+    dlEl("mt-to").value = c.to_hour;
+  }
+  dlEl("mt-left").innerHTML = dl.meetings.left.map((l) => `<p class="fe-note">${escapeHtml(l.who)}: the call on ${escapeHtml(slShowTime(l.start))} is still in your Google Calendar. <button type="button" class="button quiet" data-mt-left="${l.lead_id}">Take it out</button></p>`).join("");
+}
+let mtTurn = 0;
+async function mtFree() {
+  const day = dlEl("mt-at").value.slice(0, 10), box = dlEl("mt-times"), turn = ++mtTurn;
+  if (!dl.meetings?.calendar.connected || !day) { box.innerHTML = ""; return; }
+  box.innerHTML = '<small class="muted">Looking at your calendar…</small>';
+  try {
+    const { times } = await request(`/api/deals/calendar/free?${new URLSearchParams({ day, minutes: dlEl("mt-minutes").value, ...(dlEl("mt-lead").value ? { lead_id: dlEl("mt-lead").value } : {}) })}`);
+    if (turn !== mtTurn) return;
+    const now = dlEl("mt-at").value;
+    box.innerHTML = times.length ? `<small class="muted">You are free at</small>${times.map((t) => { const at = slLocalInput(t.replace("T", " ").replace("Z", "")); return `<button type="button" class="button quiet${at === now ? " on" : ""}" data-mt-time="${at}">${new Date(t).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}</button>`; }).join("")}` : '<small class="muted">No free time on this day, inside your hours for calls.</small>';
+  } catch (error) { if (turn === mtTurn) box.innerHTML = `<small class="muted">${escapeHtml(error.message)}</small>`; }
+}
+for (const id of ["mt-at", "mt-minutes", "mt-lead"]) dlEl(id).addEventListener("change", mtFree);
+dlEl("mt-times").addEventListener("click", (e) => { const at = e.target.closest("[data-mt-time]")?.dataset.mtTime; if (at) { dlEl("mt-at").value = at; dlEl("mt-times").querySelectorAll("button").forEach((b) => b.classList.toggle("on", b.dataset.mtTime === at)); } });
+dlEl("mt-book-go").addEventListener("click", () => {
+  const id = Number(dlEl("mt-lead").value), value = dlEl("mt-at").value, invite = dlEl("mt-invite").checked;
+  if (!id || !value) { dlMessage("meetings", "Choose the lead and the time.", true); return; }
+  dlDo("meetings", async () => {
+    const made = await dlJson("calendar/book", "POST", { lead_id: id, at: new Date(value).toISOString(), minutes: Number(dlEl("mt-minutes").value), invite, note: dlEl("mt-note").value.trim() });
+    dlEl("mt-form").reset();
+    dlEl("mt-times").innerHTML = "";
+    await loadMeetings();
+    return `Booked in Google Calendar.${made.invited ? " Google sent the client an invitation." : " The client was not told: send them the time yourself."}`;
+  });
+});
+dlEl("mt-script").addEventListener("click", () => dlDo("meetings", async () => { await navigator.clipboard.writeText((await dlJson("calendar/script", "POST")).script); }, "Script copied. Paste it into the new Google project."));
+dlEl("mt-link-save").addEventListener("click", () => dlDo("meetings", async () => { const c = await dlJson("calendar", "PUT", { url: dlEl("mt-link").value.trim() }); dlEl("mt-link").value = ""; await loadMeetings(); return `Google Calendar is connected${c.account ? `: ${c.account}` : ""}.`; }));
+dlEl("mt-hours-save").addEventListener("click", () => dlDo("meetings", async () => { await dlJson("calendar/hours", "PUT", { from_hour: Number(dlEl("mt-from").value), to_hour: Number(dlEl("mt-to").value), days: [...dlEl("mt-days").querySelectorAll(":checked")].map((x) => Number(x.value)) }); await loadMeetings(); mtFree(); }, "Hours saved."));
+dlEl("mt-disconnect").addEventListener("click", () => dlDo("meetings", async () => { await dlJson("calendar", "DELETE"); await loadMeetings(); }, "Harvey forgot the link. Your events stay in Google Calendar."));
+dlEl("mt-left").addEventListener("click", (e) => { const id = e.target.closest("[data-mt-left]")?.dataset.mtLeft; if (id) dlDo("meetings", async () => { await dlJson(`calendar/book/${id}`, "DELETE"); await loadMeetings(); }, "Taken out of Google Calendar."); });
+
 async function loadMeetings() { dl.meetings = await request("/api/deals/meetings"); mtRender(); }
 const mtSet = (id, at, note) => request(`/api/followups/leads/${id}/meeting`, { method: "PUT", body: JSON.stringify({ at, note }) });
 dlEl("mt-form").addEventListener("submit", (e) => {
@@ -70,8 +120,8 @@ dlEl("mt-list").addEventListener("click", (e) => {
   if (!id) return;
   const m = dl.meetings.meetings.find((x) => x.lead_id === id);
   if ("mtOutlook" in b.dataset) dlDo("meetings", () => dlJson(`meetings/${id}/calendar`, "POST"), "Your calendar opens the meeting. Save it there.");
-  else if ("mtEdit" in b.dataset) { dlEl("mt-lead").value = id; dlEl("mt-at").value = slLocalInput(m.at); dlEl("mt-note").value = m.note; dlEl("mt-at").focus(); }
-  else if ("mtClear" in b.dataset) dlDo("meetings", async () => { await mtSet(id, "", ""); await loadMeetings(); }, "Meeting cancelled here. Tell the client yourself.");
+  else if ("mtEdit" in b.dataset) { dlEl("mt-lead").value = id; dlEl("mt-at").value = slLocalInput(m.at); dlEl("mt-note").value = m.note; if (m.event) dlEl("mt-minutes").value = m.event.minutes; dlEl("mt-at").focus(); mtFree(); }
+  else if ("mtClear" in b.dataset) dlDo("meetings", async () => { if (m.event) await dlJson(`calendar/book/${id}`, "DELETE"); await mtSet(id, "", ""); await loadMeetings(); }, m.event?.invited ? "Cancelled. Google told the client." : "Meeting cancelled here. Tell the client yourself.");
   else if ("mtDone" in b.dataset) dlDo("meetings", async () => { await mtSet(id, "", ""); await loadMeetings(); }, "Noted. Next step: a proposal.");
 });
 
@@ -113,6 +163,7 @@ function prRules() {
     <div class="dl-grid"><label>Largest discount %<input name="max_discount" type="number" min="0" max="100" step="0.5" value="${r.max_discount}"></label><label>Upfront payment %<input name="upfront" type="number" min="0" max="100" value="${r.upfront}"></label><label>Valid for (days)<input name="valid_days" type="number" min="1" max="365" value="${r.valid_days}"></label></div>
     <h4>Your prices</h4><div id="pr-prices">${r.prices.map(prPrice).join("")}</div><button type="button" class="button quiet" data-pr-price>+ Add a service</button>
     <label>Terms on every proposal<textarea name="terms" rows="4" maxlength="4000">${escapeHtml(r.terms)}</textarea></label>
+    <label>How to pay, on every invoice (your bank or PayPal details)<textarea name="pay_to" rows="3" maxlength="2000">${escapeHtml(r.pay_to)}</textarea></label>
     <label>Checklist for a new client (one step per line)<textarea name="checklist" rows="8">${escapeHtml(r.checklist.join("\n"))}</textarea></label>
     <div class="dm-actions"><button class="button primary">Save</button><button type="button" class="button quiet" data-pr-close>Close</button></div></form>`;
 }
@@ -137,7 +188,7 @@ function prDetail() {
     <dl class="pr-sums">${t.off ? row("Subtotal", prMoney(p, t.once)) + row(`Discount (${p.discount}%)`, `-${prMoney(p, t.off)}`) : ""}${t.once ? row("Total", `<b>${prMoney(p, t.total)}</b>`) : ""}${t.monthly ? row("Monthly", prMoney(p, t.monthly)) : ""}${t.upfront ? row(`To start (${p.upfront}%)`, prMoney(p, t.upfront)) : ""}</dl>
     <div class="dm-actions"><button type="button" class="button primary" data-pr-pdf>Make the PDF</button><button type="button" class="button" data-pr-copy>Copy as email text</button>${p.status === "draft" ? '<button type="button" class="button" data-pr-edit>Change</button><button type="button" class="button quiet" data-pr-delete>Delete draft</button>' : '<button type="button" class="button quiet" data-pr-again>Make a copy</button>'}</div>
     ${next.length ? `<div class="pr-next"><p class="muted">Harvey sends nothing. ${p.status === "draft" ? "Send it from your own mailbox, then tell Harvey:" : "What did they say?"}</p><div class="dm-actions">${next.map(([s, label]) => `<button type="button" class="button" data-pr-status="${s}">${label}</button>`).join("")}</div></div>` : ""}
-    ${p.status === "accepted" ? '<p class="fe-note">Won. The project and its checklist are on the Clients page.</p>' : ""}`;
+    ${p.status === "accepted" ? '<p class="fe-note">Won. The project and its checklist are on the Clients page, and its invoice is ready to make on the Invoices page.</p>' : ""}`;
 }
 async function loadProposals() { dl.proposals = await request("/api/deals/proposals"); prRender(); }
 const prRows = (box) => [...box.children].map((row) => Object.fromEntries([...row.querySelectorAll("[name]")].map((x) => [x.name, x.type === "number" ? Number(x.value) : x.value])));
@@ -149,7 +200,7 @@ dlEl("pr-detail").addEventListener("submit", (e) => {
   const f = Object.fromEntries(new FormData(e.target));
   if (e.target.id === "pr-rules") {
     dlDo("proposals", async () => {
-      await dlJson("rules", "PUT", { business: f.business, contact: f.contact, currency: f.currency, max_discount: Number(f.max_discount), upfront: Number(f.upfront), valid_days: Number(f.valid_days), terms: f.terms, prices: prRows(dlEl("pr-prices")), checklist: f.checklist.split("\n") });
+      await dlJson("rules", "PUT", { business: f.business, contact: f.contact, currency: f.currency, max_discount: Number(f.max_discount), upfront: Number(f.upfront), valid_days: Number(f.valid_days), terms: f.terms, pay_to: f.pay_to, prices: prRows(dlEl("pr-prices")), checklist: f.checklist.split("\n") });
       dl.form = null;
       await loadProposals();
     }, "Prices and rules saved.");
@@ -224,12 +275,13 @@ setInterval(() => { if (token && currentUser?.role === "admin" && !document.hidd
 
 async function dlHome() {
   if (currentUser?.role !== "admin") return;
-  const [found, meetings, offers, clients] = await Promise.all([request("/api/lead-finder"), request("/api/deals/meetings"), request("/api/deals/proposals"), request("/api/deals/clients")]);
+  const [found, meetings, offers, clients, bills] = await Promise.all([request("/api/lead-finder"), request("/api/deals/meetings"), request("/api/deals/proposals"), request("/api/deals/clients"), request("/api/deals/invoices")]);
   dl.meetings = meetings;
   mtBadge();
   const next = meetings.meetings.find((m) => mtTime(m.at) > Date.now()), sent = offers.proposals.filter((p) => p.status === "sent").length, active = clients.clients.filter((c) => c.status !== "complete").length;
   const tiles = [["lead-finder", "Leads found", found.counts.business + found.counts.no_website, found.settings.enabled ? "Harvey searches by itself" : "Automatic search is off"], ["lead-finder", "Asking for work now", found.counts.request, "open requests to answer"],
-    ["meetings", "Meetings", meetings.meetings.filter((m) => mtTime(m.at) > Date.now()).length, next ? `next: ${slShowTime(next.at)}` : "none planned"], ["proposals", "Proposals", sent, "waiting for an answer"], ["clients", "Clients", active, "projects in work"]];
+    ["meetings", "Meetings", meetings.meetings.filter((m) => mtTime(m.at) > Date.now()).length, next ? `next: ${slShowTime(next.at)}` : "none planned"], ["proposals", "Proposals", sent, "waiting for an answer"], ["clients", "Clients", active, "projects in work"],
+    ["invoices", "Invoices", bills.invoices.filter((i) => i.open > 0).length, bills.sums.filter((s) => s.open).map((s) => `${prMoney(s, s.open)} to come`).join(", ") || "nothing open"]];
   dlEl("hm-ways").innerHTML = tiles.filter(([page]) => pageAllowed(page)).map(([page, label, n, note]) => `<button type="button" class="os-card" data-hm-go="${page}"><small>${label}</small><strong>${n.toLocaleString("en-US")}</strong><small class="muted">${escapeHtml(note)}</small></button>`).join("");
 }
 dlEl("hm-ways").addEventListener("click", (e) => { const page = e.target.closest("[data-hm-go]")?.dataset.hmGo; if (page) document.querySelector(`.nav-item[data-page-nav="${page}"]`).click(); });

@@ -370,7 +370,11 @@ def overview(owner=None, q=""):
     items = _conversations(owner)
     if words:
         items = [c for c in items if words in " ".join([c["company"], c["name"], c["address"], *(f"{m['subject']} {m['text']}" for m in c["_messages"])]).lower()]
-    return {"conversations": [_public(c) for c in items], "statuses": [{"key": k, "label": v, "automatic": k in AUTOMATIC} for k, v in STATUSES],
+    from app.services import reply_writer
+    ready = reply_writer.ready(owner)
+    for c in items:
+        c["draft"] = bool(c["needs_reply"] and c["_genuine"] and ready.get(c["key"]) == c["_genuine"]["key"])
+    return {"conversations": [_public(c) for c in items], "auto_drafts": reply_writer.automatic(), "statuses": [{"key": k, "label": v, "automatic": k in AUTOMATIC} for k, v in STATUSES],
             "mailboxes": [b["address"] for b in fu._mailbox_rows(owner)], "problems": LAST["problems"] if owner is None else [],
             "checked_at": LAST["at"] or None}
 
@@ -405,7 +409,8 @@ def open_conversation(owner, key):
     c = _find(owner, key)
     _set_state(owner, key, read_at=fu._iso(fu._now()))
     plan = _reply_plan(owner, c)
-    return {**_public(c), "unread": False, "reply": _public(plan) if plan else None,
+    from app.services import reply_writer
+    return {**_public(c), "unread": False, "reply": {**_public(plan), "draft": reply_writer.draft(owner, key, plan["answers"])} if plan else None,
             "messages": [{k: m[k] for k in ("id", "side", "kind", "subject", "from_name", "from_address", "to", "cc", "files", "at", "text", "mailbox")}
                          for m in c["_messages"]]}
 
@@ -433,6 +438,9 @@ def reply(owner, key, text, answers):
     text = str(text or "").replace("\r\n", "\n").strip()
     if not 2 <= len(text) <= 8000:
         raise FollowupError("Write your reply first (up to 8000 characters).")
+    from app.services import reply_writer
+    if reply_writer.GAP.search(text):
+        raise FollowupError("There is still an [add: ...] in the text. Fill it in or take it out, then send.")
     with SEND_LOCK:
         c = _find(owner, key)
         plan = _reply_plan(owner, c)
@@ -471,6 +479,7 @@ def reply(owner, key, text, answers):
                     problem += " It may still have gone out: check Outlook's Sent folder before trying again."
                 raise FollowupError(problem) from None
         fu._file_in_sent(box, message)
+    reply_writer.forget(owner, key)
     try:
         _copy_box(box)                                      # the reply shows in the conversation at once
     except Exception:

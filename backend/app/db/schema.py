@@ -8,7 +8,11 @@ from app.services.lead_autopilot import create_autopilot_tables
 from app.services.first_email_service import create_first_email_tables
 from app.services.followup_service import create_followup_tables
 from app.services.decision_maker_service import create_decision_maker_tables
+from app.services.calendar_service import create_calendar_tables
 from app.services.deal_service import create_deal_tables
+from app.services.goal_service import create_goal_tables
+from app.services.invoice_service import create_invoice_tables
+from app.services.reply_writer import create_reply_tables
 from app.services.lead_finder import create_finder_tables
 from app.services.lead_scoring_line import create_scoring_tables
 from app.services.inbox_service import create_inbox_tables
@@ -1049,6 +1053,10 @@ def initialize_database():
         create_scoring_tables(cursor)
         create_finder_tables(cursor)
         create_deal_tables(cursor)
+        create_invoice_tables(cursor)
+        create_calendar_tables(cursor)
+        create_reply_tables(cursor)
+        create_goal_tables(cursor)
         connection.commit()
         print("Harvey database tables initialized successfully.")
 

@@ -7,7 +7,7 @@ from fastapi import APIRouter, Query
 from pydantic import Field
 
 from app.api.followups import OUTREACH, Strict, _fail
-from app.services import lead_scoring_line as line
+from app.services import lead_scoring_line as line, score_check
 from app.services.auth_service import SessionPrincipal
 
 router = APIRouter(prefix="/api/lead-scoring", tags=["lead-scoring"])
@@ -29,6 +29,11 @@ def _try(work):
 def overview(tab: str = Query(default="passed", pattern="^(passed|low|working|problem|skipped)$"), q: str = Query(default="", max_length=100),
              principal: SessionPrincipal = OUTREACH):
     return line.overview(tab, q)
+
+
+@router.get("/check")
+def check(principal: SessionPrincipal = OUTREACH):
+    return score_check.check()
 
 
 @router.post("/upload")

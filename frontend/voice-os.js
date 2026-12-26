@@ -113,10 +113,11 @@
   }
 
   // ------------------------------------------------------------------ actions from Harvey
-  function openPage(page, huntId) {
+  function openPage(page, huntId, fill) {
     const button = document.querySelector(`.sidebar [data-page-nav="${page}"], [data-page-nav="${page}"]`);
     if (!button || button.hidden || button.disabled) return;
     button.click();
+    if (fill) window.harveyFill?.(page, fill).catch(() => {});
     if (page === "lead-hunter" && huntId && typeof hunter !== "undefined") {
       hunter.id = huntId;
       if (typeof loadLeadHunter === "function") loadLeadHunter().catch(() => {});
@@ -126,7 +127,7 @@
   function perform(action) {
     if (!action) return;
     if (action.type === "stop") stopSpeaking();
-    if (action.type === "open_page") openPage(action.page, action.hunt_id);
+    if (action.type === "open_page") openPage(action.page, action.hunt_id, action.fill);
     if (action.type === "theme") {
       const dark = document.documentElement.dataset.theme === "dark";
       if ((action.value === "dark") !== dark) document.querySelector(".theme-toggle")?.click();

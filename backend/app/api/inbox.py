@@ -3,8 +3,8 @@
 from fastapi import APIRouter
 from pydantic import Field
 
-from app.api.followups import WORK, Strict, _fail, _who
-from app.services import inbox_service as inbox
+from app.api.followups import OUTREACH, WORK, Strict, _fail, _who
+from app.services import inbox_service as inbox, reply_writer
 from app.services.auth_service import SessionPrincipal
 
 router = APIRouter(prefix="/api/inbox", tags=["inbox"])
@@ -23,6 +23,14 @@ class UpdateIn(KeyIn):
 class ReplyIn(KeyIn):
     text: str = Field(max_length=8000)
     answers: str = Field(max_length=1000)
+
+
+class DraftIn(KeyIn):
+    wish: str = Field(default="", max_length=600)
+
+
+class AutoIn(Strict):
+    on: bool
 
 
 @router.get("")
@@ -63,3 +71,17 @@ def reply(payload: ReplyIn, principal: SessionPrincipal = WORK):
         return inbox.reply(_who(principal), payload.key, payload.text, payload.answers)
     except ValueError as error:
         _fail(error)
+
+
+@router.post("/draft")
+def draft(payload: DraftIn, principal: SessionPrincipal = WORK):
+    """Write an answer for the owner to read. It is never sent from here."""
+    try:
+        return reply_writer.write(_who(principal), payload.key, payload.wish)
+    except ValueError as error:
+        _fail(error)
+
+
+@router.put("/auto-drafts")
+def auto_drafts(payload: AutoIn, principal: SessionPrincipal = OUTREACH):
+    return {"on": reply_writer.automatic(payload.on)}

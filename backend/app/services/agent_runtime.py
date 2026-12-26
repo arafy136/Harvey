@@ -12,6 +12,7 @@ import json
 import re
 import logging
 from datetime import datetime, timezone
+from importlib import import_module
 
 from app.db.database import get_connection
 from app.services import agent_llm
@@ -682,6 +683,11 @@ def run_due_agents():
         lead_finder.schedule()                   # searches in its own thread while today's goal is not reached
     except Exception:
         logger.exception("Lead finder could not schedule")
+    for name in ("reply_writer", "goal_service"):            # drafted answers, and the owner's goals: each in its own thread
+        try:
+            import_module(f"app.services.{name}").schedule()
+        except Exception:
+            logger.exception("%s could not schedule", name)
     try:
         from app.services import followup_service
         followup_service.schedule()              # gives Quill the follow-up round when it is due

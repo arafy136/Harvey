@@ -58,6 +58,8 @@ def create_deal_tables(cursor):
             created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
             updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
+    if "pay_to" not in {row[1] for row in cursor.execute("PRAGMA table_info(price_rules)")}:
+        cursor.execute("ALTER TABLE price_rules ADD COLUMN pay_to TEXT NOT NULL DEFAULT ''")      # how to pay, as the owner wants it on an invoice
     if "lead_id" not in {row[1] for row in cursor.execute("PRAGMA table_info(client_onboardings)")}:
         cursor.execute("ALTER TABLE client_onboardings ADD COLUMN lead_id INTEGER")
     cursor.execute("CREATE UNIQUE INDEX IF NOT EXISTS idx_onboardings_lead ON client_onboardings(lead_id) WHERE lead_id IS NOT NULL")
@@ -83,7 +85,14 @@ def meetings():
     rows = fu._db("""SELECT id, company, name, email, stage, state, next_meeting_at, next_meeting_note FROM followup_leads
                      WHERE next_meeting_at IS NOT NULL AND next_meeting_at != '' ORDER BY next_meeting_at""", (), "all")
     labels = dict(fu.STAGES)
-    return {"meetings": [{"lead_id": r["id"], "company": r["company"], "name": r["name"], "email": r["email"], "at": r["next_meeting_at"], "note": r["next_meeting_note"] or "",
+    from app.services import calendar_service as calendar
+    events = calendar.events()
+    kept = {r["id"]: events.get(r["id"]) for r in rows}
+    known = lambda r: kept[r["id"]] if kept[r["id"]] and calendar._moment(kept[r["id"]]["start"]) == fu._parse(r["next_meeting_at"]) else None
+    names = {lead["id"]: lead["label"] for lead in leads()}
+    left = [{"lead_id": i, "who": names.get(i, "A lead that is gone"), "start": e["start"]} for i, e in events.items()
+            if calendar._moment(e["start"]) > datetime.now(timezone.utc) and not any(r["id"] == i and known(r) for r in rows)]
+    return {"calendar": calendar.status(), "left": left, "meetings": [{"event": known(r), "lead_id": r["id"], "company": r["company"], "name": r["name"], "email": r["email"], "at": r["next_meeting_at"], "note": r["next_meeting_note"] or "",
                           "stage": labels.get(fu.lead_stage(dict(r)), "")} for r in rows], "leads": leads()}
 
 
@@ -149,9 +158,9 @@ def save_rules(values):
         raise FollowupError("Write the currency as three letters, for example USD.")
     if not 1 <= values["valid_days"] <= 365:
         raise FollowupError("A proposal can be valid for 1 to 365 days.")
-    fu._db("""UPDATE price_rules SET business = ?, contact = ?, currency = ?, max_discount = ?, upfront = ?, valid_days = ?, terms = ?, prices = ?, checklist = ? WHERE id = 1""",
+    fu._db("""UPDATE price_rules SET business = ?, contact = ?, currency = ?, max_discount = ?, upfront = ?, valid_days = ?, terms = ?, pay_to = ?, prices = ?, checklist = ? WHERE id = 1""",
            (values["business"].strip()[:80] or "The Nova Tek", values["contact"].strip()[:200], currency, _percent(values["max_discount"], "The largest discount"), _percent(values["upfront"], "The upfront payment"),
-            values["valid_days"], values["terms"].strip()[:4000], json.dumps(prices), "\n".join(" ".join(c.split())[:200] for c in values["checklist"] if c.strip())))
+            values["valid_days"], values["terms"].strip()[:4000], str(values.get("pay_to") or "").strip()[:2000], json.dumps(prices), "\n".join(" ".join(c.split())[:200] for c in values["checklist"] if c.strip())))
     return rules()
 
 
@@ -249,7 +258,7 @@ def delete_proposal(proposal_id):
 
 
 def _amount(item, value):
-    return f"{item['currency']} {value:,.2f}".replace(".00", "")
+    return f"{'-' if value < 0 else ''}{item['currency']} {abs(value):,.2f}".replace(".00", "")
 
 
 def as_text(proposal_id):
@@ -284,18 +293,28 @@ def as_html(proposal_id):
     sums += [("Total", money(t["total"]))] if t["once"] else []
     sums += [("Monthly", money(t["monthly"]))] if t["monthly"] else []
     sums += [(f"To start ({p['upfront']:g}%)", money(t["upfront"]))] if t["upfront"] else []
-    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>{e(p['title'])}</title><style>
-@page {{ size: A4; margin: 20mm 18mm }} * {{ box-sizing: border-box }} body {{ font: 11pt/1.5 "Segoe UI", Arial, sans-serif; color: #1d1d1f; margin: 0 }}
-header {{ display: flex; justify-content: space-between; border-bottom: 2px solid #0a63c9; padding-bottom: 10px }} header b {{ font-size: 14pt }} header div:last-child {{ text-align: right; color: #55555a; font-size: 9.5pt }}
-h1 {{ font-size: 21pt; margin: 26px 0 2px; line-height: 1.2 }} .for {{ color: #55555a; margin: 0 0 20px }} table {{ width: 100%; border-collapse: collapse; margin: 22px 0 }}
-th {{ text-align: left; font-size: 9pt; color: #55555a; border-bottom: 1px solid #c9c9ce; padding: 6px 8px }} td {{ vertical-align: top; padding: 10px 8px; border-bottom: 1px solid #e6e6ea }} tr {{ break-inside: avoid }}
-td p {{ margin: 3px 0 0; color: #55555a; font-size: 10pt }} td small {{ display: block; color: #55555a }} th:not(:first-child), td:not(:first-child) {{ text-align: right; white-space: nowrap }}
-dl {{ margin: 0 0 24px auto; width: 270px; break-inside: avoid }} dl div {{ display: flex; justify-content: space-between; padding: 4px 8px }} dt, dd {{ margin: 0 }} dl .Total {{ font-weight: 700; font-size: 13pt }}
-.terms {{ font-size: 10pt; color: #3a3a3e; break-inside: avoid }}</style>
-<header><div><b>{e(r['business'])}</b></div><div>{e(r['contact'])}</div></header><h1>{e(p['title'])}</h1><p class="for">For {e(p['company'])}{', ' + e(p['person']) if p['person'] else ''}</p>
-{'<p>' + e(p['intro']) + '</p>' if p['intro'] else ''}<table><thead><tr><th>Service</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>{rows}</tbody></table>
+    return page(p["title"], f"For {e(p['company'])}{', ' + e(p['person']) if p['person'] else ''}", r["contact"], p["intro"], rows, sums,
+                f"<p>Valid until {date.fromisoformat(p['valid_until']).strftime('%d %B %Y')}.</p>" + (f'<div class="terms"><b>Terms</b><br>{e(p["terms"])}</div>' if p["terms"] else ""), r["business"])
+
+
+STYLE = """
+@page { size: A4; margin: 20mm 18mm } * { box-sizing: border-box } body { font: 11pt/1.5 "Segoe UI", Arial, sans-serif; color: #1d1d1f; margin: 0 }
+header { display: flex; justify-content: space-between; border-bottom: 2px solid #0a63c9; padding-bottom: 10px } header b { font-size: 14pt } header div:last-child { text-align: right; color: #55555a; font-size: 9.5pt }
+h1 { font-size: 21pt; margin: 26px 0 2px; line-height: 1.2 } .for { color: #55555a; margin: 0 0 20px } table { width: 100%; border-collapse: collapse; margin: 22px 0 }
+th { text-align: left; font-size: 9pt; color: #55555a; border-bottom: 1px solid #c9c9ce; padding: 6px 8px } td { vertical-align: top; padding: 10px 8px; border-bottom: 1px solid #e6e6ea } tr { break-inside: avoid }
+td p { margin: 3px 0 0; color: #55555a; font-size: 10pt } td small { display: block; color: #55555a } th:not(:first-child), td:not(:first-child) { text-align: right; white-space: nowrap }
+dl { margin: 0 0 24px auto; width: 270px; break-inside: avoid } dl div { display: flex; justify-content: space-between; padding: 4px 8px } dt, dd { margin: 0 } dl .Total { font-weight: 700; font-size: 13pt }
+.terms { font-size: 10pt; color: #3a3a3e; break-inside: avoid }"""
+
+
+def page(title, under, contact, intro, rows, sums, after, business):
+    """One printed page: proposals and invoices look the same. `under`, `rows`, `sums` and `after` are already escaped."""
+    e = lambda v: html.escape(str(v)).replace("\n", "<br>")
+    return f"""<!doctype html><html lang="en"><meta charset="utf-8"><title>{e(title)}</title><style>{STYLE}</style>
+<header><div><b>{e(business)}</b></div><div>{e(contact)}</div></header><h1>{e(title)}</h1><p class="for">{under}</p>
+{'<p>' + e(intro) + '</p>' if intro else ''}<table><thead><tr><th>Service</th><th>Qty</th><th>Price</th><th>Amount</th></tr></thead><tbody>{rows}</tbody></table>
 <dl>{''.join(f'<div class="{label.split()[0]}"><dt>{e(label)}</dt><dd>{value}</dd></div>' for label, value in sums)}</dl>
-<p>Valid until {date.fromisoformat(p['valid_until']).strftime('%d %B %Y')}.</p>{'<div class="terms"><b>Terms</b><br>' + e(p['terms']) + '</div>' if p['terms'] else ''}</html>"""
+{after}</html>"""
 
 
 def _edge():
@@ -307,16 +326,19 @@ def _edge():
 
 
 def save_pdf(proposal_id, show=True):
-    """A PDF in Documents\\Harvey proposals, opened for the owner to look at."""
     p = proposal(proposal_id)
-    name = re.sub(r"[^\w -]", "", p["company"]).strip()[:60] or "client"
+    return print_pdf(as_html(proposal_id), f"Proposal {proposal_id} - {p['company']}", show)
+
+
+def print_pdf(text, name, show=True):
+    """A PDF in Documents\\Harvey proposals, opened for the owner to look at."""
     OUT.mkdir(parents=True, exist_ok=True)
-    target = OUT / f"Proposal {proposal_id} - {name}.pdf"
+    target = OUT / f"{re.sub(r'[^\w -]', '', name).strip()[:90]}.pdf"
     with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as folder:
-        page, made = Path(folder) / "proposal.html", Path(folder) / "proposal.pdf"
-        page.write_text(as_html(proposal_id), encoding="utf-8")
+        source, made = Path(folder) / "page.html", Path(folder) / "page.pdf"
+        source.write_text(text, encoding="utf-8")
         try:
-            subprocess.run([str(_edge()), "--headless", "--disable-gpu", "--no-first-run", f"--user-data-dir={folder}/profile", "--no-pdf-header-footer", f"--print-to-pdf={made}", page.as_uri()],
+            subprocess.run([str(_edge()), "--headless", "--disable-gpu", "--no-first-run", f"--user-data-dir={folder}/profile", "--no-pdf-header-footer", f"--print-to-pdf={made}", source.as_uri()],
                            capture_output=True, timeout=60, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
         except (OSError, subprocess.TimeoutExpired):
             pass
@@ -325,7 +347,7 @@ def save_pdf(proposal_id, show=True):
         try:
             target.write_bytes(made.read_bytes())
         except OSError:
-            raise FollowupError("The old PDF of this proposal is open. Close it and try again.") from None
+            raise FollowupError("The old PDF is open. Close it and try again.") from None
     if show:
         _open(target)
     return {"path": str(target)}

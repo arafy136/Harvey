@@ -380,3 +380,28 @@ html[data-theme="dark"] .form-message:not(.error) { border-color: rgba(90, 170, 
 .hm-ways button { display: grid; gap: .15rem; text-align: left; padding: .9rem 1rem; font: inherit; color: var(--pro-ink); cursor: pointer; }
 .hm-ways strong { font-size: 1.6rem; line-height: 1.15; } .hm-ways small { font-size: .76rem; }
 @media (max-width: 800px) { .lf-two { grid-template-columns: minmax(0, 1fr); } .pr-item { grid-template-columns: repeat(2, minmax(0, 1fr)); } .pr-item > label:first-child { grid-column: 1 / -1; } .pr-price { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+
+/* ---------------------------------------------------------------- drafts, calendar, invoices, goals, score check */
+.ib-wish { display: flex; gap: .6rem; width: 100%; } .ib-wish input { flex: 1; min-width: 0; font: inherit; font-size: .88rem; } .ib-wish .button { width: auto; flex: none; margin: 0; }
+.ib-reply .fe-note { margin: 0; width: 100%; background: rgba(0, 113, 227, .09); } .ib-reply .fe-note.warn { background: rgba(255, 149, 0, .14); }
+.ib-auto { display: flex; gap: .5rem; align-items: flex-start; margin-top: .9rem; font-size: .78rem; line-height: 1.35; } .ib-auto input { flex: none; }
+.mt-book { display: grid; gap: .8rem; } .mt-times { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem; } .mt-times small { width: 100%; }
+.mt-times .button { padding: .3rem .7rem; min-height: 0; font-size: .82rem; } #mt-times .button.on { background: #0066cc; border-color: #0066cc; color: #fff; }
+.dl-form .mt-inline, .mt-inline { display: inline-flex; align-items: center; gap: .5rem; font-size: .84rem; } .dl-form .mt-inline select, .mt-inline input[type="number"] { width: auto; }
+.mt-google, .ls-check { padding: 1rem 1.2rem; margin-bottom: 1rem; } .mt-google summary, .ls-check summary, .gl-side summary { cursor: pointer; }
+.mt-google ol { display: grid; gap: .7rem; padding-left: 1.2rem; font-size: .9rem; } .mt-google .button { width: auto; margin: 0; }
+.mt-link { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .5rem; } .mt-link input { flex: 1 1 260px; min-width: 0; } .mt-days { display: flex; flex-wrap: wrap; gap: .3rem .8rem; font-size: .84rem; }
+#mt-left .button { width: auto; margin: 0 0 0 .5rem; } #mt-left .fe-note { margin: 0 0 1rem; }
+.iv-sums { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 1rem; padding: 1rem 1.2rem; margin: 0 0 1rem; } .iv-sums dt { font-size: .76rem; color: var(--pro-muted); } .iv-sums dd { margin: 0; font-size: 1.35rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.iv-ready { padding: 1rem 1.2rem; margin-bottom: 1rem; } .iv-ready h3 { margin: 0 0 .3rem; font-size: 1rem; } .iv-ready ul, .iv-paid, .gl-side ul, .ls-check ul { list-style: none; margin: 0; padding: 0; }
+.iv-ready li, .iv-paid li { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem 1rem; padding: .6rem 0; border-top: 1px solid var(--pro-line); } .iv-paid span { flex: 1; }
+.iv-item { display: grid; grid-template-columns: minmax(0, 2fr) minmax(80px, 1fr) 80px auto; gap: .6rem; margin-bottom: .5rem; } .pr-next h4 { margin: 0 0 .4rem; }
+.gl-form { display: flex; gap: .7rem; padding: 1rem 1.2rem; margin-bottom: 1rem; } .gl-form input { flex: 1; min-width: 0; font: inherit; } .gl-form .button { width: auto; flex: none; margin: 0; }
+.gl-layout { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 1rem; align-items: start; } .gl-goal, .gl-side { padding: 1rem 1.2rem; margin-bottom: 1rem; } .gl-goal h3, .gl-side h3 { margin: 0; font-size: 1.02rem; overflow-wrap: anywhere; }
+.gl-steps { list-style: none; margin: .8rem 0; padding: 0; } .gl-steps > li { display: flex; gap: .8rem; padding: .7rem 0; border-top: 1px solid var(--pro-line); } .gl-steps > li > div { flex: 1; min-width: 0; } .gl-steps small { display: block; margin-top: .2rem; overflow-wrap: anywhere; }
+.gl-steps > li > b { flex: none; width: 1.5rem; height: 1.5rem; display: grid; place-items: center; border-radius: 50%; font-size: .8rem; background: var(--pro-line); } .gl-steps .done > b { background: #1f8a3b; color: #fff; } .gl-steps .stuck > b { background: #b25000; color: #fff; } .gl-steps .working > b { background: #0066cc; color: #fff; }
+.gl-todos { list-style: none; margin: .5rem 0 0; padding: 0; } .gl-todo { display: grid; justify-items: start; gap: .2rem; width: 100%; text-align: left; padding: .6rem .2rem; font: inherit; font-size: .88rem; color: var(--pro-ink); background: none; border: 0; border-top: 1px solid var(--pro-line); cursor: pointer; overflow-wrap: anywhere; } .gl-todo:hover strong { text-decoration: underline; }
+#gl-old-list li { display: grid; gap: .4rem; justify-items: start; padding: .7rem 0; border-top: 1px solid var(--pro-line); font-size: .86rem; overflow-wrap: anywhere; } #gl-old-list .button { width: auto; margin: 0; }
+.ls-check li { display: flex; gap: 1rem; padding: .35rem 0; font-size: .88rem; } .ls-check li span:first-child { flex: 1; }
+@media (max-width: 1100px) { .gl-layout { grid-template-columns: minmax(0, 1fr); } }
+@media (max-width: 640px) { .ib-wish, .gl-form { flex-wrap: wrap; } .iv-item { grid-template-columns: repeat(2, minmax(0, 1fr)); } }

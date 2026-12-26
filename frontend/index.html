@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
     <link rel="stylesheet" href="harvey-pro.css?v=21">
-    <link rel="stylesheet" href="mac.css?v=2">
+    <link rel="stylesheet" href="mac.css?v=3">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -72,6 +72,7 @@
               <button class="nav-item" type="button" data-page-nav="home" title="Dashboard"><span class="nav-icon t-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span><span class="nav-label">Dashboard</span></button>
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon t-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/></svg></span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon t-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/></svg></span><span class="nav-label">Lead Hunter</span></button>
+              <button class="nav-item" type="button" data-page-nav="goals" title="Goals"><span class="nav-icon t-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg></span><span class="nav-label">Goals</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-finder" title="Find leads"><span class="nav-icon t-green" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4.5 4.5M11 8.5v5M8.5 11h5"/></svg></span><span class="nav-label">Find leads</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-scoring" title="Lead scoring"><span class="nav-icon t-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 4 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/></svg></span><span class="nav-label">Lead scoring</span></button>
               <button class="nav-item" type="button" data-page-nav="decision-makers" title="Decision makers"><span class="nav-icon t-purple" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.7"/><path d="M5 19.5c.8-3.6 3.5-5.3 7-5.3s6.2 1.7 7 5.3"/></svg></span><span class="nav-label">Decision makers</span></button>
@@ -81,6 +82,7 @@
               <button class="nav-item" type="button" data-page-nav="sheet-leads" title="Leads"><span class="nav-icon t-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/></svg></span><span class="nav-label">Leads</span></button>
               <button class="nav-item" type="button" data-page-nav="meetings" title="Meetings"><span class="nav-icon t-pink" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></span><span class="nav-label">Meetings</span><b id="mt-badge" class="ib-badge" aria-label="meetings today" hidden></b></button>
               <button class="nav-item" type="button" data-page-nav="proposals" title="Proposals"><span class="nav-icon t-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4M10 12h5M10 15.5h5"/></svg></span><span class="nav-label">Proposals</span></button>
+              <button class="nav-item" type="button" data-page-nav="invoices" title="Invoices"><span class="nav-icon t-green" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="6.5" width="17" height="11" rx="2.5"/><circle cx="12" cy="12" r="2.3"/><path d="M6.8 12h.01M17.2 12h.01"/></svg></span><span class="nav-label">Invoices</span></button>
               <button class="nav-item" type="button" data-page-nav="clients" title="Clients"><span class="nav-icon t-purple" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11.5" rx="2.5"/><path d="M9 8V5.5h6V8M4 13h16"/></svg></span><span class="nav-label">Clients</span></button>
               <button class="nav-item" type="button" data-page-nav="agents" title="AI workforce"><span class="nav-icon t-purple" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V4.5M9.5 13h.01M14.5 13h.01"/></svg></span><span class="nav-label">AI workforce</span></button>
               <button class="nav-item" type="button" data-page-nav="work" title="Goals &amp; tasks"><span class="nav-icon t-green" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><path d="m8.5 12.2 2.5 2.5 4.7-5.2"/></svg></span><span class="nav-label">Goals &amp; tasks</span></button>
@@ -1536,10 +1538,25 @@
 
         <section id="meetings-page" class="page-view" hidden aria-labelledby="meetings-title">
           <header class="page-header"><div><p class="eyebrow">Meetings</p><h2 id="meetings-title">Who you speak to, and when.</h2>
-            <p class="muted">Every meeting planned with a lead, in your own time zone. Harvey invites nobody: you agree the time with the client.</p></div></header>
+            <p class="muted">Every meeting planned with a lead, in your own time zone. Harvey invites nobody unless you tick it.</p></div></header>
           <p id="mt-message" class="form-message" role="status" hidden></p>
-          <form class="os-card dl-form mt-form" id="mt-form"><div class="dl-grid"><label>Lead<select id="mt-lead"></select></label><label>Date and time<input type="datetime-local" id="mt-at"></label><label>Where, and what about<input id="mt-note" maxlength="300" placeholder="Zoom, prices for the new website"></label></div><button class="button primary">Save meeting</button></form>
+          <form class="os-card dl-form mt-form" id="mt-form"><div class="dl-grid"><label>Lead<select id="mt-lead"></select></label><label>Date and time<input type="datetime-local" id="mt-at"></label><label>Where, and what about<input id="mt-note" maxlength="300" placeholder="Zoom, prices for the new website"></label></div>
+            <div id="mt-book" class="mt-book" hidden><div id="mt-times" class="mt-times" aria-live="polite"></div>
+              <div class="dm-actions"><label class="mt-inline">Length <select id="mt-minutes"><option value="15">15 minutes</option><option value="30" selected>30 minutes</option><option value="45">45 minutes</option><option value="60">1 hour</option></select></label>
+                <label class="mt-inline"><input type="checkbox" id="mt-invite"> Google emails the client an invitation</label><button type="button" class="button primary" id="mt-book-go">Book with a Meet link</button></div></div>
+            <button class="button primary" id="mt-save">Save meeting</button></form>
+          <div id="mt-left"></div>
           <div id="mt-list"></div>
+          <details class="os-card mt-google" id="mt-google"><summary><strong>Google Calendar</strong> <span id="mt-google-state" class="os-chip soon">Not connected</span></summary>
+            <div id="mt-connect"><p class="muted">Harvey then shows when you are free and books calls with a Meet link. It sees when you are busy, not what your events are about. No password is needed.</p>
+              <ol><li>Open <a href="https://script.google.com/home/projects/create" target="_blank" rel="noopener noreferrer">a new Google script</a> with the account whose calendar you use.</li>
+                <li><button type="button" class="button quiet" id="mt-script">Copy Harvey's script</button> and paste it over everything there.</li>
+                <li>On the left, press + next to Services, choose Google Calendar API, press Add. Then save.</li>
+                <li>Deploy, New deployment, type Web app. Execute as: Me. Who has access: Anyone. Press Deploy and allow it.</li>
+                <li>Paste the Web app link here: <span class="mt-link"><input id="mt-link" type="url" maxlength="500" placeholder="https://script.google.com/macros/s/…/exec" aria-label="Web app link"><button type="button" class="button primary" id="mt-link-save">Connect</button></span></li></ol>
+              <p class="muted">The link is private: only a request with Harvey's secret key gets an answer. Do not share the script.</p></div>
+            <div id="mt-hours" hidden><p class="muted">Harvey offers times only inside these hours, on this PC's clock.</p><div class="dm-actions"><label class="mt-inline">From <input type="number" id="mt-from" min="0" max="23"></label><label class="mt-inline">to <input type="number" id="mt-to" min="1" max="24"></label><span id="mt-days" class="mt-days"></span>
+              <button type="button" class="button" id="mt-hours-save">Save hours</button><button type="button" class="button quiet" id="mt-disconnect">Disconnect</button></div></div></details>
         </section>
 
         <section id="proposals-page" class="page-view" hidden aria-labelledby="proposals-title">
@@ -1548,6 +1565,26 @@
             <div class="dm-actions"><button type="button" class="button" id="pr-open-rules">Prices and rules</button><button type="button" class="button primary" id="pr-new">New proposal</button></div></header>
           <p id="pr-message" class="form-message" role="status" hidden></p>
           <section class="fe-layout"><div class="os-card fe-list-card"><ul id="pr-list" class="fe-list"></ul></div><div class="os-card fe-detail" id="pr-detail"></div></section>
+        </section>
+
+        <section id="invoices-page" class="page-view" hidden aria-labelledby="invoices-title">
+          <header class="page-header"><div><p class="eyebrow">Invoices</p><h2 id="invoices-title">What is paid, and what is not.</h2>
+            <p class="muted">Harvey makes the invoice and keeps count. You send it, and you write down each payment when it arrives. Harvey never touches your money.</p></div>
+            <button type="button" class="button" id="iv-new">New invoice</button></header>
+          <p id="iv-message" class="form-message" role="status" hidden></p>
+          <dl id="iv-sums" class="os-card iv-sums"></dl>
+          <section class="os-card iv-ready" id="iv-ready-card" hidden><h3>Ready to invoice</h3><ul id="iv-ready"></ul></section>
+          <section class="fe-layout"><div class="os-card fe-list-card"><ul id="iv-list" class="fe-list"></ul></div><div class="os-card fe-detail" id="iv-detail"></div></section>
+        </section>
+
+        <section id="goals-page" class="page-view" hidden aria-labelledby="goals-title">
+          <header class="page-header"><div><p class="eyebrow">Goals</p><h2 id="goals-title">Say what you want. Harvey works on it.</h2>
+            <p class="muted">Harvey makes the steps, does them while it is open, and stops when the goal is reached or it cannot go further. It never sends, bids or pays: that stays with you.</p></div></header>
+          <p id="gl-message" class="form-message" role="status" hidden></p>
+          <form id="gl-form" class="os-card gl-form"><input name="text" maxlength="400" required placeholder="Find 10 restaurants in Austin whose website needs work" aria-label="Your goal"><button class="button primary">Start</button></form>
+          <section class="gl-layout"><div id="gl-list"></div>
+            <div><section class="os-card gl-side"><h3>Do this first</h3><ul id="gl-focus" class="gl-todos"></ul></section>
+              <details class="os-card gl-side" id="gl-old" hidden><summary><strong>Old missions that never finished</strong></summary><ul id="gl-old-list"></ul></details></div></section>
         </section>
 
         <section id="clients-page" class="page-view" hidden aria-labelledby="clients-title">
@@ -1571,6 +1608,7 @@
             <div class="os-card ls-now"><dl id="ls-numbers"></dl><div class="ls-bar" id="ls-bar" hidden><span></span></div>
               <div class="ls-line"><p id="ls-state" role="status">Opening…</p><button type="button" class="button quiet" id="ls-toggle" hidden>Stop</button></div></div>
           </div>
+          <details class="os-card ls-check" id="ls-check"><summary><strong>Does the score work?</strong> <span class="muted">Who was emailed, and who answered</span></summary><p id="ls-check-text">Counting…</p><div class="pr-table"><table id="ls-check-table"></table></div><div id="ls-check-parts"></div></details>
           <div class="fe-bar">
             <div class="sl-seg" role="group" aria-label="Show" id="ls-tabs"></div>
             <label class="sl-field sl-grow">Search <input type="search" id="ls-search" placeholder="Company, email or website" autocomplete="off"></label>
@@ -1645,6 +1683,7 @@
             <nav class="os-card ib-side" id="ib-side" aria-label="Inbox folders">
               <div id="ib-folders"></div><p class="eyebrow">Status</p><div id="ib-statuses"></div>
               <label class="sl-field">Mailbox <select id="ib-box"></select></label>
+              <label class="ib-auto" id="ib-auto-line" hidden><input type="checkbox" id="ib-auto"> Draft an answer to new replies</label>
             </nav>
             <div class="os-card ib-list-card">
               <div class="ib-line"><h3 id="ib-title">Replies</h3><div class="sl-seg" role="group" aria-label="Show" id="ib-only"><button type="button" data-ib-only="all" aria-pressed="true">All</button><button type="button" data-ib-only="unread" aria-pressed="false">Unread</button></div></div>
@@ -2167,15 +2206,17 @@
     <script src="followups.js?v=22" defer></script>
     <script src="sheet-leads.js?v=13" defer></script>
     <script src="first-emails.js?v=8" defer></script>
-    <script src="inbox.js?v=2" defer></script>
+    <script src="inbox.js?v=3" defer></script>
     <script src="decision-makers.js?v=1" defer></script>
-    <script src="lead-scoring.js?v=2" defer></script>
+    <script src="lead-scoring.js?v=3" defer></script>
     <script src="lead-finder.js?v=1" defer></script>
-    <script src="deals.js?v=1" defer></script>
+    <script src="deals.js?v=2" defer></script>
+    <script src="invoices.js?v=1" defer></script>
+    <script src="goals.js?v=1" defer></script>
     <script src="settings.js?v=4" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=6" defer></script>
     <script src="brain3d.js?v=5" defer></script>
-    <script src="voice-os.js?v=4" defer></script>
+    <script src="voice-os.js?v=5" defer></script>
   </body>
 </html>

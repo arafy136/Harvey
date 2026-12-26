@@ -138,3 +138,19 @@ def decide(brain, system, messages):
     if brain == "gemini":
         return _gemini(system, messages)
     raise BrainError("This agent uses built-in rules, not an AI brain.")
+
+
+def ask_json(system, asked):
+    """One question to the owner's cloud AI: Gemini, or their Codex when Gemini's small daily limit is reached. Returns a dict."""
+    from app.services import lead_hunter_service as hunter
+    text = json.dumps(asked, ensure_ascii=False)
+    try:
+        return _gemini(system, [{"role": "user", "content": text}])
+    except BrainError as error:
+        try:
+            answer = hunter._parse_json(hunter._call_codex(f"{system}\n\nThe JSON:\n{text}", False)[0])
+        except hunter.LeadHunterError as second:
+            raise BrainError(f"{error} {second}") from None
+    if not isinstance(answer, dict):
+        raise BrainError("The AI did not return the expected result.")
+    return answer

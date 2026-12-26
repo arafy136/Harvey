@@ -64,6 +64,15 @@ function lsRenderDetail() {
     ${["queued", "checking", "deep", "searching", "saving"].includes(d.status) ? '<p class="muted">The score appears here when the research is done.</p>' : ""}`;
 }
 
+/* Do higher scores really answer more? Counted from who was emailed and who wrote back. */
+async function lsCheck() {
+  const c = await request("/api/lead-scoring/check"), rate = (n, of) => (of ? `${Math.round((n / of) * 1000) / 10}%` : "");
+  document.querySelector("#ls-check-text").textContent = c.verdict + (c.resting ? ` ${c.resting} more leads were emailed in the last five days and do not count yet.` : "");
+  document.querySelector("#ls-check-table").innerHTML = `<thead><tr><th>Score</th><th>Emailed</th><th>Answered</th><th>Interested</th></tr></thead><tbody>${c.groups.map((g) => `<tr><td>${g.label}</td><td>${g.emailed}</td><td>${g.replied} <small class="muted">${rate(g.replied, g.emailed)}</small></td><td>${g.keen} <small class="muted">${rate(g.keen, g.emailed)}</small></td></tr>`).join("")}</tbody>`;
+  document.querySelector("#ls-check-parts").innerHTML = c.parts.length ? `<h4>Average points, of the ones who answered and the ones who did not</h4><ul>${c.parts.map((p) => `<li><span>${escapeHtml(p.name)}</span><b>${p.replied}%</b><span class="muted">${p.silent}%</span></li>`).join("")}</ul>` : "";
+}
+document.querySelector("#ls-check").addEventListener("toggle", (e) => { if (e.target.open) lsCheck().catch((error) => lsMessage(error.message, true)); });
+
 async function loadScoring() {
   const tab = ls.tab, q = ls.q;
   const data = await request(`/api/lead-scoring?tab=${tab}&q=${encodeURIComponent(q)}`);

@@ -168,6 +168,12 @@ def instant(text, user_id=None):
         return {"say": datetime.now().strftime("It's %I:%M %p.").replace(" 0", " "), "action": None}
     if re.fullmatch(r"(?:what(?:'s| is) )?(?:the )?(?:date|day)(?: today| is it today| is it)?|what day is (?:it|today)|aaj kya date hai", low):
         return {"say": datetime.now().strftime("Today is %A, %B %d."), "action": None}
+    from app.services import voice_sales
+    owner = voice_sales.is_owner(user_id)
+    if owner:
+        found = voice_sales.command(clean, _visible)
+        if found:
+            return found
     url = re.search(r"https?://\S+", clean)
     if url and re.search(r"\b(?:research|hunt|check|find|lead)\b", low):
         return _research(url.group(0).rstrip(".,)"), user_id)
@@ -184,13 +190,14 @@ def instant(text, user_id=None):
     goal = re.match(r"(?:new goal|add (?:a )?goal|create (?:a )?goal|goal)[:,]?\s+(.{4,300})$", clean, re.I)
     if goal:
         return _new_goal(goal.group(1).strip(" ."), user_id)
-    for page, words in PAGES.items():
+    pages = {**PAGES, **voice_sales.PAGES} if owner and _visible("inbox") and focus.settings()["visible_pages"] else PAGES
+    for page, words in sorted(pages.items(), key=lambda item: not _visible(item[0])):      # the pages in the menu first
         names = "|".join(re.escape(w) for w in sorted(words, key=len, reverse=True))
         if re.search(rf"\b{OPEN_WORDS}\s+(?:me\s+)?(?:the\s+|my\s+)?(?:{names})(?:\s+page)?\b", low) or \
                 re.fullmatch(rf"(?:{names})(?: page)?", low) or re.search(rf"\b(?:{names})\s+(?:kholo|dikhao)\b", low):
             if not _visible(page):
                 return {"say": f"That page is hidden in focus mode for now.", "action": None}
-            label = words[0].title() if page != "dashboard" else "Mission control"
+            label = "Mission control" if page == "dashboard" else words[0].capitalize()
             return {"say": f"Opening {label}.", "action": {"type": "open_page", "page": page}}
     return None
 
@@ -260,11 +267,15 @@ def _ollama_models():
         return set(), False
 
 
-def _context():
+def _context(owner=False):
     leads = _count("SELECT COUNT(*) FROM lead_hunts")
     ready = _count("SELECT COUNT(*) FROM lead_hunts WHERE status = 'ready'")
     goals = _count("SELECT COUNT(*) FROM agent_goals WHERE status = 'active'")
     now = datetime.now().strftime("%A %d %B %Y, %I:%M %p")
+    from app.services import voice_sales
+    if owner and _visible("inbox") and focus.settings()["visible_pages"]:
+        facts = [voice_sales._answer(word) for word in ("leads", "replies", "meetings", "proposals", "invoices")]
+        return f"Now: {now}. " + " ".join(f["say"] for f in facts if f)
     return (f"Now: {now}. Lead Hunter has {leads} leads ({ready} ready for review). "
             f"{goals} active goals for the AI agents.")
 
@@ -283,7 +294,7 @@ _history = []
 _history_lock = threading.Lock()
 
 
-def _ollama_stream(text, brain):
+def _ollama_stream(text, brain, owner=False):
     if focus.is_off("ollama"):
         raise VoiceError("The local brain (Ollama) is switched off in focus mode.")
     with _history_lock:
@@ -293,7 +304,7 @@ def _ollama_stream(text, brain):
         "options": {"temperature": 0.5, "num_ctx": NUM_CTX, "num_predict": 180},
         # The system prompt never changes, so Ollama reuses its cached prompt and answers sooner.
         "messages": [{"role": "system", "content": SYSTEM}, *history,
-                     {"role": "user", "content": f"[Facts: {_context()}]\n{text[:1000]}"}],
+                     {"role": "user", "content": f"[Facts: {_context(owner)}]\n{text[:1000]}"}],
     }).encode()
     request = urllib.request.Request(f"{OLLAMA_URL}/api/chat", data=body, method="POST",
                                      headers={"Content-Type": "application/json"})
@@ -318,11 +329,11 @@ def _ollama_stream(text, brain):
 SENTENCE_END = re.compile(r"(.+?[.!?])(\s+|$)", re.S)
 
 
-def ask_brain(text, brain=None):
+def ask_brain(text, brain=None, owner=False):
     """Yield the reply sentence by sentence, as soon as each sentence is complete."""
     brain = brain or settings()["brain"]
     buffer, whole = "", ""
-    for piece in _ollama_stream(text, brain):
+    for piece in _ollama_stream(text, brain, owner):
         buffer += piece
         whole += piece
         while True:
@@ -388,7 +399,8 @@ def handle(text, user_id=None, require_wake=False, transcript_meta=None):
         yield {"type": "done", "instant": True}
         return
     try:
-        for sentence in ask_brain(command):
+        from app.services import voice_sales
+        for sentence in ask_brain(command, owner=voice_sales.is_owner(user_id)):
             mark_active()
             yield {"type": "say", "text": sentence}
     except VoiceError as error:

@@ -46,7 +46,7 @@ function ibRenderList() {
       <span class="ib-line"><strong>${escapeHtml(c.company || c.name)}</strong><time>${escapeHtml(slShowTime(c.at))}</time></span>
       <span class="ib-subject">${escapeHtml(c.subject || "(no subject)")}</span>
       <small>${c.last_side === "us" ? "You: " : ""}${escapeHtml(c.preview)}</small>
-      ${c.status || c.needs_reply ? `<span class="ib-chips">${c.status ? `<span class="os-chip ${IB_TONE[c.status] || ""}">${escapeHtml(ibLabel(c.status))}</span>` : ""}${c.needs_reply ? '<span class="os-chip warn">Waiting for you</span>' : ""}</span>` : ""}
+      ${c.status || c.needs_reply ? `<span class="ib-chips">${c.draft ? '<span class="os-chip info">Draft ready</span>' : ""}${c.status ? `<span class="os-chip ${IB_TONE[c.status] || ""}">${escapeHtml(ibLabel(c.status))}</span>` : ""}${c.needs_reply ? '<span class="os-chip warn">Waiting for you</span>' : ""}</span>` : ""}
     </button></li>`).join("") + (rows.length > ib.shown ? '<li><button type="button" class="button quiet" data-ib-more>Show more</button></li>' : "")
     || `<li class="empty-state">${ib.found ? "Nothing matches your search." : !ib.data.mailboxes.length ? "Connect a mailbox on the Settings page first." : !ib.data.checked_at && !ib.data.conversations.length ? "Reading your mailboxes for the first time. This takes a minute or two." : ib.only === "unread" ? "Nothing unread here." : "Nothing here."}</li>`;
 }
@@ -57,6 +57,33 @@ function ibMessageHtml(m, last) {
     <small class="muted">${escapeHtml(m.side === "us" ? `To ${to}` : `${m.from_address} to ${to || m.mailbox}`)}</small>
     <div class="ib-text">${escapeHtml(m.text || "(This email has no text. Open it in Outlook.)")}</div>
     ${m.files.length ? `<small class="muted">Attached: ${escapeHtml(m.files.join(", "))}. Open in Outlook.</small>` : ""}</details>`;
+}
+
+/* Harvey's own draft of the answer: the owner reads it, changes it and presses Send. */
+function ibDraftBar(d) {
+  const draft = d.reply.draft, mine = ib.texts[d.key] !== undefined && ib.texts[d.key] !== draft?.text, off = ib.busy || ib.writing ? " disabled" : "";
+  const said = ib.writing === d.key ? "Harvey is writing. This can take a minute." : draft && !mine ? "Harvey wrote this draft. Read it before you send it." : "";
+  return `${said ? `<p class="fe-note">${said}</p>` : ""}${draft?.missing.length && !mine ? `<p class="fe-note warn">You still need to add: ${escapeHtml(draft.missing.join("; "))}</p>` : ""}
+    <div class="ib-wish"><input name="wish" maxlength="600" placeholder="Tell Harvey what to say (optional)" aria-label="Tell Harvey what to say" value="${escapeHtml(ib.wish || "")}"${off}><button type="button" class="button" data-ib-draft${off}>${draft ? "Write it again" : "Write a draft"}</button></div>`;
+}
+async function ibDraft(key) {
+  if (ib.writing) return;
+  if (ib.texts[key]?.trim() && ib.texts[key] !== ib.detail.reply.draft?.text && !confirm("Harvey's draft replaces what you wrote here. Go on?")) return;
+  ib.writing = key;
+  ibRenderDetail();
+  let said = null;
+  try {
+    const draft = await request("/api/inbox/draft", { method: "POST", body: JSON.stringify({ key, wish: (ib.wish || "").trim() }) });
+    delete ib.texts[key];
+    ib.wish = "";
+    if (ib.detail?.key === key && ib.detail.reply) ib.detail.reply.draft = draft;
+    const row = ib.data.conversations.find((c) => c.key === key);
+    if (row) row.draft = row.needs_reply;
+  } catch (error) { said = error.message; }
+  ib.writing = "";
+  ibRenderList();
+  ibRenderDetail();
+  if (said) ibMessage(said, true);
 }
 
 function ibRenderDetail() {
@@ -75,14 +102,24 @@ function ibRenderDetail() {
     <p class="ib-subject">${escapeHtml(d.subject || "(no subject)")}</p>
     <div class="ib-thread">${d.messages.map((m, i) => ibMessageHtml(m, i >= d.messages.length - 2)).join("")}</div>
     ${r ? `<form id="ib-form" class="ib-reply"><small class="muted">From <b>${escapeHtml(r.mailbox)}</b> to <b>${escapeHtml(r.to)}</b>${r.cc.length ? `, copy to ${escapeHtml(r.cc.join(", "))}` : ""}. ${r.signature ? "The signature is added for you." : "No signature found for this mailbox: only the sender's name is added."}</small>
-      <textarea name="text" maxlength="8000" rows="6" placeholder="Write your reply" aria-label="Your reply"${ib.busy ? " disabled" : ""}>${escapeHtml(ib.texts[d.key] || "")}</textarea>
+      ${ibDraftBar(d)}
+      <textarea name="text" maxlength="8000" rows="${ib.texts[d.key] || r.draft ? 11 : 6}" placeholder="Write your reply" aria-label="Your reply"${ib.busy ? " disabled" : ""}>${escapeHtml(ib.texts[d.key] ?? r.draft?.text ?? "")}</textarea>
       <button type="submit" class="button primary"${ib.busy ? " disabled" : ""}>${ib.busy ? "Sending…" : "Send reply"}</button></form>`
     : `<p class="muted">${d.folder === "sent" ? "No reply yet. The Follow-ups page takes care of this one." : "Nobody has written back here, so there is nothing to reply to."}</p>`}`;
   const thread = box.querySelector(".ib-thread");
   thread.scrollTop = thread.lastElementChild.offsetTop - thread.offsetTop;        // the newest email is in view
 }
 
-function ibRender() { ibRenderSide(); ibRenderList(); }
+function ibRender() {
+  ibRenderSide();
+  ibRenderList();
+  ibEl("auto-line").hidden = currentUser?.role !== "admin";
+  ibEl("auto").checked = Boolean(ib.data.auto_drafts);
+}
+ibEl("auto").addEventListener("change", async (e) => {
+  try { ib.data.auto_drafts = (await request("/api/inbox/auto-drafts", { method: "PUT", body: JSON.stringify({ on: e.target.checked }) })).on; ibMessage(ib.data.auto_drafts ? "Harvey drafts an answer to every new reply. You send it." : "Harvey writes a draft only when you ask."); }
+  catch (error) { e.target.checked = !e.target.checked; ibMessage(error.message, true); }
+});
 
 async function loadInbox() {
   const turn = ++ib.turn;
@@ -108,7 +145,7 @@ function ibBadge(count) {
 }
 
 async function ibOpen(key) {
-  if (ib.open !== key) { ib.open = key; ib.detail = null; ibRenderDetail(); }
+  if (ib.open !== key) { ib.open = key; ib.detail = null; ib.wish = ""; ibRenderDetail(); }
   try {
     const detail = await request("/api/inbox/open", { method: "POST", body: JSON.stringify({ key }) });
     if (ib.open !== key) return;
@@ -176,13 +213,14 @@ ibEl("list").addEventListener("click", async (e) => {
   if (window.innerWidth < 1100) ibEl("detail").scrollIntoView({ block: "start" });
 });
 
-ibEl("detail").addEventListener("input", (e) => { if (e.target.name === "text" && ib.detail) ib.texts[ib.detail.key] = e.target.value; });
+ibEl("detail").addEventListener("input", (e) => { if (e.target.name === "text" && ib.detail) ib.texts[ib.detail.key] = e.target.value; if (e.target.name === "wish") ib.wish = e.target.value; });
 ibEl("detail").addEventListener("change", (e) => {
   if (e.target.id !== "ib-status") return;
   e.target.disabled = true;
   ibUpdate({ status: e.target.value }, ib.detail.lead_id ? "Status saved. The deal board shows it too." : "Status saved.");
 });
 ibEl("detail").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-ib-draft]")) ibDraft(ib.detail.key);
   if (e.target.closest("[data-ib-archive]")) ibUpdate({ archived: !ib.detail.archived }, ib.detail.archived ? "Moved back." : "Archived. A new reply brings it back.");
   if (e.target.closest("[data-ib-unread]")) ibUpdate({ read: false }, "Marked unread.");
   if (e.target.closest("[data-ib-lead]")) {
@@ -194,9 +232,11 @@ ibEl("detail").addEventListener("click", async (e) => {
 ibEl("detail").addEventListener("submit", async (e) => {
   e.preventDefault();
   const d = ib.detail;
-  const text = (ib.texts[d?.key] || "").trim();
+  const text = (ib.texts[d?.key] ?? d?.reply?.draft?.text ?? "").trim();
   if (!d || ib.busy) return;
   if (!text) { ibMessage("Write your reply first.", true); return; }
+  if (/\[add:/i.test(text)) { ibMessage("There is still an [add: ...] in the text. Fill it in or take it out, then send.", true); return; }
+  ib.texts[d.key] = text;
   ib.busy = true;
   ibRenderDetail();
   let said;

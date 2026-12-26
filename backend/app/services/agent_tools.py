@@ -6,6 +6,7 @@ instructions. Owners choose per agent which skills are allowed and which need
 an approval first (dashboard: Agents > Edit).
 """
 
+import imaplib
 import json
 import re
 
@@ -323,7 +324,10 @@ TOOLS["hunt_freelancer_jobs"] = {
 def _run_followups(args, context):
     from app.services import followup_service
     try:
-        return followup_service.run_cycle()
+        try:
+            return followup_service.run_cycle()
+        except imaplib.IMAP4.abort:                          # the mail server hung up in the middle: ask once more
+            return followup_service.run_cycle()
     except followup_service.FollowupError as error:
         raise ToolError(str(error)) from None
 

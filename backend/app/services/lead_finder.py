@@ -447,11 +447,11 @@ def sent_today():
     return fu._db("SELECT COUNT(*) AS n FROM found_leads WHERE status IN ('sent', 'added') AND sent_day = ?", (datetime.now().date().isoformat(),), "one")["n"]
 
 
-def feed(limit, start=True):
-    """Send up to `limit` waiting businesses into scoring. Ones Harvey already has are marked, and do not count."""
-    sent = 0
+def feed(limit, start=True, ids=None):
+    """Send up to `limit` waiting businesses into scoring. Ones Harvey already has are marked, and do not count. `ids`: only these."""
+    sent, only = 0, f" AND id IN ({','.join(map(str, map(int, ids)))})" if ids is not None else ""
     while sent < limit:
-        rows = fu._db("SELECT * FROM found_leads WHERE kind = 'business' AND status = 'waiting' ORDER BY id LIMIT ?", (limit - sent,), "all")
+        rows = fu._db(f"SELECT * FROM found_leads WHERE kind = 'business' AND status = 'waiting'{only} ORDER BY id LIMIT ?", (limit - sent,), "all")
         if not rows:
             break
         asked = [{"company": r["company"], "website": r["website"], "email": r["email"], "phone": r["phone"], "city": r["place"], "niche": r["trade"]} for r in rows]
