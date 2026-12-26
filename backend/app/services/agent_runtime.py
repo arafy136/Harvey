@@ -678,6 +678,11 @@ def run_due_agents():
     except Exception:
         logger.exception("Lead autopilot could not schedule")
     try:
+        from app.services import lead_finder
+        lead_finder.schedule()                   # searches in its own thread while today's goal is not reached
+    except Exception:
+        logger.exception("Lead finder could not schedule")
+    try:
         from app.services import followup_service
         followup_service.schedule()              # gives Quill the follow-up round when it is due
     except Exception:

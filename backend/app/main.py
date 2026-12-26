@@ -13,8 +13,10 @@ from app.api.auth import router as auth_router
 from app.api.browser_capture import router as browser_capture_router
 from app.api.business import router as business_router
 from app.api.dashboard import router as dashboard_router
+from app.api.deals import router as deals_router
 from app.api.desktop import router as desktop_router
 from app.api.operator import router as operator_router
+from app.api.lead_finder import router as lead_finder_router
 from app.api.lead_hunter import router as lead_hunter_router
 from app.api.first_emails import router as first_emails_router
 from app.api.followups import router as followups_router
@@ -92,6 +94,8 @@ app.include_router(first_emails_router)
 app.include_router(inbox_router)
 app.include_router(decision_makers_router)
 app.include_router(lead_scoring_router)
+app.include_router(lead_finder_router)
+app.include_router(deals_router)
 app.include_router(integrations_router)
 app.include_router(leads_router)
 app.include_router(missions_router)

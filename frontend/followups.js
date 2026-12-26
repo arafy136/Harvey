@@ -57,6 +57,7 @@ async function loadHome() {
     request("/api/followups/goal").then(renderGoal),
     loadTarget(),
     loadDaily(),
+    dlHome().catch(() => {}),              // the new steps' tiles must not hide the goal when they fail
   ]);
   return goal;
 }

@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
     <link rel="stylesheet" href="harvey-pro.css?v=21">
-    <link rel="stylesheet" href="mac.css?v=1">
+    <link rel="stylesheet" href="mac.css?v=2">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -72,12 +72,16 @@
               <button class="nav-item" type="button" data-page-nav="home" title="Dashboard"><span class="nav-icon t-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span><span class="nav-label">Dashboard</span></button>
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon t-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/></svg></span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon t-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/></svg></span><span class="nav-label">Lead Hunter</span></button>
+              <button class="nav-item" type="button" data-page-nav="lead-finder" title="Find leads"><span class="nav-icon t-green" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="6"/><path d="m15.5 15.5 4.5 4.5M11 8.5v5M8.5 11h5"/></svg></span><span class="nav-label">Find leads</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-scoring" title="Lead scoring"><span class="nav-icon t-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="m12 4 2.5 5.1 5.6.8-4 4 .9 5.6-5-2.7-5 2.7.9-5.6-4-4 5.6-.8z"/></svg></span><span class="nav-label">Lead scoring</span></button>
               <button class="nav-item" type="button" data-page-nav="decision-makers" title="Decision makers"><span class="nav-icon t-purple" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="8.5" r="3.7"/><path d="M5 19.5c.8-3.6 3.5-5.3 7-5.3s6.2 1.7 7 5.3"/></svg></span><span class="nav-label">Decision makers</span></button>
               <button class="nav-item" type="button" data-page-nav="first-emails" title="First emails"><span class="nav-icon t-sky" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.5 3.5 10.5 13.5"/><path d="M20.5 3.5 14.5 20.5l-4-7-7-4z"/></svg></span><span class="nav-label">First emails</span></button>
               <button class="nav-item" type="button" data-page-nav="inbox" title="Inbox"><span class="nav-icon t-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="3.5" y="5.5" width="17" height="13" rx="2.5"/><path d="m4.5 7.5 7.5 6 7.5-6"/></svg></span><span class="nav-label">Inbox</span><b id="ib-badge" class="ib-badge" aria-label="new replies" hidden></b></button>
               <button class="nav-item" type="button" data-page-nav="followups" title="Follow-ups"><span class="nav-icon t-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M19.5 11.5a7.5 7.5 0 0 0-13.3-4L4 10"/><path d="M4 5v5h5"/><path d="M4.5 12.5a7.5 7.5 0 0 0 13.3 4L20 14"/><path d="M20 19v-5h-5"/></svg></span><span class="nav-label">Follow-ups</span></button>
               <button class="nav-item" type="button" data-page-nav="sheet-leads" title="Leads"><span class="nav-icon t-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M9 6.5h11M9 12h11M9 17.5h11"/><path d="M4.5 6.5h.01M4.5 12h.01M4.5 17.5h.01"/></svg></span><span class="nav-label">Leads</span></button>
+              <button class="nav-item" type="button" data-page-nav="meetings" title="Meetings"><span class="nav-icon t-pink" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="5.5" width="16" height="14" rx="2.5"/><path d="M4 10h16M8.5 3.5v4M15.5 3.5v4"/></svg></span><span class="nav-label">Meetings</span><b id="mt-badge" class="ib-badge" aria-label="meetings today" hidden></b></button>
+              <button class="nav-item" type="button" data-page-nav="proposals" title="Proposals"><span class="nav-icon t-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M7 3.5h7l4 4v13H7z"/><path d="M14 3.5v4h4M10 12h5M10 15.5h5"/></svg></span><span class="nav-label">Proposals</span></button>
+              <button class="nav-item" type="button" data-page-nav="clients" title="Clients"><span class="nav-icon t-purple" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="8" width="16" height="11.5" rx="2.5"/><path d="M9 8V5.5h6V8M4 13h16"/></svg></span><span class="nav-label">Clients</span></button>
               <button class="nav-item" type="button" data-page-nav="agents" title="AI workforce"><span class="nav-icon t-purple" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="5" y="8" width="14" height="11" rx="3"/><path d="M12 8V4.5M9.5 13h.01M14.5 13h.01"/></svg></span><span class="nav-label">AI workforce</span></button>
               <button class="nav-item" type="button" data-page-nav="work" title="Goals &amp; tasks"><span class="nav-icon t-green" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4.5" y="4.5" width="15" height="15" rx="3.5"/><path d="m8.5 12.2 2.5 2.5 4.7-5.2"/></svg></span><span class="nav-label">Goals &amp; tasks</span></button>
               <button class="nav-item" type="button" data-page-nav="operator" title="Operator"><span class="nav-icon t-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M13 3.5 5.5 13.5H12l-1 7 7.5-10H12z"/></svg></span><span class="nav-label">Operator</span></button>
@@ -1418,6 +1422,7 @@
             </div>
           </section>
           <section class="os-card fu-today" id="fu-today" aria-label="Today"></section>
+          <section class="hm-ways" id="hm-ways" aria-label="Your sales, step by step" data-admin-only></section>
         </section>
         <section id="sheet-leads-page" class="page-view" hidden aria-labelledby="sheet-leads-title">
           <header class="page-header">
@@ -1506,6 +1511,52 @@
             <div class="sl-brief-body" id="sl-brief-body"></div>
           </dialog>
         </section>
+        <section id="lead-finder-page" class="page-view" hidden aria-labelledby="lead-finder-title">
+          <header class="page-header"><div><p class="eyebrow">Find leads</p><h2 id="lead-finder-title">Harvey brings the leads.</h2>
+            <p class="muted">Local businesses go straight into scoring, and only the good ones get a drafted email. People who are asking for work like yours right now are listed for you to answer.</p></div></header>
+          <p id="lf-message" class="form-message" role="status" hidden></p>
+          <div class="os-card ls-now lf-now"><dl id="lf-numbers"></dl>
+            <div class="ls-line"><p id="lf-state" role="status">Opening…</p><button type="button" class="button primary" id="lf-run">Search now</button></div>
+            <div class="ls-line lf-auto"><label class="fu-switch"><input type="checkbox" id="lf-auto"> Find leads by itself</label><small class="muted" id="lf-auto-note"></small></div></div>
+          <form class="fe-bar os-card lf-search" id="lf-search-form">
+            <label class="sl-field sl-grow">City <input id="lf-place" list="lf-places" maxlength="80" placeholder="Austin, Texas, USA" autocomplete="off"></label><datalist id="lf-places"></datalist>
+            <label class="sl-field">Kind of business <select id="lf-trade"></select></label><button class="button" id="lf-here">Search this city</button></form>
+          <details class="os-card lf-settings"><summary>Where Harvey looks</summary><form id="lf-settings" class="dl-form">
+            <div class="lf-two"><label>Cities (one per line)<textarea id="lf-set-places" rows="10" maxlength="20000"></textarea></label>
+              <div><fieldset><legend>Kinds of business</legend><div id="lf-set-trades" class="lf-boxes"></div></fieldset><fieldset><legend>Sources</legend><div id="lf-set-sources" class="lf-boxes"></div></fieldset>
+              <label>New businesses into scoring per day, at most<input type="number" id="lf-set-goal" min="1" max="1000"></label></div></div>
+            <p class="muted">Some countries, for example Germany, want a business to agree before you send it a first email. Check that before you add their cities.</p>
+            <div class="dm-actions"><button class="button primary">Save</button></div></form></details>
+          <div class="fe-bar"><div class="sl-seg" role="group" aria-label="Show" id="lf-tabs"></div>
+            <label class="sl-field sl-grow">Search <input type="search" id="lf-search" placeholder="Name, city or kind" autocomplete="off"></label></div>
+          <section class="fe-layout"><div class="os-card fe-list-card"><ul id="lf-list" class="fe-list"></ul><small class="muted" id="lf-more"></small></div>
+            <div class="os-card fe-detail" id="lf-detail"></div></section>
+          <p class="muted lf-credit">Business data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>. Jobs from <a href="https://weworkremotely.com" target="_blank" rel="noopener noreferrer">We Work Remotely</a>. UK notices under the Open Government Licence.</p>
+        </section>
+
+        <section id="meetings-page" class="page-view" hidden aria-labelledby="meetings-title">
+          <header class="page-header"><div><p class="eyebrow">Meetings</p><h2 id="meetings-title">Who you speak to, and when.</h2>
+            <p class="muted">Every meeting planned with a lead, in your own time zone. Harvey invites nobody: you agree the time with the client.</p></div></header>
+          <p id="mt-message" class="form-message" role="status" hidden></p>
+          <form class="os-card dl-form mt-form" id="mt-form"><div class="dl-grid"><label>Lead<select id="mt-lead"></select></label><label>Date and time<input type="datetime-local" id="mt-at"></label><label>Where, and what about<input id="mt-note" maxlength="300" placeholder="Zoom, prices for the new website"></label></div><button class="button primary">Save meeting</button></form>
+          <div id="mt-list"></div>
+        </section>
+
+        <section id="proposals-page" class="page-view" hidden aria-labelledby="proposals-title">
+          <header class="page-header"><div><p class="eyebrow">Proposals</p><h2 id="proposals-title">A clear price, by your rules.</h2>
+            <p class="muted">Harvey does the sums, keeps to your discount limit and makes the PDF. You send it.</p></div>
+            <div class="dm-actions"><button type="button" class="button" id="pr-open-rules">Prices and rules</button><button type="button" class="button primary" id="pr-new">New proposal</button></div></header>
+          <p id="pr-message" class="form-message" role="status" hidden></p>
+          <section class="fe-layout"><div class="os-card fe-list-card"><ul id="pr-list" class="fe-list"></ul></div><div class="os-card fe-detail" id="pr-detail"></div></section>
+        </section>
+
+        <section id="clients-page" class="page-view" hidden aria-labelledby="clients-title">
+          <header class="page-header"><div><p class="eyebrow">Clients</p><h2 id="clients-title">From won to delivered.</h2>
+            <p class="muted">Every won lead gets your checklist, so nothing is forgotten between the first payment and the handover.</p></div></header>
+          <p id="cl-message" class="form-message" role="status" hidden></p>
+          <section class="fe-layout"><div class="os-card fe-list-card"><ul id="cl-list" class="fe-list"></ul></div><div class="os-card fe-detail" id="cl-detail"></div></section>
+        </section>
+
         <section id="lead-scoring-page" class="page-view" hidden aria-labelledby="lead-scoring-title">
           <header class="page-header">
             <div>
@@ -2113,12 +2164,14 @@
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=13" defer></script>
-    <script src="followups.js?v=21" defer></script>
+    <script src="followups.js?v=22" defer></script>
     <script src="sheet-leads.js?v=13" defer></script>
     <script src="first-emails.js?v=8" defer></script>
     <script src="inbox.js?v=2" defer></script>
     <script src="decision-makers.js?v=1" defer></script>
     <script src="lead-scoring.js?v=2" defer></script>
+    <script src="lead-finder.js?v=1" defer></script>
+    <script src="deals.js?v=1" defer></script>
     <script src="settings.js?v=4" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=6" defer></script>

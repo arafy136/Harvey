@@ -26,6 +26,7 @@ from app.services import lead_hunter_service as hunter
 FollowupError = fu.FollowupError
 QUICK_WORKERS, DEEP_WORKERS = 12, 4
 MAX_ROWS, MAX_BYTES = 5000, 10_000_000
+FOUND = "Found by Harvey"                                   # the file name of leads that lead_finder brought
 WORKING = ("queued", "checking", "deep", "searching", "saving")
 
 LOCK, SAVE = threading.Lock(), threading.Lock()
@@ -165,7 +166,14 @@ def _site_of(url):
 
 def upload(name, data):
     """Put a file's leads in line. Ones Harvey already has are left out and shown with the reason."""
-    rows = read_file(name, data)
+    results = add_rows(name, read_file(name, data))
+    skipped = sum(bool(why) for _id, why in results)
+    return {"added": len(results) - skipped, "skipped": skipped}
+
+
+def add_rows(name, rows, start=True, keep_known=True):
+    """Put companies in line; returns [(id, why it was left out)] in the same order. `start` also continues a stopped line;
+    without `keep_known`, ones left out are not listed under Left out."""
     emails, sites = {}, {}
     for lead in fu.all_leads()["leads"]:
         for address in lead["emails_found"]:
@@ -180,7 +188,7 @@ def upload(name, data):
         for known, value in ((emails, row["email"]), (sites, row["domain"])):
             if value:
                 known.setdefault(value, f"Already uploaded on {row['day']}")
-    day, added, skipped = datetime.now().date().isoformat(), 0, 0
+    day, results = datetime.now().date().isoformat(), []
     from app.db.database import get_connection
     connection = get_connection()
     try:
@@ -192,10 +200,12 @@ def upload(name, data):
                 if re.fullmatch(r"y|yes|true|1|x|do not contact", row.get("block", "").strip(), re.I) or any(fu._suppressed(a) for a in found):
                     why = "Marked do not contact"
                 row["emails"] = found[:4]
-                connection.execute("INSERT INTO scored_leads (day, file, company, email, domain, asked, status, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                                   (day, str(name)[:120], row["company"][:160] or site, found[0] if found else "", site,
-                                    json.dumps(row, ensure_ascii=False), "skipped" if why else "queued", why))
-                added, skipped = added + (not why), skipped + bool(why)
+                row_id = None
+                if keep_known or not why:
+                    row_id = connection.execute("INSERT INTO scored_leads (day, file, company, email, domain, asked, status, note) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                                                (day, str(name)[:120], row["company"][:160] or site, found[0] if found else "", site,
+                                                 json.dumps(row, ensure_ascii=False), "skipped" if why else "queued", why)).lastrowid
+                results.append((row_id, why))
                 if not why:
                     for address in found:
                         emails[address] = "Twice in this file"
@@ -203,9 +213,10 @@ def upload(name, data):
                         sites[site] = "Twice in this file"
     finally:
         connection.close()
-    fu._db("UPDATE scoring_state SET stopped = 0")
+    if start:
+        fu._db("UPDATE scoring_state SET stopped = 0")
     wake()
-    return {"added": added, "skipped": skipped}
+    return results
 
 
 # ---------------------------------------------------------------- the score
@@ -333,7 +344,7 @@ def score(asked, look, found=None):
     else:
         parts.append(["Decision maker", 0, PERSON_MAX, "nobody found by name", ""])
     parts.append(["Phone", PHONE_MAX if look["phone_fits"] else 0, PHONE_MAX,
-                  "the number in your file is on their website" if look["phone_fits"] else "the number in your file is not on their website" if asked.get("phone") else "no number in your file", ""])
+                  "the number you have is on their website" if look["phone_fits"] else "the number you have is not on their website" if asked.get("phone") else "no number to compare", ""])
     total = sum(p[1] for p in parts)
     return {"score": min(total, 40) if stop else total, "parts": parts, "stop": stop, "email": mail["address"] if mail and points else ""}
 
@@ -462,14 +473,18 @@ def _work(kind):
 
 def _again(lead_id, back, why):
     """Try once more, then leave it for the owner under Problems."""
-    tries = _row(lead_id)["tries"] + (2 if re.search(r"answered 4\d\d|CERTIFICATE", why) else 1)      # asking such a website again changes nothing
+    row = _row(lead_id)
+    tries = row["tries"] + (2 if re.search(r"answered 4\d\d|CERTIFICATE", why) else 1)      # asking such a website again changes nothing
+    if tries >= 2 and row["file"] == FOUND and back == "queued":     # the map lists many websites that are gone: nothing for the owner to solve
+        _store(lead_id, status="done", score=0, tries=tries, step="", note=f"Its website could not be checked: {why}"[:400])
+        return
     _store(lead_id, status=back if tries < 2 else "problem", tries=tries, step="", note=why[:400])
 
 
 def _quick(row):
     asked = {**row["asked"], "company": row["company"]}
     if not _site_of(asked.get("website", "")):
-        _store(row["id"], status="done", score=0, step="", note="It has no website in your file, so there is nothing to check or write about.")
+        _store(row["id"], status="done", score=0, step="", note="It has no website, so there is nothing to check or write about.")
         return
     _store(row["id"], step="Checking the website and email")
     look = quick_look(asked)
@@ -541,7 +556,8 @@ def promote(row_id):
     _store(row_id, status="done", step="", note=note)
 
 
-def _add(values, email):
+def sheet_values(values):
+    """{"company", "email", ...} under the sheet's own headings."""
     form = fu.sheet_form()
     by_kind = {}
     for what, value in values.items():
@@ -551,6 +567,11 @@ def _add(values, email):
     job = next((f for f in form["fields"] if re.fullmatch(r"job( ?type)?", f["label"], re.I)), None)
     if job and "Website" in job["choices"]:
         by_kind[job["header"]] = "Website"
+    return by_kind
+
+
+def _add(values, email):
+    by_kind = sheet_values(values)
     known = fu._db("SELECT id FROM followup_leads WHERE email = ?", (email,), "one")
     if known:
         return known["id"]                                  # the row was added, but Harvey closed before it noted that
