@@ -113,7 +113,7 @@ class AuthenticationTests(unittest.TestCase):
             } | set(AGENT_TABLES) | set(DESKTOP_TABLES) | set(OPERATOR_TABLES) | set(LEAD_HUNTER_TABLES) | {"harvey_focus", "harvey_voice", "lead_autopilot", "lead_autopilot_seen",
                "followup_settings", "followup_mailboxes", "followup_leads", "followup_activity", "user_prefs", "followup_queue",
              "first_emails", "inbox_messages", "inbox_state", "decision_makers",
-             "scored_leads", "scoring_state", "found_leads", "lead_finder_state", "lead_finder_searches", "lead_finder_places", "price_rules", "proposals", "invoices", "payments", "calendar_state", "calendar_events", "reply_drafts", "reply_state", "goals", "goal_steps"},
+             "scored_leads", "scoring_state", "found_leads", "lead_finder_state", "lead_finder_searches", "lead_finder_places", "price_rules", "proposals", "invoices", "payments", "card_links", "calendar_state", "calendar_events", "reply_drafts", "reply_state", "goals", "goal_steps"},
         )
 
     def test_password_hashes_are_salted_and_verifiable(self):

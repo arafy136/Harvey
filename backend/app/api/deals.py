@@ -7,7 +7,7 @@ from pydantic import Field
 
 from app.api.followups import OUTREACH, Strict
 from app.api.lead_scoring import _try
-from app.services import calendar_service as calendar_, deal_service as deals, invoice_service as invoices, onboarding_service as onboarding
+from app.services import calendar_service as calendar_, card_service as cards, deal_service as deals, invoice_service as invoices, onboarding_service as onboarding
 from app.services.auth_service import SessionPrincipal
 
 router = APIRouter(prefix="/api/deals", tags=["deals"])
@@ -247,3 +247,40 @@ def invoice_text(invoice_id: int, principal: SessionPrincipal = OUTREACH):
 @router.post("/invoices/{invoice_id}/pdf")
 def invoice_pdf(invoice_id: int, principal: SessionPrincipal = OUTREACH):
     return _try(lambda: invoices.save_pdf(invoice_id))
+
+
+# ---------------------------------------------------------------- card links from Payment Studio
+
+class StudioIn(Strict):
+    code: str = Field(max_length=600)
+    notify: str = Field(max_length=200)
+
+
+class CardIn(Strict):
+    email: str = Field(default="", max_length=200)
+
+
+@router.put("/card")
+def card_connect(payload: StudioIn, principal: SessionPrincipal = OUTREACH):
+    return _try(lambda: cards.connect(payload.code, payload.notify))
+
+
+@router.delete("/card")
+def card_disconnect(principal: SessionPrincipal = OUTREACH):
+    return cards.disconnect()
+
+
+@router.post("/card/check")
+def card_check(principal: SessionPrincipal = OUTREACH):
+    return {"changed": _try(cards.check)}
+
+
+@router.post("/invoices/{invoice_id}/card")
+def card_make(invoice_id: int, payload: CardIn, principal: SessionPrincipal = OUTREACH):
+    return _try(lambda: cards.make(invoice_id, payload.email))
+
+
+@router.delete("/invoices/{invoice_id}/card")
+def card_cancel(invoice_id: int, principal: SessionPrincipal = OUTREACH):
+    _try(lambda: cards.close(invoice_id))
+    return _try(lambda: invoices.invoice(invoice_id))

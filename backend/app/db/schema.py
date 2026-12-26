@@ -11,6 +11,7 @@ from app.services.decision_maker_service import create_decision_maker_tables
 from app.services.calendar_service import create_calendar_tables
 from app.services.deal_service import create_deal_tables
 from app.services.goal_service import create_goal_tables
+from app.services.card_service import create_card_tables
 from app.services.invoice_service import create_invoice_tables
 from app.services.reply_writer import create_reply_tables
 from app.services.lead_finder import create_finder_tables
@@ -1054,6 +1055,7 @@ def initialize_database():
         create_finder_tables(cursor)
         create_deal_tables(cursor)
         create_invoice_tables(cursor)
+        create_card_tables(cursor)
         create_calendar_tables(cursor)
         create_reply_tables(cursor)
         create_goal_tables(cursor)

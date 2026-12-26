@@ -683,7 +683,7 @@ def run_due_agents():
         lead_finder.schedule()                   # searches in its own thread while today's goal is not reached
     except Exception:
         logger.exception("Lead finder could not schedule")
-    for name in ("reply_writer", "goal_service"):            # drafted answers, and the owner's goals: each in its own thread
+    for name in ("reply_writer", "goal_service", "card_service"):            # drafted answers, and the owner's goals: each in its own thread
         try:
             import_module(f"app.services.{name}").schedule()
         except Exception:

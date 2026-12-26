@@ -405,3 +405,5 @@ html[data-theme="dark"] .form-message:not(.error) { border-color: rgba(90, 170, 
 .ls-check li { display: flex; gap: 1rem; padding: .35rem 0; font-size: .88rem; } .ls-check li span:first-child { flex: 1; }
 @media (max-width: 1100px) { .gl-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .ib-wish, .gl-form { flex-wrap: wrap; } .iv-item { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.iv-link { overflow-wrap: anywhere; font-size: .88rem; } .iv-card-form { display: flex; flex-wrap: wrap; gap: .6rem; margin-top: .6rem; } .iv-card-form input { flex: 1 1 220px; min-width: 0; font: inherit; font-size: .88rem; } .iv-card-form .button { width: auto; margin: 0; }
+#invoices-page .mt-google { margin-top: 1rem; }

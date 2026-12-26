@@ -1,13 +1,14 @@
 """Invoices and the payments the owner received. Harvey makes the invoice and keeps count; it never takes or moves money.
 
-A payment is written down by the owner after seeing it in their own account.
+A payment is written down by the owner after seeing it in their own account, or by itself when the client pays the card link
+(see card_service).
 """
 
 import html
 import json
 from datetime import date, timedelta
 
-from app.services import deal_service as deals, followup_service as fu
+from app.services import card_service as cards, deal_service as deals, followup_service as fu
 
 FollowupError = fu.FollowupError
 HOW = ["Bank transfer", "PayPal", "Payoneer", "Wise", "Card", "Upwork", "Cash", "Other"]
@@ -44,11 +45,12 @@ def create_invoice_tables(cursor):
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_payments_invoice ON payments(invoice_id)")
 
 
-def _view(row, paid):
+def _view(row, paid, links):
     row = dict(row)
+    row["link"] = links.get(row["id"])
     row["items"], row["payments"] = json.loads(row["items"]), paid.get(row["id"], [])
     row["paid"] = round(sum(p["amount"] for p in row["payments"]), 2)
-    row["open"] = round(row["total"] - row["paid"], 2) if row["status"] == "sent" else 0
+    row["open"] = max(0, round(row["total"] - row["paid"], 2)) if row["status"] == "sent" else 0
     row["state"] = row["status"] if row["status"] != "sent" else "paid" if row["open"] <= 0 else "late" if row["due"] < date.today().isoformat() else "part" if row["paid"] else "sent"
     return row
 
@@ -57,7 +59,8 @@ def _rows(where="1 = 1", args=()):
     paid = {}
     for p in fu._db("SELECT * FROM payments ORDER BY at, id", (), "all"):
         paid.setdefault(p["invoice_id"], []).append(dict(p))
-    return [_view(r, paid) for r in fu._db(f"SELECT * FROM invoices WHERE {where} ORDER BY id DESC LIMIT 1000", args, "all")]
+    links = cards.links()
+    return [_view(r, paid, links) for r in fu._db(f"SELECT * FROM invoices WHERE {where} ORDER BY id DESC LIMIT 1000", args, "all")]
 
 
 def invoice(invoice_id):
@@ -77,7 +80,7 @@ def overview():
     ready = [{"id": p["id"], "company": p["company"], "title": p["title"], "parts": parts(p, rows)} for p in deals.proposals()["proposals"] if p["status"] == "accepted"]
     rules = deals.rules()
     return {"invoices": rows, "sums": [{**s, **{k: round(s[k], 2) for k in ("open", "late", "month")}} for s in sums.values()], "ready": [r for r in ready if r["parts"]],
-            "how": HOW, "currency": rules["currency"], "pay_to": bool(rules["pay_to"]), "leads": deals.leads()}
+            "how": HOW, "card": cards.status(), "currency": rules["currency"], "pay_to": bool(rules["pay_to"]), "leads": deals.leads()}
 
 
 # ---------------------------------------------------------------- making one
@@ -153,6 +156,8 @@ def set_status(invoice_id, status):
         raise FollowupError("That is not possible for this invoice.")
     if item["payments"]:
         raise FollowupError("This invoice has payments. Take those out first if they were a mistake.")
+    if status == "void":
+        cards.close(invoice_id)
     fu._db("UPDATE invoices SET status = ? WHERE id = ?", (status, invoice_id))
     return invoice(invoice_id)
 
@@ -160,6 +165,10 @@ def set_status(invoice_id, status):
 def delete(invoice_id):
     if invoice(invoice_id)["status"] != "draft":
         raise FollowupError("Only a draft can be deleted. Cancel this one instead, so its number stays explained.")
+    cards.close(invoice_id)
+    if invoice(invoice_id)["payments"]:
+        raise FollowupError("The client has just paid this invoice.")
+    fu._db("DELETE FROM card_links WHERE invoice_id = ?", (invoice_id,))
     fu._db("DELETE FROM invoices WHERE id = ?", (invoice_id,))
 
 
@@ -174,6 +183,7 @@ def pay(invoice_id, amount, at, how="", note=""):
             raise FollowupError("A payment cannot be in the future.")
     except (TypeError, ValueError) as error:
         raise error if isinstance(error, FollowupError) else FollowupError("Pick the day the money arrived.") from None
+    cards.close(invoice_id)                                 # its link asks for the old amount: the client must not pay twice
     fu._db("INSERT INTO payments (invoice_id, amount, at, how, note) VALUES (?, ?, ?, ?, ?)", (invoice_id, amount, at, how if how in HOW else "", str(note or "").strip()[:300]))
     done = invoice(invoice_id)
     if done["state"] == "paid":
@@ -181,10 +191,20 @@ def pay(invoice_id, amount, at, how="", note=""):
     return done
 
 
+def card_paid(invoice_id, link_id, amount, at):
+    """The client paid the card link. The same link never counts twice."""
+    fu._db("UPDATE invoices SET status = 'sent' WHERE id = ? AND status = 'draft'", (invoice_id,))
+    fu._db("INSERT OR IGNORE INTO payments (invoice_id, amount, at, how, note, card_link_id) VALUES (?, ?, ?, 'Card', 'Payment Studio', ?)", (invoice_id, amount, at, link_id))
+    done = invoice(invoice_id)
+    if done["state"] == "paid":
+        _tick(done)
+
+
 def unpay(payment_id):
     row = fu._db("SELECT invoice_id FROM payments WHERE id = ?", (payment_id,), "one")
     if not row:
         raise FollowupError("That payment is already gone.")
+    cards.close(row["invoice_id"])
     fu._db("DELETE FROM payments WHERE id = ?", (payment_id,))
     return invoice(row["invoice_id"])
 
@@ -205,6 +225,12 @@ def _tick(item):
 
 # ---------------------------------------------------------------- for the client
 
+def card_url(item):
+    """The link the client can really pay with now. A test link is never shown to a client."""
+    link = item["link"]
+    return link["url"] if link and link["status"] == "pending" and link["mode"] == "live" else ""
+
+
 _day = lambda text: date.fromisoformat(text).strftime("%d %B %Y")
 
 
@@ -218,6 +244,8 @@ def as_text(invoice_id):
         body = [f"A short reminder about invoice {i['number']} for {i['title']}. {money(i['open'])} was due on {_day(i['due'])}.", "If you have already paid, please ignore this. If something is not clear, just reply and we will sort it out."]
     else:
         body = [f"Please find attached invoice {i['number']} for {i['title']}: {money(i['open'] or i['total'])}, due on {_day(i['due'])}."]
+    if card_url(i):
+        body.append(f"Pay by card here:\n{card_url(i)}")
     if r["pay_to"] and i["state"] != "paid":
         body.append(f"How to pay:\n{r['pay_to']}")
     return "\n\n".join([hello, *body, r["business"]])
@@ -229,6 +257,7 @@ def as_html(invoice_id):
     rows = "".join(f"<tr><td><b>{e(x['service'])}</b>{'<p>' + e(x['details']) + '</p>' if x['details'] else ''}</td><td>{x['qty']:g}</td><td>{money(x['price'])}</td><td>{money(x['price'] * x['qty'])}</td></tr>" for x in i["items"])
     sums = [("Total", money(i["total"]))] + ([("Paid", money(i["paid"])), ("Open", money(i["open"]))] if i["paid"] else [])
     after = f"<p>Invoice date {_day(i['issued'])}. Please pay by <b>{_day(i['due'])}</b>.</p>" + (f'<div class="terms"><b>How to pay</b><br>{e(r["pay_to"])}</div>' if r["pay_to"] else "")
+    after += f'<p><b>Pay by card:</b> <a href="{html.escape(card_url(i), quote=True)}">{html.escape(card_url(i))}</a></p>' if card_url(i) else ""
     return deals.page(f"Invoice {i['number']}", f"For {e(i['company'])}{', ' + e(i['person']) if i['person'] else ''}", r["contact"], i["title"], rows, sums, after, r["business"])
 
 

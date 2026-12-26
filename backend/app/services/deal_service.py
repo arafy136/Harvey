@@ -75,7 +75,7 @@ def _lead(lead_id):
 def leads():
     """Every lead by name, for the pickers: the ones on the deal board first."""
     rows = [dict(r) for r in fu._db("SELECT id, company, name, email, stage, state FROM followup_leads ORDER BY company COLLATE NOCASE, email", (), "all")]
-    out = [{"id": r["id"], "label": " · ".join(x for x in (r["company"], r["name"], r["email"]) if x), "company": r["company"], "name": r["name"], "stage": fu.lead_stage(r)} for r in rows]
+    out = [{"id": r["id"], "label": " · ".join(x for x in (r["company"], r["name"], r["email"]) if x), "company": r["company"], "name": r["name"], "email": r["email"], "stage": fu.lead_stage(r)} for r in rows]
     return sorted(out, key=lambda r: not r["stage"])
 
 

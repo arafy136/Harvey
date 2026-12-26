@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=25">
     <link rel="stylesheet" href="harvey-pro.css?v=21">
-    <link rel="stylesheet" href="mac.css?v=3">
+    <link rel="stylesheet" href="mac.css?v=4">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1569,12 +1569,18 @@
 
         <section id="invoices-page" class="page-view" hidden aria-labelledby="invoices-title">
           <header class="page-header"><div><p class="eyebrow">Invoices</p><h2 id="invoices-title">What is paid, and what is not.</h2>
-            <p class="muted">Harvey makes the invoice and keeps count. You send it, and you write down each payment when it arrives. Harvey never touches your money.</p></div>
+            <p class="muted">Harvey makes the invoice and keeps count. You send it. Card payments through your own Payment Studio are counted by themselves; write down the others when they arrive. Harvey never touches your money.</p></div>
             <button type="button" class="button" id="iv-new">New invoice</button></header>
           <p id="iv-message" class="form-message" role="status" hidden></p>
           <dl id="iv-sums" class="os-card iv-sums"></dl>
           <section class="os-card iv-ready" id="iv-ready-card" hidden><h3>Ready to invoice</h3><ul id="iv-ready"></ul></section>
           <section class="fe-layout"><div class="os-card fe-list-card"><ul id="iv-list" class="fe-list"></ul></div><div class="os-card fe-detail" id="iv-detail"></div></section>
+          <details class="os-card mt-google"><summary><strong>Card payments</strong> <span id="iv-studio-state" class="os-chip soon">Not connected</span></summary>
+            <form id="iv-studio-form"><p class="muted">Connect your Payment Studio. An invoice then gets a card link with one button, and is marked paid by itself when the client pays. Harvey gets no Stripe key, and cannot charge or refund.</p>
+              <ol><li>In WordPress open Plugins, Add New, Upload Plugin. Choose <strong>harvey-link.zip</strong> from the folder Harvey, wordpress. Install and activate it.</li>
+                <li>Open Payments, Harvey, and press Create connection code. Copy the code.</li>
+                <li>Paste it here: <span class="mt-link"><input name="code" type="password" maxlength="600" required autocomplete="off" placeholder="Connection code" aria-label="Connection code"><input name="notify" type="email" maxlength="200" required placeholder="Who gets the payment emails" aria-label="Email for payment news"><button class="button primary">Connect</button></span></li></ol></form>
+            <div id="iv-studio-on" hidden><p class="muted">Harvey asks your website every few minutes which links are paid. A refund in Stripe does not change the invoice: take the payment out here yourself.</p><button type="button" class="button quiet" id="iv-studio-off">Disconnect</button></div></details>
         </section>
 
         <section id="goals-page" class="page-view" hidden aria-labelledby="goals-title">
@@ -2211,7 +2217,7 @@
     <script src="lead-scoring.js?v=3" defer></script>
     <script src="lead-finder.js?v=1" defer></script>
     <script src="deals.js?v=2" defer></script>
-    <script src="invoices.js?v=1" defer></script>
+    <script src="invoices.js?v=2" defer></script>
     <script src="goals.js?v=1" defer></script>
     <script src="settings.js?v=4" defer></script>
     <script src="network-bg.js?v=5" defer></script>
