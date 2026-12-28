@@ -17,6 +17,7 @@ from app.services.card_service import create_card_tables
 from app.services.invoice_service import create_invoice_tables
 from app.services.reply_writer import create_reply_tables
 from app.services.lead_finder import create_finder_tables
+from app.services.loss_estimate import create_estimate_table
 from app.services.lead_scoring_line import create_scoring_tables
 from app.services.inbox_service import create_inbox_tables
 from app.db.lead_hunter_schema import create_lead_hunter_tables
@@ -1055,6 +1056,7 @@ def initialize_database():
         create_decision_maker_tables(cursor)
         create_scoring_tables(cursor)
         create_finder_tables(cursor)
+        create_estimate_table(cursor)
         create_deal_tables(cursor)
         create_invoice_tables(cursor)
         create_card_tables(cursor)

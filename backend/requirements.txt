@@ -5,3 +5,5 @@ pywebview>=6.2,<7
 mss>=10,<11
 Pillow>=11,<13
 playwright>=1.49,<2
+duckdb>=1.4,<3
+fsspec>=2025.1

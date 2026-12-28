@@ -593,10 +593,12 @@ def write_draft(lead_id, website):
     parts = [f"Greetings {first}," if first else "Greetings,", "I hope you are doing amazing and life is treating you well.",
              INTRO, opening, *blocks, *([good] if honest(good) else []), CLOSE,
              "Would sometime this week or next work for you?", "Warm regards"]
+    from app.services import loss_estimate
+    text = loss_estimate.put("\n\n".join(parts), loss_estimate.sentence(lead_id, company, _lead_addresses(lead)[0]))
     subject = line(answer.get("subject"), 90)
     research.pop("text")
     return save_draft(lead_id, subject if honest(subject) else f"{company}: a few thoughts on your website",
-                      "\n\n".join(parts), research)
+                      text, research)
 
 
 def without_draft(owner=None):

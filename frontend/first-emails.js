@@ -260,3 +260,22 @@ feEl("send-many").addEventListener("click", async () => {
   const left = ids.length - sent - failed.length;
   feMessage(`${sent} sent.${refused === 3 ? " Stopped: the mail server refused 3 in a row." : ""}${left ? ` ${left} not sent yet.` : ""}${failed.length ? ` Problems: ${failed.join(" | ")}` : ""}`, failed.length > 0, true);
 });
+
+/* The monthly number in the email: only the owner sees and changes it. */
+async function feEstimate(change) {
+  const d = await request("/api/first-emails/estimate", change ? { method: "PUT", body: JSON.stringify(change) } : {});
+  feEl("estimate").hidden = false;
+  feEl("estimate-form").elements.enabled.checked = d.enabled;
+  feEl("kinds").innerHTML = d.kinds.map((k) => `<div data-kind="${k.key}"><span>${escapeHtml(k.label)}</span><input type="number" min="1" max="1000" required value="${k.customers}" aria-label="${escapeHtml(k.label)}: customers a month"> × <input type="number" min="1" max="100000" required value="${k.value}" aria-label="${escapeHtml(k.label)}: value of one customer"></div>`).join("");
+  return d;
+}
+document.querySelectorAll('[data-page-nav="first-emails"]').forEach((b) => b.addEventListener("click", () => feEstimate().catch(() => { feEl("estimate").hidden = true; })));
+feEl("estimate-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const numbers = Object.fromEntries([...feEl("kinds").children].map((row) => [row.dataset.kind, [...row.querySelectorAll("input")].map((x) => Number(x.value))]));
+  try {
+    const d = await feEstimate({ enabled: e.target.elements.enabled.checked, numbers });
+    if (!fe.dirty) await loadFirstEmails();
+    feMessage(`Saved. ${d.changed} unsent ${d.changed === 1 ? "draft" : "drafts"} updated.`);
+  } catch (error) { feMessage(error.message, true); }
+});

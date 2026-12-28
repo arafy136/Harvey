@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=26">
     <link rel="stylesheet" href="harvey-pro.css?v=21">
-    <link rel="stylesheet" href="mac.css?v=5">
+    <link rel="stylesheet" href="mac.css?v=6">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1581,7 +1581,7 @@
             <label class="sl-field sl-grow">Search <input type="search" id="lf-search" placeholder="Name, city or kind" autocomplete="off"></label></div>
           <section class="fe-layout"><div class="os-card fe-list-card"><ul id="lf-list" class="fe-list"></ul><small class="muted" id="lf-more"></small></div>
             <div class="os-card fe-detail" id="lf-detail"></div></section>
-          <p class="muted lf-credit">Business data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a>. Jobs from <a href="https://weworkremotely.com" target="_blank" rel="noopener noreferrer">We Work Remotely</a>. UK notices under the Open Government Licence.</p>
+          <p class="muted lf-credit">Business data © <a href="https://www.openstreetmap.org/copyright" target="_blank" rel="noopener noreferrer">OpenStreetMap contributors</a> and <a href="https://docs.overturemaps.org/attribution/" target="_blank" rel="noopener noreferrer">Overture Maps Foundation</a>. Jobs from <a href="https://weworkremotely.com" target="_blank" rel="noopener noreferrer">We Work Remotely</a>. UK notices under the Open Government Licence.</p>
         </section>
 
         <section id="meetings-page" class="page-view" hidden aria-labelledby="meetings-title">
@@ -1710,6 +1710,11 @@
             <label class="sl-field">Your title in the email <input id="fe-role" maxlength="80" placeholder="for example Business Development Executive"></label>
             <p id="fe-from-note" class="muted"></p>
           </section>
+          <details class="os-card lf-settings" id="fe-estimate" hidden><summary>The monthly number in the email</summary><form id="fe-estimate-form" class="dl-form">
+            <label class="fu-switch"><input type="checkbox" name="enabled"> Put a monthly number in every first email</label>
+            <p class="muted">Customers a month times what one is worth. The email says "if", because only the owner of the business knows the real loss. These are starting numbers: change them to what you know.</p>
+            <div class="fe-kinds" id="fe-kinds"></div>
+            <div class="dm-actions"><button class="button primary">Save and update the drafts</button></div></form></details>
           <div class="fe-bar">
             <div class="sl-seg" role="group" aria-label="Show" id="fe-tabs"></div>
             <label class="sl-field sl-grow">Search <input type="search" id="fe-search" placeholder="Company or email" autocomplete="off"></label>
@@ -2259,11 +2264,11 @@
     <script src="lead-hunter.js?v=13" defer></script>
     <script src="followups.js?v=23" defer></script>
     <script src="sheet-leads.js?v=13" defer></script>
-    <script src="first-emails.js?v=8" defer></script>
+    <script src="first-emails.js?v=9" defer></script>
     <script src="inbox.js?v=3" defer></script>
     <script src="decision-makers.js?v=1" defer></script>
     <script src="lead-scoring.js?v=3" defer></script>
-    <script src="lead-finder.js?v=1" defer></script>
+    <script src="lead-finder.js?v=2" defer></script>
     <script src="deals.js?v=3" defer></script>
     <script src="invoices.js?v=2" defer></script>
     <script src="goals.js?v=1" defer></script>

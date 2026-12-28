@@ -3,8 +3,8 @@
 from fastapi import APIRouter, HTTPException, status
 from pydantic import Field
 
-from app.api.followups import WORK, Strict, _fail, _who
-from app.services import first_email_service as first
+from app.api.followups import OUTREACH, WORK, Strict, _fail, _who
+from app.services import first_email_service as first, loss_estimate
 from app.services.auth_service import SessionPrincipal
 
 router = APIRouter(prefix="/api/first-emails", tags=["first-emails"])
@@ -15,6 +15,11 @@ class DraftPatch(Strict):
     body: str | None = Field(default=None, max_length=8000)
     to_email: str | None = Field(default=None, max_length=254)
     mailbox_id: int | None = None
+
+
+class EstimateIn(Strict):
+    enabled: bool | None = None
+    numbers: dict[str, list[int]] | None = Field(default=None, max_length=40)
 
 
 class SendIn(Strict):
@@ -34,6 +39,19 @@ def _own_draft(principal, draft_id):
 def overview(principal: SessionPrincipal = WORK):
     owner = _who(principal)
     return {"drafts": first.drafts(owner), "mailboxes": first.mailboxes(owner)}
+
+
+@router.get("/estimate")
+def estimate(principal: SessionPrincipal = OUTREACH):
+    return loss_estimate.settings()
+
+
+@router.put("/estimate")
+def change_estimate(payload: EstimateIn, principal: SessionPrincipal = OUTREACH):
+    try:
+        return loss_estimate.update(payload.enabled, payload.numbers)
+    except ValueError as error:
+        _fail(error)
 
 
 @router.get("/missing")

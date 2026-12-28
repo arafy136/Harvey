@@ -450,3 +450,9 @@ body:has(#command-page:not([hidden])) .hv-voice :is(.hv-orb, .hv-hint) { display
 #cc-preview { margin: .6rem 0; padding: .8rem .9rem; border-radius: 12px; font: inherit; font-size: .84rem; line-height: 1.5; white-space: pre-wrap; background: var(--pro-inset); }
 @media (max-width: 1100px) { .hm-top, .cc-layout { grid-template-columns: minmax(0, 1fr); } }
 @media (max-width: 640px) { .hm-month ol { grid-template-columns: repeat(2, minmax(0, 1fr)); } .cc-found { flex-direction: column; } #cc-say, #cc-order { flex-wrap: wrap; } .hm-plot { margin-left: 26px; } }
+
+/* First emails: the monthly number per kind of business */
+.fe-kinds { display: grid; grid-template-columns: repeat(auto-fill, minmax(19rem, 1fr)); gap: .5rem 1.4rem; }
+.fe-kinds div { display: flex; align-items: center; gap: .5rem; }
+.fe-kinds span { flex: 1; min-width: 0; }
+#fe-kinds input { width: 5.6rem; flex: none; min-width: 0; }

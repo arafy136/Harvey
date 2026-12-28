@@ -53,6 +53,11 @@ def add(lead_id: int, principal: SessionPrincipal = OUTREACH):
     return {"ok": True}
 
 
+@router.post("/{lead_id}/verify")
+def verify(lead_id: int, principal: SessionPrincipal = OUTREACH):
+    return {"message": _try(lambda: finder.look_up(lead_id))}
+
+
 @router.post("/{lead_id}/hide")
 def hide(lead_id: int, principal: SessionPrincipal = OUTREACH):
     _try(lambda: finder.hide(lead_id))

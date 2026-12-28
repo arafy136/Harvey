@@ -484,8 +484,14 @@ def _again(lead_id, back, why):
 def _quick(row):
     asked = {**row["asked"], "company": row["company"]}
     if not _site_of(asked.get("website", "")):
-        _store(row["id"], status="done", score=0, step="", note="It has no website, so there is nothing to check or write about.")
-        return
+        from app.services import site_finder
+        _store(row["id"], step="Looking for their website")
+        found = site_finder.find({"company": row["company"], "phone": asked.get("phone"), "email": (asked.get("emails") or [""])[0], "place": asked.get("city")})
+        if not found["website"]:
+            _store(row["id"], status="done", score=0, step="", note="Harvey found no website of theirs, so there is nothing to check or write about.")
+            return
+        asked["website"] = found["website"]
+        _store(row["id"], asked=json.dumps({**row["asked"], "website": found["website"]}, ensure_ascii=False), domain=_site_of(found["website"]))
     _store(row["id"], step="Checking the website and email")
     look = quick_look(asked)
     crawl = look.pop("crawl")

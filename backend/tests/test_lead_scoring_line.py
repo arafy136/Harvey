@@ -10,7 +10,7 @@ from unittest import mock
 
 from app.db import database
 from app.db.schema import initialize_database
-from app.services import decision_maker_service as makers, first_email_service as first, followup_service as fu, lead_scoring_line as line
+from app.services import decision_maker_service as makers, first_email_service as first, followup_service as fu, lead_scoring_line as line, site_finder
 
 CSV = ("Company,Email,Phone,Website,City,Do not contact\n"
        "Sun Bakery,info@sunbakery.com,+1 555 010 0177,https://sunbakery.com,Phoenix,\n"
@@ -46,6 +46,7 @@ class ScoringLineTests(unittest.TestCase):
         mock.patch.object(fu, "all_leads", return_value={"leads": []}).start()
         self.threads = mock.patch.object(line.threading, "Thread").start()       # the test runs the workers itself
         mock.patch.object(line.threading, "Timer").start()
+        mock.patch.object(site_finder, "find", return_value={"website": ""}).start()
         self.online = mock.patch.object(line, "_online", return_value=True).start()
         self.asked = {"company": "Sun Bakery", "emails": ["info@sunbakery.com"], "phone": "1", "website": "https://sunbakery.com"}
         self.reset()

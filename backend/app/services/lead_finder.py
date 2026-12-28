@@ -19,6 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import xml.etree.ElementTree as ElementTree
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
@@ -64,6 +65,8 @@ NOT_OURS = re.compile(r"\b(?:manufactur\w*|garment|apparel|fashion|interior|rend
 TOO_BIG = 250_000                                           # a tender above this is for large suppliers
 
 
+VERIFY_A_RUN = 80                   # businesses without a website looked up in one go; one city list at most is fetched for them
+
 LOCK = threading.Lock()
 JOB = {"running": False, "step": "", "stop": False}
 
@@ -94,6 +97,10 @@ def create_finder_tables(cursor):
             found_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
         )""")
     cursor.execute("CREATE INDEX IF NOT EXISTS idx_found_leads_status ON found_leads(kind, status)")
+    have = {row[1] for row in cursor.execute("PRAGMA table_info(found_leads)")}
+    for column in ("checked_at", "social", "maybe"):        # looked up on the web, their Facebook or Instagram page, a website Harvey could not confirm
+        if column not in have:
+            cursor.execute(f"ALTER TABLE found_leads ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS lead_finder_state (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -256,6 +263,65 @@ def search_map(place, trade):
                       "link": f"https://www.openstreetmap.org/{spot.get('type')}/{spot.get('id')}"})
     _searched("map", place, trade, new)
     return new
+
+
+def _box(place):
+    """West, south, east, north of a city."""
+    found = _json("https://nominatim.openstreetmap.org/search?" + urllib.parse.urlencode({"q": place, "format": "jsonv2", "limit": 1, "accept-language": "en"}), timeout=25)
+    time.sleep(1.1)
+    if not found:
+        raise FollowupError(f"The map does not know '{place}'.")
+    south, north, west, east = map(float, found[0]["boundingbox"])
+    return west, south, east, north
+
+
+def verify(ids=None, step=lambda text: None, stopped=lambda: False):
+    """Look on the web for a website of every business the map shows without one. Returns (looked up, websites found, problem)."""
+    from app.services import places_book as book, site_finder
+    only = f"id IN ({','.join(map(str, map(int, ids)))})" if ids else "checked_at = ''"
+    rows = [dict(r) for r in fu._db(f"SELECT * FROM found_leads WHERE kind = 'business' AND status = 'no_website' AND {only} ORDER BY place, id LIMIT ?", (VERIFY_A_RUN,), "all")]
+    problem, fetched = "", False
+    for place in dict.fromkeys(r["place"] for r in rows):
+        if book.ready(place) or fetched or stopped():
+            continue
+        fetched = True
+        step(f"Reading the business list of {place}")
+        try:
+            book.load(place, _box(place))
+        except (book.BookError, FollowupError) as error:
+            problem = str(error)
+    todo = [r for r in rows if book.ready(r["place"]) or ids]                # without the city's list Harvey waits, so it does not say "no website" too early
+    near = {}
+    for r in fu._db("SELECT company, place, website FROM found_leads WHERE kind = 'business' AND status IN ('waiting', 'sent', 'known', 'added') AND website != ''", (), "all"):
+        near.setdefault((r["place"], site_finder.name_key(r["company"])), []).append(r["website"])
+    step(f"Looking for the websites of {len(todo)} businesses")
+    look = lambda r: None if stopped() else site_finder.find(r, near.get((r["place"], site_finder.name_key(r["company"])), []))
+    found = 0
+    with ThreadPoolExecutor(6) as pool:
+        for row, result in zip(todo, pool.map(look, todo)):
+            if result:
+                found += _verified(row, result)
+    return len(todo), found, problem
+
+
+def _verified(row, result):
+    """Write down what the look-up found. True when the business has a website after all."""
+    email = row["email"] or next((e for e in result["emails"] if fu.EMAIL_RE.fullmatch(e)), "")
+    social = result["social"].get("Facebook") or result["social"].get("Instagram") or row["social"] or (row["website"] if not line._site_of(row["website"]) else "")
+    values = {"checked_at": fu._iso(fu._now()), "email": email, "social": social, "maybe": result["maybe"]}
+    site = line._site_of(result["website"])
+    if site:
+        key, note = f"site:{site}", f"The map showed no website. Harvey found it: {result['proof']}."
+        twin = fu._db("SELECT id, company, email, phone FROM found_leads WHERE key = ? AND id != ?", (key, row["id"]), "one")
+        if twin:
+            fu._db("UPDATE found_leads SET email = ?, phone = ? WHERE id = ? AND status = 'waiting'", (twin["email"] or email, twin["phone"] or row["phone"], twin["id"]))
+            values |= {"status": "known", "website": result["website"], "note": f"The same business as {twin['company']}, which is already here with its website."}
+        else:
+            values |= {"status": "waiting", "website": result["website"], "key": key, "note": note}
+    elif result["closed"]:
+        values |= {"status": "hidden", "note": "The business list says it is closed for good."}
+    fu._db(f"UPDATE found_leads SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ? AND status = 'no_website'", (*values.values(), row["id"]))
+    return bool(site)
 
 
 WEB_PROMPT = """Find up to 25 independent small businesses for this search: {trade} in {place}.
@@ -493,8 +559,12 @@ def _run(place="", trade="", auto=False):
         JOB["step"] = "Sending them to scoring"
         room = max(0, left())
         sent = feed(room, start=not auto) if room else 0
+        looked, has_site, problem = verify(step=lambda text: JOB.update(step=text), stopped=lambda: JOB["stop"])
+        problems += [problem] if problem else []
+        if has_site and left() > 0:
+            sent += feed(left(), start=not auto)
         kept = waiting()
-        note = f"{found} new businesses and {asked} new requests found; {sent} sent to scoring." + (f" {kept} wait for tomorrow: today's limit is {now['daily_goal']}." if kept and left() <= 0 else "")
+        note = f"{found} new businesses and {asked} new requests found; {sent} sent to scoring." + (f" {has_site} of {looked} without a website on the map do have one." if looked else "") + (f" {kept} wait for tomorrow: today's limit is {now['daily_goal']}." if kept and left() <= 0 else "")
     except FollowupError as error:
         note = f"Stopped: {error}"
     except Exception as error:                              # the scheduler must live on
@@ -565,6 +635,16 @@ def overview(tab="request", q="", limit=150):
             "trades": {k: v[0] for k, v in TRADES.items()}, "sources": SOURCES}
 
 
+def look_up(lead_id):
+    """The owner asks to look for one business's website again."""
+    row = _found(lead_id)
+    if row["status"] != "no_website":
+        raise FollowupError("Only a business without a website can be looked up.")
+    _looked, found, _problem = verify([lead_id])
+    now = _found(lead_id)
+    return now["note"] if found or now["status"] != "no_website" else "Harvey found no website that it could confirm."
+
+
 def _found(lead_id):
     row = fu._db("SELECT * FROM found_leads WHERE id = ?", (lead_id,), "one")
     if not row:
@@ -587,5 +667,5 @@ def add(lead_id):
         raise FollowupError("This address asked not to be contacted.")
     host = web_checks.domain_of(row["website"])
     where = next((kind for kind in ("facebook", "instagram") if host.endswith(f"{kind}.com")), "website")
-    fu.add_lead(line.sheet_values({"company": row["company"] or row["title"][:100], "email": row["email"], "phone": row["phone"], where: row["website"]}))
+    fu.add_lead(line.sheet_values({"company": row["company"] or row["title"][:100], "email": row["email"], "phone": row["phone"], **({"facebook" if "facebook." in row["social"] else "instagram": row["social"]} if row["social"] else {}), where: row["website"]}))
     fu._db("UPDATE found_leads SET status = 'added', sent_day = '' WHERE id = ?", (lead_id,))

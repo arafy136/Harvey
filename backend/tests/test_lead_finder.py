@@ -6,7 +6,7 @@ from unittest import mock
 
 from app.db import database
 from app.db.schema import initialize_database
-from app.services import followup_service as fu, lead_finder as finder, lead_scoring_line as line
+from app.services import followup_service as fu, lead_finder as finder, lead_scoring_line as line, places_book
 
 PLACE = [{"osm_type": "relation", "osm_id": 111257, "category": "boundary", "display_name": "Phoenix"}]
 MAP = {"elements": [
@@ -39,6 +39,9 @@ class FinderTests(unittest.TestCase):
         self.answers = {"nominatim": PLACE, "overpass": MAP, "contractsfinder": {"releases": []}, "find-tender": {"releases": []}, "ted.europa": {"notices": []}, "algolia": {"hits": []}}
         mock.patch.object(finder, "_fetch", side_effect=self.fetch).start()
         finder.JOB.update(running=False, step="", stop=False)
+        mock.patch.object(places_book, "BOOK", Path(self.temp.name) / "places.db").start()         # no business list and no web look-up here
+        mock.patch.object(places_book, "_rows", side_effect=places_book.BookError("off in tests")).start()
+        mock.patch.object(finder, "_box", return_value=(0, 0, 1, 1)).start()
 
     def tearDown(self):
         database.DATABASE_PATH = self.original

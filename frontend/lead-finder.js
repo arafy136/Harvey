@@ -20,6 +20,7 @@ function lfChip(l) {
   if (l.kind === "request") return l.deadline ? `<small class="muted">until ${lfDay(l.deadline)}</small>` : "";
   if (l.score !== null) return `<b class="ls-score${l.score >= lf.data.needed ? " good" : ""}">${l.score}</b>`;
   if (l.status === "sent") return l.scoring === "problem" ? '<span class="os-chip soon">Problem</span>' : '<span class="os-chip info">Scoring</span>';
+  if (l.status === "no_website") return l.maybe ? '<span class="os-chip warn">See for yourself</span>' : l.checked_at ? '<span class="os-chip ok">Checked</span>' : '<span class="os-chip soon">Not checked</span>';
   return l.status === "waiting" ? '<span class="os-chip soon">Waiting</span>' : "";
 }
 
@@ -57,16 +58,20 @@ function lfRenderDetail() {
   const facts = [["Where", l.place], ["Budget", l.worth], ["Answer before", lfDay(l.deadline)], ["Posted", lfDay(l.posted)], ["Email", l.email], ["Phone", l.phone], ["Found on", lf.data.sources[l.source] || l.source]].filter(([, v]) => v);
   const tender = ["contracts", "tenders", "ted"].includes(l.source);
   const said = request_ ? (tender ? "A public tender. Read on the notice who may apply and how; answers by email are often not accepted." : "They are asking for this work now. Open the post and answer there yourself.")
-    : l.status === "no_website" ? "The map shows no website of their own, so they may need one. Call or write to them yourself; check first that they really have none."
-    : l.status === "known" ? l.note : l.status === "waiting" ? "Waits for scoring." : l.score === null ? "Harvey is researching it. See Lead scoring." : l.score >= lf.data.needed ? "Passed. It is in your leads with a drafted email." : `Below ${lf.data.needed}: no email goes to this lead.`;
+    : l.status === "no_website" ? !l.checked_at ? "The map shows no website. Harvey has not looked on the web yet."
+      : l.maybe ? "A business list names a website, but Harvey could not confirm that it is theirs. It may be closed or belong to someone else by now, so open it with care."
+      : "Harvey looked in two business lists and at the web addresses their name suggests, and found no website. Have one quick look yourself before you write to them."
+    : l.status === "known" ? l.note : l.status === "waiting" ? `Waits for scoring. ${l.note}` : l.score === null ? "Harvey is researching it. See Lead scoring." : l.score >= lf.data.needed ? "Passed. It is in your leads with a drafted email." : `Below ${lf.data.needed}: no email goes to this lead.`;
   lfEl("detail").innerHTML = `
     <header class="fe-head"><div><h3>${escapeHtml(l.title || l.company)}</h3><small class="muted">${escapeHtml(l.title ? l.company : l.trade)}</small></div>
       <div class="dm-actions">${l.link && request_ ? `<a class="button primary" href="${escapeHtml(l.link)}" target="_blank" rel="noopener noreferrer">Open the post</a>` : ""}
       ${["new", "no_website"].includes(l.status) ? `<button type="button" class="button${request_ ? "" : " primary"}" data-lf-do="add"${off}>Add to my leads</button><button type="button" class="button quiet" data-lf-do="hide"${off}>Not for us</button>` : ""}
+      ${l.status === "no_website" ? `<button type="button" class="button quiet" data-lf-do="verify"${off}>Look again</button>` : ""}
       ${l.status === "waiting" ? `<button type="button" class="button quiet" data-lf-do="hide"${off}>Not for us</button>` : ""}</div></header>
     <p class="fe-note">${escapeHtml(said)}</p>
     <div class="fe-research"><dl>${facts.map(([k, v]) => `<div><dt>${k}</dt><dd>${escapeHtml(v)}</dd></div>`).join("")}</dl></div>
-    <p class="dm-links">${[l.website && slLink(l.website, "Their website"), l.link && !request_ && slLink(l.link, "Where it was found")].filter(Boolean).join(" ")}</p>
+    <p class="dm-links">${[l.website && !/(facebook|instagram)\.com/i.test(l.website) && slLink(l.website, "Their website"), l.status === "no_website" && l.maybe && slLink(l.maybe, "Maybe their website"), l.social && slLink(l.social, l.social.includes("instagram") ? "Instagram" : "Facebook"),
+      l.status === "no_website" && slLink(`https://www.google.com/search?q=${encodeURIComponent(`${l.company} ${l.place}`)}`, "Search the web"), l.link && !request_ && slLink(l.link, "Where it was found")].filter(Boolean).join(" ")}</p>
     ${l.about ? `<p class="lf-about">${escapeHtml(l.about)}</p>` : ""}`;
 }
 
@@ -118,6 +123,7 @@ lfEl("list").addEventListener("click", (e) => {
 });
 lfEl("detail").addEventListener("click", (e) => {
   const what = e.target.closest("[data-lf-do]")?.dataset.lfDo;
+  if (what === "verify") { let said = ""; lfDo(async () => { said = (await lfPost(`${lf.open}/verify`)).message; }, "").then(() => lfMessage(said)); return; }
   if (what) lfDo(() => lfPost(`${lf.open}/${what}`), what === "add" ? "Added to your leads." : "Hidden.");
 });
 let lfTyping = null;
