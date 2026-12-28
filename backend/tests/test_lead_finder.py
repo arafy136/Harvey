@@ -89,6 +89,30 @@ class FinderTests(unittest.TestCase):
         finder._run(auto=True)
         self.assertEqual((finder.sent_today(), len(self.asked)), (1, searches))
 
+    def test_the_owners_own_order_goes_past_the_daily_limit(self):
+        finder.update(daily_goal=1, sources=["map"])
+        finder.search_map("Phoenix, Arizona, USA", "cafes")
+        finder.feed(1)
+        finder._save({"key": "site:new-cafe.com", "kind": "business", "source": "map", "status": "waiting", "company": "New Cafe", "website": "https://new-cafe.com", "phone": "", "email": "",
+                      "place": "Phoenix, Arizona, USA", "trade": "Cafes", "link": ""})
+        waiting = len(self.found("kind = 'business' AND status = 'waiting'"))
+        self.assertGreater(waiting, 0)
+        finder._run(auto=True)
+        self.assertEqual(waiting, len(self.found("kind = 'business' AND status = 'waiting'")))
+        finder._run()
+        self.assertEqual([], self.found("kind = 'business' AND status = 'waiting'"))
+        self.assertGreater(finder.sent_today(), 1)
+
+    def test_many_ways_to_ask_for_leads(self):
+        from app.services import voice_sales as sales
+        for text in ("find leads", "can you please find me some leads", "start searching for leads", "Harvey, find new clients", "mere liye leads dhoondo", "leads find karo",
+                     "I need more leads", "find 20 leads", "find me any leads", "start lead search", "run the lead finder", "generate leads", "naye leads chahiye"):
+            self.assertEqual(("", ""), sales._lead_order(text), text)
+        self.assertEqual(("Austin", "dentists"), sales._lead_order("can you find dentists in Austin"))
+        self.assertEqual(("Austin", ""), sales._lead_order("find leads in austin please"))
+        for text in ("how many leads", "open find leads", "show me the leads", "stop lead search", "which leads replied", "find the meeting in my calendar", "add a lead", "find my invoice"):
+            self.assertIsNone(sales._lead_order(text), text)
+
     def test_requests_only_about_our_work_and_still_open(self):
         self.answers["contractsfinder"] = {"releases": [release("a", "New website for the museum"), release("b", "Road salt"), release("c", "Website", end="2020-01-01T00:00:00Z"), release("d", "Lot 4", code="72413000")]}
         self.answers["ted.europa"] = {"notices": [{"publication-number": "12-2026", "notice-title": {"deu": "Relaunch", "eng": "Website relaunch"}, "buyer-name": {"deu": ["AIT"]}, "publication-date": "2026-12-24+01:00"}]}

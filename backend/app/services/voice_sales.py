@@ -78,6 +78,30 @@ def when(text, now=None):
 WHEN_WORDS = rf"\b(?:today|tomorrow|day after tomorrow|tonight|aaj|kal|parson?|on|at|next|{'|'.join(DAYS)})\b"
 
 
+FIND = r"(?:find|finding|search|searching|look|looking|hunt|hunting|get|getting|bring|generate|generating|dhoond\w*|dhund\w*|lao|la do|chahiye\w*|need|want|nikal\w*|talash)"
+WHO = r"(?:leads?|clients?|customers?|prospects?|business(?:es)?)"
+
+
+def _lead_order(clean):
+    """(place, trade) when the owner orders a search for leads, both may be empty; None for anything else."""
+    text = re.sub(r"^(?:(?:hey|ok|okay|please|harvey|now|abhi|can you|could you|will you|would you|i want you to|i need you to|go(?: and)?|start|begin|try to)[\s,]+)+", "", clean.strip(" .!?"), flags=re.I)
+    low = text.lower()
+    if re.search(r"\b(?:how|which|who|did|do i|have you|kitn\w*|kaun\w*|repl\w*|status|score[sd]?|scoring|stop|roko|band|don'?t|mat|open|show|goal|page|add|import|edit|delete)\b", low) or re.search(r"https?://", low):
+        return None
+    where = re.match(rf"{FIND}\b\s*(?:for\s+)?(?:me\s+)?(?:some\s+|any\s+|new\s+|more\s+|\d+\s+)*(.+?)\s+in\s+(.+)$", text, re.I)
+    if where:
+        from app.services import goal_service
+        steps = goal_service._by_words(f"find {where[1]} leads")
+        trades = steps[0].get("trades") if steps else []
+        place = re.sub(r"\s+(?:for me|please|now|today)$", "", where[2].strip(), flags=re.I).title()
+        if trades or re.search(rf"\b{WHO}\b", where[1], re.I):
+            return place, trades[0] if trades else ""
+        return None
+    if re.search(rf"\b{FIND}\b.*\b{WHO}\b|\b{WHO}\b.*\b(?:dhoond\w*|dhund\w*|lao|la do|chahiye\w*|find|search|nikal\w*|talash)\b|^(?:run |the )*lead (?:search|finder|finding|generation)\b", low):
+        return None if re.fullmatch(r"(?:the )?find leads page", low) else ("", "")
+    return None
+
+
 def command(clean, visible):
     """Returns {say, action} or None when this is not about sales. `visible(page)` says if a page is in the menu."""
     low = clean.lower().strip(" .!?")
@@ -119,24 +143,13 @@ def command(clean, visible):
         return _open("goals", f"{some(len(todo), 'thing')} to do. First, " + " Then, ".join(lines)) if visible("goals") else {"say": " ".join(lines), "action": None}
 
     from app.services import lead_finder as finder
-    search = re.match(r"(?:please )?(?:find|search(?: for)?|look for|get(?: me)?|bring(?: me)?)\s+(?:me\s+)?(?:some\s+|new\s+|more\s+)*(.+?)\s+in\s+(.+)$", clean.strip(" .!?"), re.I)
-    if search and visible("lead-finder"):
-        from app.services import goal_service
-        steps = goal_service._by_words(f"find {search.group(1)} leads")
-        trades = steps[0].get("trades") if steps else []
-        if trades:
-            place = search.group(2).strip().title()
+    if visible("lead-finder"):
+        wish = _lead_order(clean)
+        if wish is not None:
             try:
-                finder.start(place, trades[0])
+                return _open("lead-finder", finder.order(*wish))
             except ValueError as error:
                 return _open("lead-finder", str(error))
-            return _open("lead-finder", f"Searching {finder.TRADES[trades[0]][0].lower()} in {place}.")
-    if re.search(r"\b(?:find|search|look for|get|bring|dhoond\w*|dhund\w*)\b.*\bleads?\b|\bleads?\s+(?:dhoond\w*|dhund\w*|lao|lekar aao)", low) and not asks and not re.fullmatch(r"(?:open |show |go to )?(?:the )?find leads(?: page)?", low):
-        try:
-            finder.start()
-        except ValueError as error:
-            return _open("lead-finder", str(error))
-        return _open("lead-finder", "Harvey is searching for leads.")
     if re.search(r"\b(?:stop|pause|roko|band)\b.*\bscoring\b", low):
         from app.services import lead_scoring_line as line
         line.stop()

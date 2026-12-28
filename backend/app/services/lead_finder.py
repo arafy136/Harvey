@@ -28,6 +28,7 @@ from app.services import lead_hunter_service as hunter
 FollowupError = fu.FollowupError
 AGENT = {"User-Agent": "lead-finder/1.0"}
 SEARCHES_A_RUN, EVERY_MINUTES, AGAIN_DAYS = 12, 60, 45
+ORDERED = 60                        # businesses the owner's own order may check, also when the automatic search used up the day
 
 TRADES = {                                                  # what OpenStreetMap calls them
     "builders": ("Builders and roofers", ['["craft"~"^(builder|roofer|carpenter|floorer|tiler|window_construction|insulation)$"]']),
@@ -468,7 +469,8 @@ def _run(place="", trade="", auto=False):
         stale = not now["last_requests_at"] or now["last_requests_at"] < (datetime.now(timezone.utc) - timedelta(hours=4)).strftime("%Y-%m-%d %H:%M:%S")
         if not place and (stale or not auto):
             asked = find_requests(now, problems)
-        left = lambda: now["daily_goal"] - sent_today()
+        until = max(now["daily_goal"], 0 if auto else sent_today() + ORDERED)
+        left = lambda: until - sent_today()
         waiting = lambda: fu._db("SELECT COUNT(*) AS n FROM found_leads WHERE kind = 'business' AND status = 'waiting'", (), "one")["n"]
         for source, search, most in (("map", search_map, SEARCHES_A_RUN), ("web", search_web, 1)):
             if source not in now["sources"]:
@@ -512,6 +514,17 @@ def start(place="", trade="", auto=False):
             raise FollowupError("Harvey is already searching.")
         JOB.update(running=True, step="Starting", stop=False)
     threading.Thread(target=_run, args=(place, trade, auto), daemon=True).start()
+
+
+def order(place="", trade=""):
+    """The owner asks for leads in words. Without a trade, one not yet searched in that place. Returns what Harvey says."""
+    now = settings()
+    if place and not trade:
+        done = {r["trade"] for r in fu._db("SELECT trade FROM lead_finder_searches WHERE place = ?", (place,), "all")}
+        trade = next((t for t in now["trades"] if t not in done), (now["trades"] or list(TRADES))[0])
+    start(place, trade)
+    most = max(now["daily_goal"] - sent_today(), ORDERED)
+    return f"On it. Searching {TRADES[trade][0].lower()} in {place}." if place else f"On it. Up to {most} businesses go to scoring now. The good ones get a drafted email under First emails."
 
 
 def stop():
