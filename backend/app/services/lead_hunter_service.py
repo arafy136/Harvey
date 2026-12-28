@@ -385,8 +385,13 @@ def _codex_command(search):
     return command + ["-"]
 
 
+CODEX_REST = {"until": 0.0}      # after "limit reached" there is no use in asking again for every lead
+
+
 def _call_codex(prompt, search):
     """Ask Codex; returns (text, sources, search queries it ran). Raises CodexUnavailable with a readable reason."""
+    if time.monotonic() < CODEX_REST["until"]:
+        raise CodexUnavailable("Codex has reached your ChatGPT plan's usage limit for now. Try again later.")
     CODEX_WORKDIR.mkdir(parents=True, exist_ok=True)
     full = (SYSTEM + "\n\n" + prompt + "\n\nReply with the JSON object only, with no other text."
             + ("" if search else "\nDo not search the web for this step."))
@@ -427,6 +432,7 @@ def _call_codex(prompt, search):
     if "login" in lowered or "sign in" in lowered or "unauthorized" in lowered or "401" in lowered:
         raise CodexUnavailable("Codex is signed out. Open a terminal, run: codex login, then press Research again.")
     if any(word in lowered for word in CODEX_LIMIT_WORDS):
+        CODEX_REST["until"] = time.monotonic() + 30 * 60
         raise CodexUnavailable("Codex has reached your ChatGPT plan's usage limit for now. Try again later.")
     raise CodexUnavailable(f"Codex could not finish: {problem}")
 

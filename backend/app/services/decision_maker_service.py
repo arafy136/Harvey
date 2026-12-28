@@ -18,7 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 
 import keyring
 
-from app.services import agent_llm, followup_service as fu, web_checks
+from app.services import agent_llm, followup_service as fu, site_reader, web_checks
 from app.services import lead_hunter_service as hunter
 
 FollowupError = fu.FollowupError
@@ -196,8 +196,9 @@ Return JSON: {{"people": [{{"name": "first and last name", "title": "", "linkedi
 At most 3 people, the best one first. Leave out anyone without a source. Use null or an empty list when you did not find something."""
 
 
-def _ask(asked, text, step, extra=""):
-    """The AI's findings, and the search results it saw. (answer, urls, note). With `extra` questions only a real web search will do."""
+def _ask(asked, text, step, extra="", pages=()):
+    """The findings, and the search results seen: (answer, urls, note). First the web through Codex; without it only the
+    business's own website, read by Gemini or, when its free daily limit is used up, by plain rules."""
     prompt = PROMPT.format(business=json.dumps({k: asked.get(k) for k in ("company", "website", "phone", "emails", "name")}, ensure_ascii=False),
                            text=text[:9000] or "not available") + extra
     try:
@@ -205,8 +206,6 @@ def _ask(asked, text, step, extra=""):
         answer, sources, _ = hunter._call_codex(prompt, True)
         return hunter._parse_json(answer), {s["url"] for s in sources}, ""
     except hunter.CodexUnavailable as error:
-        if extra:
-            raise
         problem = str(error)
     except hunter.LeadHunterError:
         problem = "The web search gave an answer Harvey could not read."
@@ -217,9 +216,10 @@ def _ask(asked, text, step, extra=""):
     step("Reading the website with Gemini")
     try:
         answer = agent_llm._gemini(hunter.SYSTEM.replace("- Search the web. ", "- "), [{"role": "user", "content": prompt}])
-    except agent_llm.BrainError as error:
-        raise FollowupError(f"{problem} {error}") from None
-    return answer if isinstance(answer, dict) else {}, set(), f"Only the website was read, not the rest of the web: {problem}"
+    except agent_llm.BrainError:
+        step("Reading the website without AI")
+        answer = {"people": site_reader.people(pages, asked["company"]), "business": site_reader.business(pages, bool(asked.get("found_on_map")))}
+    return answer if isinstance(answer, dict) else {}, {p["url"] for p in pages}, f"Only the website was read, not the rest of the web: {problem}"
 
 
 def _proof(person, asked, pages):
@@ -251,7 +251,7 @@ def search(asked, step=lambda text: None, extra="", site=None):
         except (web_checks.CheckError, ValueError) as error:
             note = f"The website could not be read: {error}"
     pages = site.get("pages") or []
-    answer, seen, warning = _ask(asked, "\n---\n".join(f"{p['url']}\n{p['text'][:2500]}" for p in pages), step, extra)
+    answer, seen, warning = _ask(asked, "\n---\n".join(f"{p['url']}\n{p['text'][:2500]}" for p in pages), step, extra, pages)
     note = " ".join(x for x in (warning, note) if x)
     step("Checking what was found")
     raw = [p for p in answer.get("people") or [] if isinstance(p, dict) and hunter.looks_like_person(p.get("name")) and len(str(p["name"]).split()) > 1][:3]

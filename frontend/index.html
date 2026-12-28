@@ -9,9 +9,9 @@
     <link rel="stylesheet" href="harvey-glass.css?v=20261128-1">
     <link rel="stylesheet" href="night-mode.css?v=1">
     <link rel="stylesheet" href="agents.css?v=3">
-    <link rel="stylesheet" href="harvey-os.css?v=25">
+    <link rel="stylesheet" href="harvey-os.css?v=26">
     <link rel="stylesheet" href="harvey-pro.css?v=21">
-    <link rel="stylesheet" href="mac.css?v=4">
+    <link rel="stylesheet" href="mac.css?v=5">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -70,6 +70,7 @@
             <p class="eyebrow sidebar-label">Your workspace</p>
             <nav class="sidebar-nav">
               <button class="nav-item" type="button" data-page-nav="home" title="Dashboard"><span class="nav-icon t-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="4" y="4" width="7" height="7" rx="1.5"/><rect x="13" y="4" width="7" height="7" rx="1.5"/><rect x="4" y="13" width="7" height="7" rx="1.5"/><rect x="13" y="13" width="7" height="7" rx="1.5"/></svg></span><span class="nav-label">Dashboard</span></button>
+              <button class="nav-item" type="button" data-page-nav="command" id="nav-voice" title="Command center"><span class="nav-icon t-red" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></span><span class="nav-label">Command center</span><b id="cc-badge" class="ib-badge" aria-label="waiting for your yes" hidden></b></button>
               <button class="nav-item" type="button" data-page-nav="dashboard" title="Mission control"><span class="nav-icon t-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M4 11.5 12 5l8 6.5"/><path d="M6.5 10v9h11v-9"/></svg></span><span class="nav-label">Mission control</span></button>
               <button class="nav-item" type="button" data-page-nav="lead-hunter" title="Lead Hunter"><span class="nav-icon t-orange" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="7"/><path d="M12 3v5M12 16v5M3 12h5M16 12h5"/></svg></span><span class="nav-label">Lead Hunter</span></button>
               <button class="nav-item" type="button" data-page-nav="goals" title="Goals"><span class="nav-icon t-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="4"/><path d="M12 12h.01"/></svg></span><span class="nav-label">Goals</span></button>
@@ -96,7 +97,6 @@
               <button class="nav-item" type="button" data-page-nav="pipeline" title="Pipeline"><span class="nav-icon t-indigo" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 19v-6M12 19V5M18 19v-9"/></svg></span><span class="nav-label">Pipeline</span></button>
               <button class="nav-item" type="button" data-page-nav="outreach" title="Outreach"><span class="nav-icon t-sky" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M20.5 3.5 10.5 13.5"/><path d="M20.5 3.5 14.5 20.5l-4-7-7-4z"/></svg></span><span class="nav-label">Outreach</span></button>
               <button class="nav-item" type="button" data-page-nav="integrations" title="Integrations"><span class="nav-icon t-gray" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3A4 4 0 0 0 13 5.3l-1 1"/><path d="M14 10a4 4 0 0 0-5.7 0l-3 3A4 4 0 0 0 11 18.7l1-1"/></svg></span><span class="nav-label">Integrations</span></button>
-              <button class="nav-item" type="button" id="nav-voice" title="Voice commands (hold Space to talk)"><span class="nav-icon t-red" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="9" y="3.5" width="6" height="11" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v3"/></svg></span><span class="nav-label">Voice commands</span></button>
               <button class="nav-item" type="button" data-page-nav="accounts" title="Accounts"><span class="nav-icon t-blue" aria-hidden="true"><svg viewBox="0 0 24 24"><circle cx="9" cy="9" r="3.2"/><path d="M3.5 18.5c.6-3 2.7-4.5 5.5-4.5s4.9 1.5 5.5 4.5M15.5 6.2a3.2 3.2 0 0 1 0 5.6M17.5 14.5c1.7.7 2.7 2 3 4"/></svg></span><span class="nav-label">Accounts</span></button>
               <button class="nav-item" type="button" data-page-nav="onboarding" title="Onboarding"><span class="nav-icon t-green" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 20.5V4.5h11l-2.5 4 2.5 4H6"/></svg></span><span class="nav-label">Onboarding</span></button>
               <button class="nav-item" type="button" data-page-nav="company" title="Company workspace" disabled><span class="nav-icon t-gray" aria-hidden="true"><svg viewBox="0 0 24 24"><rect x="6" y="4" width="12" height="16" rx="2"/><path d="M10 8.5h.01M14 8.5h.01M10 12.5h.01M14 12.5h.01M12 20v-3"/></svg></span><span class="nav-label">Company workspace</span></button>
@@ -1396,35 +1396,83 @@
         <section id="home-page" class="page-view" hidden aria-labelledby="home-title">
           <header class="page-header">
             <div>
-              <p class="eyebrow">Dashboard</p>
+              <p class="eyebrow" id="hm-date">Dashboard</p>
               <h2 id="home-title">Your month at a glance.</h2>
+            </div>
+            <div class="hm-actions">
+              <button type="button" class="button quiet" data-hm-go="command" data-admin-only>Talk to Harvey</button>
+              <button type="button" class="button primary" id="fu-add-lead">+ New lead</button>
             </div>
           </header>
           <p id="hm-message" class="form-message" role="status" hidden></p>
-          <section class="os-card hm-goal" id="hm-goal" data-level="red" aria-label="Monthly lead target">
-            <div class="hm-goal-main">
-              <small id="hm-goal-month">This month's leads</small>
-              <strong id="hm-goal-number">–</strong>
+          <div class="hm-top">
+            <div class="hm-side">
+            <section class="os-card hm-goal" id="hm-goal" data-level="red" aria-label="Monthly lead target">
+              <div class="hm-goal-head">
+                <div class="hm-goal-main">
+                  <small id="hm-goal-month">This month's leads</small>
+                  <strong id="hm-goal-number">–</strong>
+                </div>
+                <label class="hm-goal-edit" data-admin-only>Monthly target<input id="hm-goal-input" type="number" min="1" max="5000"></label>
+              </div>
               <div class="fu-target-bar hm-goal-bar" aria-hidden="true"><span id="hm-goal-fill"></span><i id="hm-goal-pace" title="Where an even pace would be today"></i></div>
               <small id="hm-goal-note" class="muted">Reading your sheet…</small>
-            </div>
-            <div class="hm-goal-stats" id="hm-goal-stats"></div>
-            <label class="hm-goal-edit" data-admin-only>Monthly target<input id="hm-goal-input" type="number" min="1" max="5000"></label>
-          </section>
+              <div class="hm-goal-stats" id="hm-goal-stats"></div>
+              <figure class="hm-chart" id="hm-chart"></figure>
+            </section>
+          <section class="os-card hm-month" data-admin-only><h3>From lead to client this month</h3><ol id="hm-steps"></ol></section>
           <section class="os-card hm-coach" id="hm-coach" aria-live="polite">
             <span class="hm-coach-mark" aria-hidden="true">H</span>
             <div><p class="hm-coach-head" id="hm-coach-head">Harvey is looking at your numbers…</p><ul id="hm-coach-lines"></ul></div>
           </section>
-          <section class="os-card fu-target" id="fu-target" data-level="red" aria-label="Today's new emails">
-            <div class="fu-target-count"><small>New lead emails today</small><strong id="fu-target-number">–</strong><small id="fu-target-note" class="muted">Counting your Sent folders…</small></div>
-            <div class="fu-target-bar" aria-hidden="true"><span id="fu-target-fill"></span></div>
-            <div class="lh-row">
-              <label data-admin-only>Daily target<input id="fu-target-input" type="number" min="1" max="500"></label>
-              <button type="button" class="button primary" id="fu-add-lead">+ New lead</button>
             </div>
-          </section>
+            <div class="hm-side">
+              <section class="os-card fu-target" id="fu-target" data-level="red" aria-label="Today's new emails">
+                <div class="fu-target-count"><small>New lead emails today</small><strong id="fu-target-number">–</strong></div>
+                <label data-admin-only>Daily target<input id="fu-target-input" type="number" min="1" max="500"></label>
+                <div class="fu-target-bar" aria-hidden="true"><span id="fu-target-fill"></span></div>
+                <small id="fu-target-note" class="muted">Counting your Sent folders…</small>
+              </section>
+              <section class="os-card hm-list" data-admin-only><header><h3>Do this first</h3></header><ul id="hm-focus" class="gl-todos"></ul></section>
+              <section class="os-card hm-list" id="hm-asks-card" data-admin-only><header><h3>Waiting for your yes</h3></header><ul id="hm-asks" class="cc-asks"></ul></section>
+              <section class="os-card hm-list" id="hm-goals-card" hidden><header><h3>Harvey is working on</h3></header><ul id="hm-goals" class="gl-todos"></ul></section>
+            </div>
+          </div>
+          <h3 class="hm-title">Today</h3>
           <section class="os-card fu-today" id="fu-today" aria-label="Today"></section>
+          <h3 class="hm-title" data-admin-only>Open work</h3>
           <section class="hm-ways" id="hm-ways" aria-label="Your sales, step by step" data-admin-only></section>
+        </section>
+
+        <section id="command-page" class="page-view" hidden aria-labelledby="command-title">
+          <header class="page-header"><div><p class="eyebrow">Command center</p><h2 id="command-title">Talk, approve, hand over.</h2>
+            <p class="muted">Say it, type it, or write it on WhatsApp. Harvey never sends a first email, books, bids or pays by voice.</p></div></header>
+          <p id="cc-message" class="form-message" role="status" hidden></p>
+          <div class="cc-layout">
+            <div>
+              <section class="os-card cc-voice" data-state="idle">
+                <button type="button" class="cc-orb" id="cc-orb" aria-label="Start or end the voice channel"><span></span></button>
+                <strong id="cc-state" aria-live="polite">Ready</strong>
+                <button type="button" class="button primary" id="cc-channel">Start voice channel</button>
+                <small class="muted">Harvey answers every sentence until you say "goodbye". Your voice stays on this PC.</small>
+                <div class="hv-log cc-log" id="cc-log" aria-live="polite"></div>
+                <form id="cc-say"><input name="text" maxlength="1000" autocomplete="off" placeholder="What is waiting for me?" aria-label="Type a command"><button class="button quiet">Send</button></form>
+                <div class="cc-chips" id="cc-chips"></div>
+                <button type="button" class="os-link" id="cc-settings">Voice settings</button>
+              </section>
+              <section class="os-card cc-card"><header><h3>This computer</h3><label class="cc-switch"><input type="checkbox" id="cc-pc-on"> Harvey may use it</label></header>
+                <p class="muted">Harvey opens apps, folders and websites, searches and finds files without any AI. For free orders it sends pictures of your screen to Google Gemini, so close private things first. It asks before risky steps.</p>
+                <form id="cc-order"><input name="text" maxlength="1000" required autocomplete="off" placeholder="Open notepad and then open thenovatek.com" aria-label="Order for this computer"><button class="button primary">Do it</button></form>
+                <ul id="cc-tasks" class="cc-tasks"></ul></section>
+              <section class="os-card cc-card"><header><h3>Check a prospect</h3></header>
+                <p class="muted">Harvey opens their website on this computer, at computer and phone size, and notes who runs it and what a visitor meets. It uses this when it drafts your answer to them.</p>
+                <ul id="cc-suggest" class="cc-tasks"></ul><div id="cc-checks"></div></section>
+            </div>
+            <div>
+              <section class="os-card cc-card"><header><h3>Waiting for your yes</h3></header><ul id="cc-asks" class="cc-asks"></ul></section>
+              <section class="os-card cc-card" id="cc-phone"></section>
+            </div>
+          </div>
         </section>
         <section id="sheet-leads-page" class="page-view" hidden aria-labelledby="sheet-leads-title">
           <header class="page-header">
@@ -2209,20 +2257,21 @@
     <script src="computer.js?v=1" defer></script>
     <script src="operator.js?v=2" defer></script>
     <script src="lead-hunter.js?v=13" defer></script>
-    <script src="followups.js?v=22" defer></script>
+    <script src="followups.js?v=23" defer></script>
     <script src="sheet-leads.js?v=13" defer></script>
     <script src="first-emails.js?v=8" defer></script>
     <script src="inbox.js?v=3" defer></script>
     <script src="decision-makers.js?v=1" defer></script>
     <script src="lead-scoring.js?v=3" defer></script>
     <script src="lead-finder.js?v=1" defer></script>
-    <script src="deals.js?v=2" defer></script>
+    <script src="deals.js?v=3" defer></script>
     <script src="invoices.js?v=2" defer></script>
     <script src="goals.js?v=1" defer></script>
+    <script src="command.js?v=1" defer></script>
     <script src="settings.js?v=4" defer></script>
     <script src="network-bg.js?v=5" defer></script>
     <script src="command-center.js?v=6" defer></script>
     <script src="brain3d.js?v=5" defer></script>
-    <script src="voice-os.js?v=5" defer></script>
+    <script src="voice-os.js?v=6" defer></script>
   </body>
 </html>

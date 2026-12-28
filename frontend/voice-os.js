@@ -6,6 +6,7 @@
  * PC's own offline voices, sentence by sentence as they arrive.
  *
  * Talk: click the orb, or hold Space (when you are not typing), or press Ctrl+Space.
+ * Channel (Command center page): after one click Harvey answers every sentence until you say "goodbye".
  * Hands-free: Harvey listens all the time and acts on sentences that start with "Harvey".
  */
 (() => {
@@ -14,10 +15,11 @@
   const PRE_ROLL_MS = 300;             // keep a little audio from before speech started
   const MAX_MS = 20000;
   const MIN_SPEECH_MS = 250;
+  const CHANNEL_MS = 5 * 60 * 1000;    // an open channel without a word closes by itself
 
   const voice = {
     settings: null, status: null, stream: null, context: null, source: null, node: null,
-    mode: "off",                       // off | push (one sentence) | hands-free
+    mode: "off",                       // off | push (one sentence) | hands-free (after "Harvey") | channel (every sentence)
     capturing: false, chunks: [], preRoll: [], speechMs: 0, silenceMs: 0, noise: 0.006,
     startedAt: 0, busy: false, speaking: 0, holdSpace: false, voices: [],
   };
@@ -59,6 +61,13 @@
     root.dataset.state = name;
     stateLabel.textContent = label;
     window.harveyMotion?.setBusy(["listening", "thinking"].includes(name));
+    document.dispatchEvent(new CustomEvent("harvey-voice", { detail: { state: name, label, mode: voice.mode } }));
+  }
+
+  function rest() {
+    if (voice.mode === "hands-free") setState("standby", "Listening for \"Harvey\"");
+    else if (voice.mode === "channel") setState("standby", "The channel is open. Speak.");
+    else setState("idle", "Ready");
   }
 
   function addLine(kind, text) {
@@ -100,7 +109,7 @@
     setState("speaking", "Speaking");
     const done = () => {
       voice.speaking = Math.max(0, voice.speaking - 1);
-      if (!voice.speaking && !voice.busy) setState(voice.mode === "hands-free" ? "standby" : "idle", voice.mode === "hands-free" ? "Listening for \"Harvey\"" : "Ready");
+      if (!voice.speaking && !voice.busy) rest();
     };
     utterance.onend = done;
     utterance.onerror = done;
@@ -127,6 +136,7 @@
   function perform(action) {
     if (!action) return;
     if (action.type === "stop") stopSpeaking();
+    if (action.type === "end_channel") endChannel();
     if (action.type === "open_page") openPage(action.page, action.hunt_id, action.fill);
     if (action.type === "theme") {
       const dark = document.documentElement.dataset.theme === "dark";
@@ -188,7 +198,7 @@
       addLine("error", error.message || "Harvey could not handle that.");
     } finally {
       voice.busy = false;
-      if (!voice.speaking) setState(voice.mode === "hands-free" ? "standby" : "idle", voice.mode === "hands-free" ? "Listening for \"Harvey\"" : "Ready");
+      if (!voice.speaking) rest();
     }
   }
 
@@ -231,15 +241,16 @@
 
   function onAudio(samples) {
     if (voice.mode === "off" || voice.busy) return;
-    if (voice.mode === "hands-free" && voice.speaking) return;   // don't listen to Harvey's own voice
+    if (["hands-free", "channel"].includes(voice.mode) && voice.speaking) return;   // don't listen to Harvey's own voice
     const block = resample(new Float32Array(samples), voice.context.sampleRate);
     const ms = (block.length / TARGET_RATE) * 1000;
     let energy = 0;
     for (const s of block) energy += s * s;
     const level = Math.sqrt(energy / block.length);
-    root.style.setProperty("--hv-level", Math.min(1, level * 12).toFixed(3));
+    document.documentElement.style.setProperty("--hv-level", Math.min(1, level * 12).toFixed(3));
     const speech = level > Math.max(0.012, voice.noise * 3.2);
     if (!voice.capturing) {
+      if (voice.mode === "channel" && Date.now() - voice.lastHeard > CHANNEL_MS) return endChannel("The channel closed after five quiet minutes.");
       voice.noise = voice.noise * 0.95 + level * 0.05;        // follow the room's background noise
       voice.preRoll.push(block);
       let held = voice.preRoll.reduce((n, b) => n + b.length, 0);
@@ -253,7 +264,8 @@
         voice.speechMs = 0;
         voice.silenceMs = 0;
         voice.captureStart = Date.now();
-        if (voice.mode === "hands-free") setState("listening", "Listening");
+        voice.lastHeard = Date.now();
+        if (voice.mode !== "push") setState("listening", "Listening");
       }
       return;
     }
@@ -272,7 +284,8 @@
     const wasPush = voice.mode === "push";
     if (wasPush) { voice.mode = "off"; closeMicrophone(); }
     if (spoken < MIN_SPEECH_MS) {
-      if (wasPush) { addLine("note", "I didn't hear anything."); setState("idle", "Ready"); }
+      if (wasPush) addLine("note", "I didn't hear anything.");
+      rest();
       return;
     }
     const total = chunks.reduce((n, c) => n + c.length, 0);
@@ -294,8 +307,8 @@
   async function startPush() {
     if (voice.busy) return;
     stopSpeaking();
-    if (voice.mode === "hands-free") return;
-    panel.hidden = false;
+    if (["hands-free", "channel"].includes(voice.mode)) return;
+    panel.hidden = Boolean(document.querySelector("#command-page:not([hidden])"));      // that page shows the conversation itself
     try {
       voice.mode = "push";
       voice.startedAt = Date.now();
@@ -308,6 +321,38 @@
       addLine("error", error.message || "The microphone could not be opened.");
     }
   }
+
+  async function openChannel() {
+    if (voice.mode === "push") finishPush(false);
+    voice.mode = "channel";
+    voice.lastHeard = Date.now();
+    voice.capturing = false;
+    try {
+      await openMicrophone();
+      rest();
+    } catch (error) {
+      voice.mode = "off";
+      rest();
+      addLine("error", error.message || "The microphone could not be opened.");
+    }
+  }
+
+  function endChannel(why) {
+    if (voice.mode !== "channel") return;
+    voice.mode = "off";
+    voice.capturing = false;
+    if (why) addLine("note", why);
+    if (voice.settings?.hands_free) { setHandsFree(true); return; }
+    closeMicrophone();
+    if (!voice.busy && !voice.speaking) rest();
+  }
+
+  window.harveyVoice = {
+    toggle: () => { if (voice.mode === "channel") { stopSpeaking(); endChannel("The channel is closed."); } else openChannel(); },
+    say: (text) => { stopSpeaking(); return send(JSON.stringify({ text }), "/api/voice-os/command"); },
+    settings: () => { panel.hidden = !panel.hidden; form.open = true; },
+    log,
+  };
 
   async function setHandsFree(on) {
     if (on) {
@@ -333,11 +378,7 @@
     startPush();
   });
   root.querySelector(".hv-close").addEventListener("click", () => { panel.hidden = true; });
-  // the sidebar's "Voice commands" item opens this panel; the hint hides once the owner has used voice
-  document.querySelector("#nav-voice")?.addEventListener("click", () => {
-    panel.hidden = false;
-    root.querySelector(".hv-type input")?.focus();
-  });
+  // the hint hides once the owner has used voice
   if (localStorage.getItem("harvey.voice.used")) root.classList.add("hv-used");
   orb.addEventListener("click", () => { localStorage.setItem("harvey.voice.used", "1"); root.classList.add("hv-used"); });
   orb.addEventListener("contextmenu", (event) => { event.preventDefault(); panel.hidden = !panel.hidden; });
@@ -346,7 +387,7 @@
   document.addEventListener("keydown", (event) => {
     if (!currentUserReady()) return;
     if (event.code === "Space" && event.ctrlKey) { event.preventDefault(); orb.click(); return; }
-    if (event.code === "Space" && !event.repeat && !typing(event.target) && voice.mode !== "hands-free") {
+    if (event.code === "Space" && !event.repeat && !typing(event.target) && !["hands-free", "channel"].includes(voice.mode)) {
       event.preventDefault();
       voice.holdSpace = true;
       startPush();

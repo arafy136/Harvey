@@ -179,7 +179,7 @@ class OperatorFixTests(OperatorTests):
 
     def test_failed_task_can_be_resumed(self):
         op.update_settings(enabled=True)
-        task = op.create_task("Open chrome", 1)
+        task = op.create_task("Tidy the desktop", 1)
         with mock.patch.object(op, "_gemini", side_effect=op.OperatorError("Gemini was busy")):
             worker = op.OperatorWorker()
             worker.executor = FakeExecutor()

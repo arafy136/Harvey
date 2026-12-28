@@ -506,7 +506,7 @@ def _deep(row):
     asked, data = {**row["asked"], "company": row["company"]}, row["data"]
     look = data["look"]
     if "found" not in data:
-        found = makers.search({k: asked.get(k) or ([] if k == "emails" else "") for k in ("company", "website", "phone", "emails", "name")},
+        found = makers.search({**{k: asked.get(k) or ([] if k == "emails" else "") for k in ("company", "website", "phone", "emails", "name")}, "found_on_map": row["file"] == FOUND},
                               lambda text: _store(row["id"], step=text), extra=QUESTION, site=data.get("crawl"))
         found["business"] = _business(found.pop("raw").get("business"), found.pop("seen"), _site_of(look["site"]))
         data["found"] = found

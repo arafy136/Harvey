@@ -10,7 +10,7 @@ import threading
 import time
 from datetime import datetime, timedelta
 
-from app.services import agent_llm, deal_service as deals, followup_service as fu, inbox_service as inbox
+from app.services import agent_llm, deal_service as deals, followup_service as fu, inbox_service as inbox, site_check as prospects
 
 FollowupError = fu.FollowupError
 GAP = re.compile(r"\[add:", re.I)
@@ -51,6 +51,7 @@ Write the next email from us:
 - Never invent anything: no price, time, date, link, past client, result or promise that is not in the JSON. Never offer or mention a discount.
 - When something they ask for is not in the JSON, write [add: what is needed] at that place, and list it in "missing".
 - Offer a call at two or three of the free times when there are any and a call makes sense, with the time zone as given. Without free times, ask what time suits them.
+- "their_website", when given, is what we saw on their own website. Use at most one point of it, and only when it helps to answer them.
 - When they say no, thank them in two sentences and leave it there.
 Return JSON: {"reply": "the email", "missing": ["what the owner must add"]}"""
 
@@ -59,7 +60,8 @@ def _facts(c, wish):
     rules = deals.rules()
     prices = [f"{p['service']}: {rules['currency']} {p['price']:g} {deals.UNITS[p['unit']]}" for p in rules["prices"] if p["price"]]
     from app.services import calendar_service as calendar
-    return {"us": rules["business"], "today": datetime.now().strftime("%A %d %B %Y"), "their_company": c["company"], "their_name": c["name"], "prices": prices, "free_times": calendar.offer(), "wish": wish,
+    seen = prospects.facts(c.get("lead_id"))
+    return {**({"their_website": seen} if seen else {}), "us": rules["business"], "today": datetime.now().strftime("%A %d %B %Y"), "their_company": c["company"], "their_name": c["name"], "prices": prices, "free_times": calendar.offer(), "wish": wish,
             "conversation": [{"from": "us" if m["side"] == "us" else "them", "at": m["at"][:16], "subject": m["subject"], "text": m["text"][:2500]} for m in c["_messages"][-8:] if not m["kind"]]}
 
 

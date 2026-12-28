@@ -14,6 +14,7 @@ from app.api.browser_capture import router as browser_capture_router
 from app.api.business import router as business_router
 from app.api.dashboard import router as dashboard_router
 from app.api.deals import router as deals_router
+from app.api.command import router as command_router
 from app.api.goals import router as goals_router
 from app.api.desktop import router as desktop_router
 from app.api.operator import router as operator_router
@@ -98,6 +99,7 @@ app.include_router(lead_scoring_router)
 app.include_router(lead_finder_router)
 app.include_router(deals_router)
 app.include_router(goals_router)
+app.include_router(command_router)
 app.include_router(integrations_router)
 app.include_router(leads_router)
 app.include_router(missions_router)

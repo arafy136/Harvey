@@ -7,12 +7,22 @@ Playwright's sync API is single-threaded: only the Operator worker thread
 may call this class.
 """
 
+import urllib.parse
 from pathlib import Path
 
 PROFILE = Path(__file__).resolve().parents[3] / "data" / "harvey-browser"
 MAX_TEXT = 12000
 JOB_PAGE_CHECKS = ("just a moment", "verify you are human", "checking your browser", "challenge - upwork",
                    "enable javascript and cookies", "security check")
+
+
+NO_PROGRAMS = ("linkedin.com", "facebook.com", "instagram.com", "upwork.com")      # their rules do not allow a program to browse them
+
+
+def _allowed(url):
+    host = (urllib.parse.urlsplit(url).hostname or "").lower()
+    if any(host == s or host.endswith("." + s) for s in NO_PROGRAMS):
+        raise BrowserError(f"{host} does not allow programs to browse it. Open it yourself in your own Chrome.")
 
 
 class BrowserError(ValueError):
@@ -88,6 +98,7 @@ class HarveyBrowser:
         url = url.strip()
         if not url.startswith(("http://", "https://")):
             url = "https://" + url
+        _allowed(url)
 
         def work():
             page = self._page()
@@ -117,6 +128,11 @@ class HarveyBrowser:
             page = self._page()
             self._locate(page, target).click(timeout=15000)
             page.wait_for_load_state("domcontentloaded", timeout=20000)
+            try:
+                _allowed(page.url)
+            except BrowserError:
+                page.goto("about:blank")
+                raise
             return f"Clicked '{target}'. " + self._summary(page)
         return self._wrap(work)
 
@@ -183,6 +199,20 @@ class HarveyBrowser:
                                        "check). Complete it in Harvey's Chrome, then press Research again.")
                 text = "\n".join(line.strip() for line in text.splitlines() if line.strip())
                 return {"url": page.url, "title": page.title()[:300], "text": text[:40000]}
+            finally:
+                try:
+                    page.close()
+                except Exception:
+                    pass
+        return self._wrap(work)
+
+    def look_at(self, look):
+        """Give a fresh tab to `look(page)` and close it afterwards."""
+        def work():
+            self._page()
+            page = self._context.new_page()
+            try:
+                return look(page)
             finally:
                 try:
                     page.close()

@@ -11,6 +11,8 @@ from app.services.decision_maker_service import create_decision_maker_tables
 from app.services.calendar_service import create_calendar_tables
 from app.services.deal_service import create_deal_tables
 from app.services.goal_service import create_goal_tables
+from app.services.phone_service import create_phone_tables
+from app.services.site_check import create_prospect_tables
 from app.services.card_service import create_card_tables
 from app.services.invoice_service import create_invoice_tables
 from app.services.reply_writer import create_reply_tables
@@ -1059,6 +1061,8 @@ def initialize_database():
         create_calendar_tables(cursor)
         create_reply_tables(cursor)
         create_goal_tables(cursor)
+        create_phone_tables(cursor)
+        create_prospect_tables(cursor)
         connection.commit()
         print("Harvey database tables initialized successfully.")
 

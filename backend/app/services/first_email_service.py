@@ -510,6 +510,36 @@ def _numbers(text):
     return set(re.findall(r"\d+", text.replace(",", "")))
 
 
+SLIPPING, GOOGLE, NOTICE = "Where customers may be slipping away", "What Google notices", "What visitors may notice"
+PLAIN = {       # what the check found -> the sentence about it, the most important first
+    "Phone layout": (SLIPPING, "The website has no setting for phone screens, so on a phone it may show up small and hard to read. Many people look for a business on their phone first."),
+    "Links that lead to a missing page": (SLIPPING, "Some links lead to a page that no longer exists ({found}). A visitor who lands there may simply leave."),
+    "Secure connection": (SLIPPING, "The website opens without a secure connection, and browsers warn visitors about that. It is a quick thing to put right."),
+    "Phone on the homepage": (SLIPPING, "I could not find a phone number on the homepage that a visitor can tap to call. On a phone, one tap makes it much easier to reach you."),
+    "Homepage title": (GOOGLE, "The homepage has no title, which is the blue line people click in Google. A clear one says what you do and where."),
+    "Website address": (GOOGLE, "The website runs on a free builder address and not on your own name. Your own address looks more trustworthy and is easier to remember."),
+    "Homepage description": (GOOGLE, "The homepage has no description, so Google picks its own words to show under your name. Two good lines there can bring you more clicks."),
+    "Pages with the same title as the homepage": (GOOGLE, "Some pages have the same title as the homepage ({found}), so Google cannot tell them apart well."),
+    "Structured business data": (GOOGLE, "The homepage does not give Google your business details, such as opening hours and address, in the form it reads best."),
+    "Main heading (H1)": (GOOGLE, "The homepage does not have one clear main heading, which helps both visitors and Google see at once what you offer."),
+    "Pages without a description": (GOOGLE, "Some pages have no description for Google ({found})."),
+    "Pages without a main heading": (GOOGLE, "Some pages have no main heading ({found})."),
+    "Year in the footer": (NOTICE, "The footer still says {found}. It is a small thing, but it can make people wonder whether the business is still active."),
+    "Images without alt text": (NOTICE, "Some images have no description ({found}). People who use a screen reader miss them, and so does Google."),
+    "Preview image for shared links": (NOTICE, "When someone shares your website in a message or on social media, no picture is set to go with it. A good photo there makes people curious."),
+}
+
+
+def plain_answer(company, facts):
+    """The email's own part without an AI: the most important findings in fixed sentences, in the shape the AI answers in."""
+    found, blocks = {f[0]: (i, f[1]) for i, f in enumerate(facts) if f[2] == "warn"}, {}
+    for label in [x for x in PLAIN if x in found][:5]:
+        head, text = PLAIN[label]
+        blocks.setdefault(head, []).append({"fact": found[label][0], "text": text.format(found=found[label][1])})
+    return {"subject": f"{company}: a few thoughts on your website", "opening": "", "quote": "", "blocks": [{"head": h, "items": items} for h, items in blocks.items()],
+            "good": "The good news is that none of this needs a new start, and fixing it can make it easier for customers to find and reach you."}
+
+
 def write_draft(lead_id, website):
     """Research the lead's website now, then have the AI write the email from that research only."""
     from app.services import agent_llm
@@ -531,12 +561,12 @@ def write_draft(lead_id, website):
                         "page_text": research["text"]}, ensure_ascii=False)
     try:
         answer = agent_llm._gemini(WRITER, [{"role": "user", "content": asked}])
-    except agent_llm.BrainError as error:                   # Gemini's daily limit is small: the owner's Codex writes instead
+    except agent_llm.BrainError:                            # Gemini's daily limit is small: the owner's Codex writes instead
         from app.services import lead_hunter_service as hunter
         try:
             answer = hunter._parse_json(hunter._call_codex(f"{WRITER}\n\nThe JSON:\n{asked}", False)[0])
-        except hunter.LeadHunterError as second:
-            raise FollowupError(f"The website is checked, but the email could not be written: {error} {second}") from None
+        except hunter.LeadHunterError:
+            answer = plain_answer(company, research["facts"])          # no AI today: fixed sentences about the same facts
     flat = lambda t: re.sub(r"\W+", " ", str(t or "")).strip().lower()
     known = _numbers(asked)
     honest = lambda t: bool(t) and _numbers(t) <= known and not re.search(r"[{}\[\]<>]", t)

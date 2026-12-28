@@ -81,6 +81,11 @@ WHEN_WORDS = rf"\b(?:today|tomorrow|day after tomorrow|tonight|aaj|kal|parson?|o
 def command(clean, visible):
     """Returns {say, action} or None when this is not about sales. `visible(page)` says if a page is in the menu."""
     low = clean.lower().strip(" .!?")
+    if visible("command"):
+        from app.services import command_service
+        found = command_service.speak(clean)
+        if found:
+            return found
     asks = re.search(r"\b(?:how many|how much|any|what|which|who|do i have|kitn[aeiy]\w*|koi|kya|kaun\w*|is there|are there)\b", low)
 
     goal = re.match(r"(?:new goal|add (?:a )?goal|create (?:a )?goal|goal)[:,]?\s+(.{4,400})$", clean, re.I)

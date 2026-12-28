@@ -284,4 +284,4 @@ async function dlHome() {
     ["invoices", "Invoices", bills.invoices.filter((i) => i.open > 0).length, bills.sums.filter((s) => s.open).map((s) => `${prMoney(s, s.open)} to come`).join(", ") || "nothing open"]];
   dlEl("hm-ways").innerHTML = tiles.filter(([page]) => pageAllowed(page)).map(([page, label, n, note]) => `<button type="button" class="os-card" data-hm-go="${page}"><small>${label}</small><strong>${n.toLocaleString("en-US")}</strong><small class="muted">${escapeHtml(note)}</small></button>`).join("");
 }
-dlEl("hm-ways").addEventListener("click", (e) => { const page = e.target.closest("[data-hm-go]")?.dataset.hmGo; if (page) document.querySelector(`.nav-item[data-page-nav="${page}"]`).click(); });
+pageViews.home.addEventListener("click", (e) => { const page = e.target.closest("[data-hm-go]")?.dataset.hmGo; if (page) document.querySelector(`.nav-item[data-page-nav="${page}"]`).click(); });

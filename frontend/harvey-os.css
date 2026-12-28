@@ -695,16 +695,16 @@ html[data-theme="dark"] .os-core {
 @media (prefers-reduced-motion: reduce) { .os-aurora span { animation: none; } }
 
 /* ---------------------------------------------------------------- Harvey voice orb (voice-os.js) */
-.hv-voice { position: fixed; right: 22px; bottom: 22px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; --hv-level: 0; }
+.hv-voice { position: fixed; right: 22px; bottom: 22px; z-index: 60; display: flex; flex-direction: column; align-items: flex-end; gap: 12px; }
 .hv-orb { position: relative; width: 62px; height: 62px; border: 0; border-radius: 50%; cursor: pointer; padding: 0;
   background: radial-gradient(circle at 35% 30%, #bfeaff 0%, var(--os-accent) 46%, #0a3f8f 100%);
   box-shadow: 0 10px 30px rgba(var(--os-accent-rgb), .45), inset 0 1px 0 rgba(255,255,255,.6); transition: transform .15s ease; }
 .hv-orb:hover { transform: scale(1.05); }
 .hv-orb:focus-visible { outline: 3px solid rgba(var(--os-accent-rgb), .6); outline-offset: 4px; }
 .hv-core { position: absolute; inset: 21px; border-radius: 50%; background: rgba(255,255,255,.92);
-  box-shadow: 0 0 12px rgba(255,255,255,.8); transform: scale(calc(.7 + var(--hv-level) * .9)); transition: transform .08s linear; }
+  box-shadow: 0 0 12px rgba(255,255,255,.8); transform: scale(calc(.7 + var(--hv-level, 0) * .9)); transition: transform .08s linear; }
 .hv-ring { position: absolute; inset: -6px; border-radius: 50%; border: 2px solid rgba(var(--os-accent-rgb), .0); }
-.hv-voice[data-state="listening"] .hv-ring { border-color: rgba(var(--os-accent-rgb), .7); transform: scale(calc(1 + var(--hv-level) * .35)); }
+.hv-voice[data-state="listening"] .hv-ring { border-color: rgba(var(--os-accent-rgb), .7); transform: scale(calc(1 + var(--hv-level, 0) * .35)); }
 .hv-voice[data-state="standby"] .hv-ring { border-color: rgba(var(--os-accent-rgb), .35); border-style: dashed; }
 .hv-voice[data-state="thinking"] .hv-ring { border-color: rgba(var(--os-accent-rgb), .8) transparent rgba(var(--os-accent-rgb), .8) transparent; animation: hv-spin .9s linear infinite; }
 html.motion-paused .hv-voice[data-state="thinking"] .hv-ring { animation-play-state: running !important; }
