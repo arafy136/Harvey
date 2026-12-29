@@ -112,6 +112,78 @@ class SiteFinder(_Base):
         for url in ("https://www.yelp.com/biz/x", "https://facebook.com/x", "https://portland.citysearch.com/x"):
             self.assertIsNone(site_finder._open({"company": "X Cafe", "phone": "", "place": CITY}, url, True), url)
 
+    # ------------------------------------------------------------ into First emails
+
+    def ready(self, company="Mud Coffee", email="mud@gmail.com", key="osm:1", **more):
+        lead = self.lead(company, key=key)
+        values = {"email": email, "checked_at": "2026-12-29 10:00:00", **more}
+        fu._db(f"UPDATE found_leads SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?", (*values.values(), lead))
+        return lead
+
+    def sheet(self):
+        """A stand-in for the leads sheet and for the look at mail servers."""
+        def add(values, email):
+            self.added.append(values)
+            return fu._db("INSERT INTO followup_leads (email, company, sheet_row, state) VALUES (?, ?, 9, 'not_emailed')", (email, values["company"]))
+        self.added = []
+        mock.patch.object(finder.line, "_add", side_effect=add).start()
+        self.dns = mock.patch.object(web_checks, "dns", return_value=[]).start()
+        self.mail = mock.patch.object(web_checks, "mail_setup", return_value={"checked": True, "accepts_email": True}).start()
+
+    def test_a_checked_business_without_a_website_gets_a_draft_and_nothing_is_sent(self):
+        self.sheet()
+        lead = self.ready(social="https://www.facebook.com/1")
+        self.assertEqual((1, ""), finder.push())
+        self.assertEqual("added", self.row(lead)["status"])
+        self.assertEqual("https://www.facebook.com/1", self.added[0]["facebook"])
+        draft = dict(fu._db("SELECT * FROM first_emails", (), "one"))
+        self.assertEqual(("draft", "mud@gmail.com"), (draft["status"], draft["to_email"]))
+        for part in ("in Portland. I looked for your website and could not find one", "your menu, opening hours", "Facebook page listed for you", "if only 40 customers a month go elsewhere because of this, at about $12 each"):
+            self.assertIn(part, draft["body"])
+        self.assertEqual((0, ""), finder.push())
+        self.assertEqual(1, len(self.added))
+
+    def test_a_website_that_may_be_theirs_waits_for_the_owner(self):
+        self.sheet()
+        self.dns.return_value = ["1.2.3.4"]
+        maybe, own = self.ready(maybe="https://mud.com"), self.ready("Fat Cat", "info@fatcat.com", "osm:2")
+        self.assertEqual((0, ""), finder.push())
+        self.assertEqual(("no_website", "https://fatcat.com/"), (self.row(own)["status"], self.row(own)["maybe"]))
+        finder.write_first(maybe)
+        self.assertEqual("added", self.row(maybe)["status"])
+
+    def test_a_listed_website_that_no_longer_exists_is_named_in_the_email(self):
+        self.sheet()
+        self.ready(maybe="https://www.mud.com/")
+        finder.push()
+        self.assertIn("The website listed for you, mud.com, no longer opens", fu._db("SELECT body FROM first_emails", (), "one")["body"])
+        self.ready("Cat Cafe", "cat@gmail.com", "osm:3", maybe="https://cat.com")
+        with mock.patch.object(web_checks, "dns", return_value=None):      # no internet here is not a dead website
+            self.assertEqual((0, ""), finder.push())
+
+    def test_unchecked_known_and_unreachable_ones_get_no_email(self):
+        self.sheet()
+        self.ready(checked_at="")
+        self.assertEqual((0, ""), finder.push())
+        known = self.ready("Old Lead", "old@lead.com", "osm:2")
+        fu._db("UPDATE followup_leads SET first_sent_at = '2026-01-01' WHERE email = 'old@lead.com'")
+        with mock.patch.object(fu, "FREE_MAIL", {"lead.com", "gmail.com"}):
+            finder.push()
+        self.assertEqual("known", self.row(known)["status"])
+        self.mail.return_value = {"checked": True, "accepts_email": False}
+        bad = self.ready("Bad Mail", "bad@gmail.com", "osm:3")
+        self.assertEqual((0, ""), finder.push())
+        self.assertIn("cannot receive email", self.row(bad)["note"])
+        self.assertEqual([], self.added)
+
+    def test_when_the_sheet_is_away_the_next_round_goes_on(self):
+        self.sheet()
+        lead = self.ready()
+        with mock.patch.object(finder.line, "_add", side_effect=fu.FollowupError("The sheet did not answer.")):
+            self.assertEqual((0, "First emails: The sheet did not answer."), finder.push())
+        self.assertEqual("no_website", self.row(lead)["status"])
+        self.assertEqual((1, ""), finder.push())
+
     # ------------------------------------------------------------ the monthly number
 
     def draft(self, body, niche="Restaurants", city="Leeds, UK", company="Sun Grill"):

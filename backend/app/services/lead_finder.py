@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timedelta, timezone
 from email.utils import parsedate_to_datetime
 
-from app.services import decision_maker_service as makers, followup_service as fu, lead_scoring_line as line, web_checks
+from app.services import decision_maker_service as makers, first_email_service, followup_service as fu, lead_scoring_line as line, web_checks
 from app.services import lead_hunter_service as hunter
 
 FollowupError = fu.FollowupError
@@ -65,6 +65,7 @@ NOT_OURS = re.compile(r"\b(?:manufactur\w*|garment|apparel|fashion|interior|rend
 TOO_BIG = 250_000                                           # a tender above this is for large suppliers
 
 
+PUSH_A_RUN = 60                     # businesses without a website that get a drafted first email in one go
 VERIFY_A_RUN = 80                   # businesses without a website looked up in one go; one city list at most is fetched for them
 
 LOCK = threading.Lock()
@@ -101,6 +102,8 @@ def create_finder_tables(cursor):
     for column in ("checked_at", "social", "maybe"):        # looked up on the web, their Facebook or Instagram page, a website Harvey could not confirm
         if column not in have:
             cursor.execute(f"ALTER TABLE found_leads ADD COLUMN {column} TEXT NOT NULL DEFAULT ''")
+    if "lead_id" not in have:                               # its row in followup_leads, once it has a first email
+        cursor.execute("ALTER TABLE found_leads ADD COLUMN lead_id INTEGER")
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS lead_finder_state (
             id INTEGER PRIMARY KEY CHECK (id = 1),
@@ -322,6 +325,68 @@ def _verified(row, result):
         values |= {"status": "hidden", "note": "The business list says it is closed for good."}
     fu._db(f"UPDATE found_leads SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ? AND status = 'no_website'", (*values.values(), row["id"]))
     return bool(site)
+
+
+def _gone(url):
+    """True when this address does not exist any more. Anything else (blocked, slow, somebody else's page) is not sure enough."""
+    hosts = {urllib.parse.urlsplit(url).hostname or "", web_checks.domain_of(url)} - {""}
+    return bool(hosts) and all(web_checks.dns(host, "A") == [] for host in hosts)        # None would be: no answer now
+
+
+def push(ids=None):
+    """Businesses that were looked up, have no website and do have an email: into the leads sheet, with a drafted first email.
+    One with a website Harvey could not confirm waits for the owner, who sends it on with `ids`. Returns (drafted, problem)."""
+    only = f"id IN ({','.join(map(str, map(int, ids)))})" if ids else "note = ''"
+    rows = [dict(r) for r in fu._db(f"SELECT * FROM found_leads WHERE kind = 'business' AND status = 'no_website' AND checked_at != '' AND email != '' AND {only} ORDER BY id LIMIT ?", (PUSH_A_RUN,), "all")]
+    done, mark = 0, lambda row, **values: fu._db(f"UPDATE found_leads SET {', '.join(f'{k} = ?' for k in values)} WHERE id = ?", (*values.values(), row["id"]))
+    for row in rows:
+        if JOB["stop"] and not ids:
+            break
+        email, host = row["email"].lower(), row["email"].lower().split("@")[-1]
+        site = row["maybe"] or ("" if host in fu.FREE_MAIL else f"https://{host}/")      # an address of its own means there may be a website too
+        dead = bool(row["maybe"]) and _gone(row["maybe"])
+        if site and not dead and not ids:
+            if not row["maybe"]:
+                mark(row, maybe=site)
+            continue
+        if fu._suppressed(email):
+            mark(row, status="known", note="This address asked not to be contacted.")
+            continue
+        setup = web_checks.mail_setup(host)
+        if setup["checked"] and not setup["accepts_email"]:
+            mark(row, note=f"{email} cannot receive email, so no first email was written.")
+            continue
+        try:
+            with line.SAVE:                                 # one row at a time in the sheet
+                old = fu._db("SELECT id, first_sent_at FROM followup_leads WHERE email = ?", (email,), "one")
+                if old and (old["first_sent_at"] or fu._db("SELECT 1 FROM first_emails WHERE lead_id = ?", (old["id"],), "one")):
+                    mark(row, status="known", note="Already in your leads.")
+                    continue
+                kind = "instagram" if "instagram." in row["social"] else "facebook"
+                lead_id = line._add({"company": row["company"], "email": email, "phone": row["phone"], **({kind: row["social"]} if row["social"] else {})}, email)
+            mark(row, lead_id=lead_id)
+            first_email_service.write_without_site(lead_id, row["trade"], row["place"], row["maybe"] if dead else "", row["social"])
+        except FollowupError as error:
+            if "already in the sheet" in str(error):
+                mark(row, status="known", note="Already in your leads.")
+                continue
+            return done, f"First emails: {error}"           # the sheet or the internet is away: the next round goes on
+        mark(row, status="added", note="In your leads, with a drafted first email.")
+        done += 1
+    return done, ""
+
+
+def write_first(lead_id):
+    """The owner looked, and wants the first email for this one."""
+    row = _found(lead_id)
+    if row["status"] != "no_website" or not row["email"]:
+        raise FollowupError("Only a business without a website and with an email can get this email.")
+    if not row["checked_at"]:
+        raise FollowupError("Press Look again first, so Harvey checks the web for their website.")
+    done, problem = push([lead_id])
+    if not done:
+        raise FollowupError(problem or _found(lead_id)["note"] or "Harvey could not write it.")
+    return "The draft is under First emails."
 
 
 WEB_PROMPT = """Find up to 25 independent small businesses for this search: {trade} in {place}.
@@ -563,8 +628,11 @@ def _run(place="", trade="", auto=False):
         problems += [problem] if problem else []
         if has_site and left() > 0:
             sent += feed(left(), start=not auto)
+        JOB["step"] = "Writing first emails for businesses without a website"
+        drafted, problem = push()
+        problems += [problem] if problem else []
         kept = waiting()
-        note = f"{found} new businesses and {asked} new requests found; {sent} sent to scoring." + (f" {has_site} of {looked} without a website on the map do have one." if looked else "") + (f" {kept} wait for tomorrow: today's limit is {now['daily_goal']}." if kept and left() <= 0 else "")
+        note = f"{found} new businesses and {asked} new requests found; {sent} sent to scoring." + (f" {has_site} of {looked} without a website on the map do have one." if looked else "") + (f" {drafted} without a website got a drafted first email." if drafted else "") + (f" {kept} wait for tomorrow: today's limit is {now['daily_goal']}." if kept and left() <= 0 else "")
     except FollowupError as error:
         note = f"Stopped: {error}"
     except Exception as error:                              # the scheduler must live on

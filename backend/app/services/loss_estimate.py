@@ -80,7 +80,8 @@ def sentence(lead_id, company="", address=""):
     if not now["enabled"]:
         return ""
     row = fu._db("SELECT asked FROM scored_leads WHERE lead_id = ? ORDER BY id DESC LIMIT 1", (lead_id,), "one")
-    asked = json.loads(row["asked"]) if row else {}
+    found = None if row else fu._db("SELECT trade, place FROM found_leads WHERE lead_id = ? LIMIT 1", (lead_id,), "one")        # never scored: it has no website
+    asked = json.loads(row["asked"]) if row else {"niche": found["trade"], "city": found["place"]} if found else {}
     kind = next(k for k in now["kinds"] if k["key"] == kind_of(asked.get("niche"), company))
     sign, people = _currency(asked.get("city") or asked.get("country"), address), kind["customers"]
     return (f"{START} if only {people:,} customer{'s' if people != 1 else ''} a month {'go' if people != 1 else 'goes'} elsewhere because of this, at about {sign}{kind['value']:,} each, "

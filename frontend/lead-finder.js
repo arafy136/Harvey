@@ -5,7 +5,7 @@ pageViews["lead-finder"] = document.querySelector("#lead-finder-page");
 
 const lf = { data: null, tab: "request", q: "", open: null, busy: false, timer: null, form: false };
 const lfEl = (id) => document.querySelector(`#lf-${id}`);
-const LF_TABS = [["request", "Asking for work now"], ["business", "Businesses"], ["no_website", "Without a website"], ["added", "Added by you"], ["known", "Already known"]];
+const LF_TABS = [["request", "Asking for work now"], ["business", "Businesses"], ["no_website", "Without a website"], ["added", "In your leads"], ["known", "Already known"]];
 const LF_EMPTY = { request: "No open requests yet. Press Search now.", business: "No businesses yet. Press Search now, or choose a city above.", no_website: "Nothing here yet.", added: "You have not added any yet.", known: "Nothing here." };
 let lfClear = null;
 function lfMessage(text, isError = false) {
@@ -58,14 +58,15 @@ function lfRenderDetail() {
   const facts = [["Where", l.place], ["Budget", l.worth], ["Answer before", lfDay(l.deadline)], ["Posted", lfDay(l.posted)], ["Email", l.email], ["Phone", l.phone], ["Found on", lf.data.sources[l.source] || l.source]].filter(([, v]) => v);
   const tender = ["contracts", "tenders", "ted"].includes(l.source);
   const said = request_ ? (tender ? "A public tender. Read on the notice who may apply and how; answers by email are often not accepted." : "They are asking for this work now. Open the post and answer there yourself.")
-    : l.status === "no_website" ? !l.checked_at ? "The map shows no website. Harvey has not looked on the web yet."
-      : l.maybe ? "A business list names a website, but Harvey could not confirm that it is theirs. It may be closed or belong to someone else by now, so open it with care."
-      : "Harvey looked in two business lists and at the web addresses their name suggests, and found no website. Have one quick look yourself before you write to them."
-    : l.status === "known" ? l.note : l.status === "waiting" ? `Waits for scoring. ${l.note}` : l.score === null ? "Harvey is researching it. See Lead scoring." : l.score >= lf.data.needed ? "Passed. It is in your leads with a drafted email." : `Below ${lf.data.needed}: no email goes to this lead.`;
+    : l.status === "no_website" ? l.note ? l.note : !l.checked_at ? "The map shows no website. Harvey has not looked on the web yet."
+      : l.maybe ? "A business list names a website, or their own email address suggests one, but Harvey could not confirm it. Open it with care: it may belong to someone else by now. If they really have none, press Write the first email."
+      : `Harvey looked in two business lists and at the web addresses their name suggests, and found no website. ${l.email ? "Harvey writes their first email on its next search." : "It has no email for them, so call them or find one."}`
+    : ["known", "added"].includes(l.status) ? l.note || "In your leads." : l.status === "waiting" ? `Waits for scoring. ${l.note}` : l.score === null ? "Harvey is researching it. See Lead scoring." : l.score >= lf.data.needed ? "Passed. It is in your leads with a drafted email." : `Below ${lf.data.needed}: no email goes to this lead.`;
   lfEl("detail").innerHTML = `
     <header class="fe-head"><div><h3>${escapeHtml(l.title || l.company)}</h3><small class="muted">${escapeHtml(l.title ? l.company : l.trade)}</small></div>
       <div class="dm-actions">${l.link && request_ ? `<a class="button primary" href="${escapeHtml(l.link)}" target="_blank" rel="noopener noreferrer">Open the post</a>` : ""}
       ${["new", "no_website"].includes(l.status) ? `<button type="button" class="button${request_ ? "" : " primary"}" data-lf-do="add"${off}>Add to my leads</button><button type="button" class="button quiet" data-lf-do="hide"${off}>Not for us</button>` : ""}
+      ${l.status === "no_website" && l.email && l.checked_at ? `<button type="button" class="button quiet" data-lf-do="first-email"${off}>Write the first email</button>` : ""}
       ${l.status === "no_website" ? `<button type="button" class="button quiet" data-lf-do="verify"${off}>Look again</button>` : ""}
       ${l.status === "waiting" ? `<button type="button" class="button quiet" data-lf-do="hide"${off}>Not for us</button>` : ""}</div></header>
     <p class="fe-note">${escapeHtml(said)}</p>
@@ -123,7 +124,7 @@ lfEl("list").addEventListener("click", (e) => {
 });
 lfEl("detail").addEventListener("click", (e) => {
   const what = e.target.closest("[data-lf-do]")?.dataset.lfDo;
-  if (what === "verify") { let said = ""; lfDo(async () => { said = (await lfPost(`${lf.open}/verify`)).message; }, "").then(() => lfMessage(said)); return; }
+  if (what === "verify" || what === "first-email") { let said = ""; lfDo(async () => { said = (await lfPost(`${lf.open}/${what}`)).message; }, "").then(() => said && lfMessage(said)); return; }
   if (what) lfDo(() => lfPost(`${lf.open}/${what}`), what === "add" ? "Added to your leads." : "Hidden.");
 });
 let lfTyping = null;

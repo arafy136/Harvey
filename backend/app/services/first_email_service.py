@@ -601,6 +601,39 @@ def write_draft(lead_id, website):
                       text, research)
 
 
+MISSING = {     # what people look for first, by kind of business (loss_estimate.KINDS)
+    "restaurants": "your menu, opening hours and a way to order or book", "cafes": "your menu, opening hours and where to find you",
+    "beauty": "your services, prices and a way to book", "dentists": "your services, opening hours and a way to make an appointment",
+    "fitness": "your classes, prices and a way to try one", "garages": "your services, opening hours and a way to book their car in",
+    "hotels": "your rooms, prices and a way to book with you directly", "shops": "what you sell, opening hours and where to find you",
+}
+
+
+def write_without_site(lead_id, trade="", place="", dead="", social=""):
+    """The first email to a business that has no website, in fixed sentences: only what Harvey looked up, so no AI is asked.
+    `dead`: the address a business list names for it, which no longer exists."""
+    from app.services import loss_estimate
+    lead = _lead(lead_id)
+    company, first, city = lead["company"], fu._first_name(lead), str(place or "").split(",")[0].strip()
+    page = "Instagram" if "instagram." in social else "Facebook" if social else ""
+    wants = MISSING.get(loss_estimate.kind_of(trade, company), "your services, some photos of your work and a way to reach you")
+    site = web_checks.domain_of(dead) if dead else ""
+    opening = f"I came across {company} while looking at local businesses{f' in {city}' if city else ''}. " + (
+        f"The website listed for you, {site}, no longer opens, and I could not find a new one." if site else "I looked for your website and could not find one. If I missed it, please tell me.")
+    points = ([f"People may still find {site} in business lists. When it does not open, some of them may think you have closed."] if site else []) + [
+        f"Many people search online before they visit or call. Without a website, they may not find {wants}.",
+        f"I did find a {page} page listed for you, which is a good start. But not everyone uses {page}, and a website of your own gives Google a place to send people." if page
+        else "A website of your own gives Google a place to send people who search for what you do."]
+    parts = [f"Greetings {first}," if first else "Greetings,", "I hope you are doing amazing and life is treating you well.", INTRO, opening,
+             SLIPPING + "\n" + "\n".join(f"• {p}" for p in points),
+             "The good news is that you do not need anything big. A simple, clear website can already make it easier for customers to find and choose you.",
+             CLOSE, "Would sometime this week or next work for you?", "Warm regards"]
+    text = loss_estimate.put("\n\n".join(parts), loss_estimate.sentence(lead_id, company, _lead_addresses(lead)[0]))
+    facts = [["Website", f"{site} no longer exists" if site else "none found", "warn"], ["Looked in", "two business lists and the addresses their name suggests", ""], *([[f"{page} page", social, ""]] if page else [])]
+    return save_draft(lead_id, f"{company}: your website no longer opens" if site else f"{company}: I could not find your website", text,
+                      {"site": "", "checked_at": fu._iso(fu._now()), "facts": facts}, note="Harvey found no website of theirs. Have one quick look yourself before you send this.")
+
+
 def without_draft(owner=None):
     """Leads nobody has emailed yet that have no draft, with their website."""
     have = {r["lead_id"] for r in fu._db("SELECT lead_id FROM first_emails", (), "all")}
