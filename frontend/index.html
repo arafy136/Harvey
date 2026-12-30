@@ -11,7 +11,7 @@
     <link rel="stylesheet" href="agents.css?v=3">
     <link rel="stylesheet" href="harvey-os.css?v=26">
     <link rel="stylesheet" href="harvey-pro.css?v=21">
-    <link rel="stylesheet" href="mac.css?v=6">
+    <link rel="stylesheet" href="mac.css?v=7">
     <script src="theme.js?v=4"></script>
   </head>
   <body>
@@ -1701,10 +1701,21 @@
             <div>
               <p class="eyebrow">First emails</p>
               <h2 id="first-emails-title">Every first email, with the research behind it.</h2>
-              <p class="muted">Choose the mailbox, read the email, press Send. It goes out with that mailbox's own signature, shows in its Outlook Sent folder, and the follow-up clock starts. Nothing is sent until you press Send.</p>
+              <p class="muted">Choose the mailbox, read the email, press Send. It goes out with that mailbox's own signature, shows in its Outlook Sent folder, and the follow-up clock starts. Apart from the automatic emails below, nothing is sent until you press Send.</p>
             </div>
           </header>
           <p id="fe-message" class="form-message" role="status" hidden></p>
+          <section class="os-card fe-auto" id="fe-auto" hidden aria-labelledby="fe-auto-title">
+            <div class="fe-auto-top"><h3 id="fe-auto-title">Automatic first emails</h3><span id="fe-auto-state" class="muted"></span></div>
+            <ul id="fe-auto-boxes"></ul>
+            <details><summary>Change</summary><form id="fe-auto-form" class="dl-form">
+              <label class="fu-switch"><input type="checkbox" name="enabled"> Send first emails by themselves every day</label>
+              <fieldset><legend>From these mailboxes</legend><div id="fe-auto-pick"></div></fieldset>
+              <div class="fe-auto-row"><label>At least <input type="number" name="low" min="1" max="50" required></label><label>At most <input type="number" name="high" min="1" max="50" required></label>
+                <label>Start <select name="from_hour"></select></label><label>End <select name="to_hour"></select></label></div>
+              <p class="muted">The numbers are per mailbox and day, and emails you send from here yourself count too. The hours are your own clock. Harvey must be open. Only leads that pass every check are taken: score above the mark, an address on their own website or domain, a confirmed independent business, and nothing for you to check.</p>
+              <div class="dm-actions"><button class="button primary">Save</button></div></form></details>
+          </section>
           <section class="os-card fe-from">
             <label class="sl-field">Send from <select id="fe-mailbox"></select></label>
             <label class="sl-field">Your title in the email <input id="fe-role" maxlength="80" placeholder="for example Business Development Executive"></label>
@@ -2264,7 +2275,7 @@
     <script src="lead-hunter.js?v=13" defer></script>
     <script src="followups.js?v=23" defer></script>
     <script src="sheet-leads.js?v=13" defer></script>
-    <script src="first-emails.js?v=9" defer></script>
+    <script src="first-emails.js?v=10" defer></script>
     <script src="inbox.js?v=3" defer></script>
     <script src="decision-makers.js?v=1" defer></script>
     <script src="lead-scoring.js?v=3" defer></script>

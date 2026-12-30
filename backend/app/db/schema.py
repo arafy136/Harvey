@@ -5,6 +5,7 @@ from app.db.desktop_schema import create_desktop_tables
 from app.core.focus import create_focus_table
 from app.services.voice_commands import create_voice_table
 from app.services.lead_autopilot import create_autopilot_tables
+from app.services.auto_send import create_auto_send_tables
 from app.services.first_email_service import create_first_email_tables
 from app.services.followup_service import create_followup_tables
 from app.services.decision_maker_service import create_decision_maker_tables
@@ -1052,6 +1053,7 @@ def initialize_database():
         create_autopilot_tables(cursor)
         create_followup_tables(cursor)
         create_first_email_tables(cursor)
+        create_auto_send_tables(cursor)
         create_inbox_tables(cursor)
         create_decision_maker_tables(cursor)
         create_scoring_tables(cursor)

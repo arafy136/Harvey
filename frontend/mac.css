@@ -456,3 +456,11 @@ body:has(#command-page:not([hidden])) .hv-voice :is(.hv-orb, .hv-hint) { display
 .fe-kinds div { display: flex; align-items: center; gap: .5rem; }
 .fe-kinds span { flex: 1; min-width: 0; }
 #fe-kinds input { width: 5.6rem; flex: none; min-width: 0; }
+/* Automatic first emails */
+.fe-auto { padding: .9rem 1.2rem; margin-bottom: 1rem; min-width: 0; } .fe-auto :is(.fu-switch, .mt-inline) { white-space: normal; overflow-wrap: anywhere; }
+.fe-auto-top { display: flex; flex-wrap: wrap; align-items: baseline; gap: .3rem .9rem; } .fe-auto-top h3 { margin: 0; font-size: 1rem; }
+#fe-auto-boxes { list-style: none; margin: .7rem 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr)); gap: .7rem 1.6rem; } #fe-auto-boxes:empty { display: none; }
+#fe-auto-boxes li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: .25rem .8rem; font-size: .88rem; } #fe-auto-boxes :is(progress, small) { flex: 1 0 100%; } #fe-auto-boxes progress { height: 6px; accent-color: #30b953; }
+.fe-auto .dl-form, #fe-auto-pick { grid-template-columns: minmax(0, 1fr); } .fe-auto fieldset { min-width: 0; }
+.fe-auto summary { cursor: pointer; font-size: .85rem; } .fe-auto form { margin-top: .9rem; } .fe-auto fieldset { border: 0; padding: 0; margin: 0; } .fe-auto legend { font-size: .82rem; margin-bottom: .4rem; } #fe-auto-pick { display: grid; gap: .4rem; }
+.fe-auto-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr)); gap: .8rem; max-width: 40rem; }

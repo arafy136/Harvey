@@ -35,7 +35,7 @@ from app.api.voice import router as voice_router
 from app.api.focus import router as focus_router
 from app.api.voice_os import router as voice_os_router
 from app.db.schema import initialize_database
-from app.services import followup_service, lead_scoring_line
+from app.services import auto_send, followup_service, lead_scoring_line
 from app.services.agent_runtime import run_agent_scheduler
 from app.services.agent_service import ensure_builtin_team
 from app.services.operator_agent import recover_interrupted as recover_operator_tasks
@@ -56,10 +56,11 @@ async def lifespan(_: FastAPI):
     autopilot_task = asyncio.create_task(run_due_autopilot_loop())
     agents_task = asyncio.create_task(run_agent_scheduler())
     live_task = asyncio.create_task(followup_service.run_live_watch())    # emails sent from Outlook show up live
+    first_task = asyncio.create_task(auto_send.run_loop())    # checked leads get their first email, when the owner switched it on
     try:
         yield
     finally:
-        for task in (autopilot_task, agents_task, live_task):
+        for task in (autopilot_task, agents_task, live_task, first_task):
             task.cancel()
             with suppress(asyncio.CancelledError):
                 await task

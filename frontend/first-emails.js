@@ -89,7 +89,7 @@ function feRenderDetail() {
     <header class="fe-head"><div><h3>${escapeHtml(d.company || d.to_email)}</h3><small class="muted">${escapeHtml(d.name || "No contact name")}${r.site ? ` · ${slLink(r.site, escapeHtml(r.site.replace(/^https?:\/\//, "").replace(/\/$/, "")))}` : ""}</small></div>
       ${draft && pageAllowed("decision-makers") ? `<button type="button" class="button quiet" data-dm-lead="lead:${d.lead_id}">Find decision maker</button>` : ""}</header>
     ${d.error ? `<p class="fe-note bad">${escapeHtml(d.error)}</p>` : ""}
-    ${d.note && draft ? `<p class="fe-note${d.hold ? " bad" : ""}"><b>${d.hold ? "On hold:" : "Check first:"}</b> ${escapeHtml(d.note)}</p>` : ""}
+    ${(d.note || d.hold) && draft ? `<p class="fe-note${d.hold ? " bad" : ""}"><b>${d.hold ? "On hold:" : "Check first:"}</b> ${escapeHtml(d.note || "you kept it back.")}</p>` : ""}
     <div class="fe-two">
       <form class="fe-mail" id="fe-form">
         <label>To ${d.addresses.length > 1 && draft ? `<select name="to_email">${d.addresses.map((a) => `<option${a === d.to_email ? " selected" : ""}>${escapeHtml(a)}</option>`).join("")}</select>` : `<input value="${escapeHtml(d.to_email)}" readonly>`}</label>
@@ -97,7 +97,9 @@ function feRenderDetail() {
         <label>Email <textarea name="body" maxlength="8000"${draft ? "" : " readonly"}>${escapeHtml(feText(d.body))}</textarea></label>
         ${draft ? `<div class="fe-sign"><small class="muted">Signature added by Harvey</small>${mine?.signature ? '<iframe title="Signature" sandbox=""></iframe>' : '<p class="fe-note bad">No signature for this mailbox.</p>'}</div>
         <div class="lh-row"><button type="submit" class="button primary"${feCanSend() && !fe.busy ? "" : " disabled"}>Send from ${escapeHtml(mine?.address || "…")}</button>
-          <button type="button" class="button quiet" data-fe-save>Save changes</button></div>` : ""}
+          <button type="button" class="button quiet" data-fe-save>Save changes</button>
+          ${fe.auto?.enabled ? `<button type="button" class="button quiet" data-fe-hold="${d.hold ? "" : "1"}">${d.hold ? "Let it go out" : "Keep it back"}</button>` : ""}</div>
+        ${fe.auto?.enabled && d.id in fe.auto.reasons ? `<small class="muted">${fe.auto.reasons[d.id] ? `Harvey does not send this one by itself: ${escapeHtml(fe.auto.reasons[d.id])}.` : "This one goes out by itself when its turn comes."}</small>` : ""}` : ""}
       </form>
       <aside class="fe-research"><h4>Lead score</h4>
         ${d.scored ? `<p class="fe-score">${feScore(d.scored, " big")} <span class="muted">of 100</span></p>
@@ -117,7 +119,7 @@ function feRenderDetail() {
 function feRender() { feRenderFrom(); feRenderList(); feRenderDetail(); }
 
 async function loadFirstEmails(keepText = false) {
-  fe.data = await request("/api/first-emails");
+  [fe.data] = await Promise.all([request("/api/first-emails"), feAuto().catch(() => { feEl("auto").hidden = true; })]);
   if (!feDraft()) fe.open = null;
   if (keepText && fe.dirty) { feRenderFrom(); feRenderList(); } else feRender();
 }
@@ -207,6 +209,14 @@ feEl("detail").addEventListener("input", () => { fe.dirty = true; });
 feEl("detail").addEventListener("click", async (e) => {
   if (e.target.closest("[data-fe-save]") && (await feLeave())) { await loadFirstEmails(); feMessage("Saved."); }
 });
+feEl("detail").addEventListener("click", async (e) => {
+  const hold = e.target.closest("[data-fe-hold]");
+  if (!hold || !(await feLeave())) return;
+  try {
+    await request(`/api/first-emails/${fe.open}`, { method: "PATCH", body: JSON.stringify({ hold: Boolean(hold.dataset.feHold) }) });
+    await loadFirstEmails();
+  } catch (error) { feMessage(error.message, true); }
+});
 feEl("detail").addEventListener("submit", async (e) => {
   e.preventDefault();
   const d = feDraft();
@@ -279,3 +289,35 @@ feEl("estimate-form").addEventListener("submit", async (e) => {
     feMessage(`Saved. ${d.changed} unsent ${d.changed === 1 ? "draft" : "drafts"} updated.`);
   } catch (error) { feMessage(error.message, true); }
 });
+
+/* First emails that go out by themselves: only the owner sees and changes this. */
+const feHour = (h) => new Date(2000, 0, 1, h).toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+async function feAuto(change) {
+  const a = await request("/api/first-emails/auto", change ? { method: "PUT", body: JSON.stringify(change) } : {});
+  fe.auto = a;
+  feEl("auto").hidden = false;
+  feEl("auto-state").textContent = a.enabled ? `On, ${feHour(a.from_hour)} to ${feHour(a.to_hour)}. ${a.ready} checked ${a.ready === 1 ? "lead is" : "leads are"} ready, ${a.held} wait for you.` : `Off. ${a.ready} checked ${a.ready === 1 ? "lead is" : "leads are"} ready.`;
+  feEl("auto-boxes").innerHTML = a.enabled ? a.boxes.filter((b) => b.on).map((b) => {
+    const goal = b.target || a.high;
+    const next = b.note || (b.target && b.sent >= b.target ? "Done for today." : !a.open_now ? `Starts at ${feHour(a.from_hour)}.` : b.next_at ? `Next one around ${slShowTime(b.next_at)}.` : "Starts in a minute.");
+    return `<li><strong>${escapeHtml(b.name || b.address)}</strong><span>${b.sent} of ${b.target || `${a.low} to ${a.high}`} sent today</span><progress max="${goal}" value="${Math.min(b.sent, goal)}" aria-label="${escapeHtml(b.name || b.address)}: sent today"></progress><small class="${b.note ? "fe-problem" : "muted"}">${escapeHtml(next)}</small></li>`;
+  }).join("") : "";
+  const form = feEl("auto-form");
+  if (change || !form.closest("details").open) {
+    form.elements.enabled.checked = a.enabled;
+    feEl("auto-pick").innerHTML = a.boxes.map((b) => `<label class="mt-inline"><input type="checkbox" value="${b.id}"${b.on ? " checked" : ""}> ${escapeHtml(b.name || "No name")} · ${escapeHtml(b.address)}</label>`).join("");
+    for (const name of ["from_hour", "to_hour"]) form.elements[name].innerHTML = Array.from({ length: 24 }, (_, h) => `<option value="${h}">${feHour(h)}</option>`).join("");
+    for (const name of ["low", "high", "from_hour", "to_hour"]) form.elements[name].value = a[name];
+  }
+}
+feEl("auto-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target.elements;
+  try {
+    await feAuto({ enabled: f.enabled.checked, mailboxes: [...feEl("auto-pick").querySelectorAll("input:checked")].map((x) => Number(x.value)),
+      ...Object.fromEntries(["low", "high", "from_hour", "to_hour"].map((n) => [n, Number(f[n].value)])) });
+    if (fe.data && !fe.dirty) feRender();
+    feMessage(fe.auto.enabled ? "Saved. Harvey sends them by itself while it is open." : "Saved. Automatic emails are off.");
+  } catch (error) { feMessage(error.message, true); }
+});
+setInterval(() => { if (!feEl("auto").hidden && !pageViews["first-emails"].hidden && !document.hidden) feAuto().catch(() => {}); }, 60000);

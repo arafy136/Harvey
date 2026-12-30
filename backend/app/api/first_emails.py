@@ -4,7 +4,7 @@ from fastapi import APIRouter, HTTPException, status
 from pydantic import Field
 
 from app.api.followups import OUTREACH, WORK, Strict, _fail, _who
-from app.services import first_email_service as first, loss_estimate
+from app.services import auto_send, first_email_service as first, loss_estimate
 from app.services.auth_service import SessionPrincipal
 
 router = APIRouter(prefix="/api/first-emails", tags=["first-emails"])
@@ -15,11 +15,21 @@ class DraftPatch(Strict):
     body: str | None = Field(default=None, max_length=8000)
     to_email: str | None = Field(default=None, max_length=254)
     mailbox_id: int | None = None
+    hold: bool | None = None
 
 
 class EstimateIn(Strict):
     enabled: bool | None = None
     numbers: dict[str, list[int]] | None = Field(default=None, max_length=40)
+
+
+class AutoIn(Strict):
+    enabled: bool | None = None
+    mailboxes: list[int] | None = Field(default=None, max_length=30)
+    low: int | None = None
+    high: int | None = None
+    from_hour: int | None = None
+    to_hour: int | None = None
 
 
 class SendIn(Strict):
@@ -50,6 +60,20 @@ def estimate(principal: SessionPrincipal = OUTREACH):
 def change_estimate(payload: EstimateIn, principal: SessionPrincipal = OUTREACH):
     try:
         return loss_estimate.update(payload.enabled, payload.numbers)
+    except ValueError as error:
+        _fail(error)
+
+
+@router.get("/auto")
+def automatic(principal: SessionPrincipal = OUTREACH):
+    return auto_send.overview()
+
+
+@router.put("/auto")
+def change_automatic(payload: AutoIn, principal: SessionPrincipal = OUTREACH):
+    try:
+        auto_send.update(**payload.model_dump())
+        return auto_send.overview()
     except ValueError as error:
         _fail(error)
 

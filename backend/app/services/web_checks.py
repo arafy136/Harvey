@@ -16,6 +16,7 @@ from html.parser import HTMLParser
 
 USER_AGENT = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36"
 EMAIL_RE = re.compile(r"[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,24}")
+GLUED_PHONE = re.compile(r"^(?:\d{3}[-.]?)?\d{3}[-.]\d{4}(?=[A-Za-z])")          # "555-0100info@..." is a phone number and an address
 PHONE_RE = re.compile(r"(?:\+\d{1,3}[\s.-]?)?(?:\(\d{2,4}\)|\d{2,4})[\s.-]\d{3,4}[\s.-]\d{3,4}")
 NOT_EMAIL = re.compile(r"\.(png|jpe?g|gif|webp|svg|css|js)$|@(example\.|sentry|wixpress|domain\.com|email\.com)", re.I)
 PAGE_WORDS = ("team", "about", "contact", "people", "leadership", "staff", "our-firm", "firm", "professionals",
@@ -181,7 +182,8 @@ def read_page(url):
                     if path and not path.startswith(("sharer", "share", "intent", "dialog")):
                         socials.setdefault(name, absolute.split("?")[0])
             links.append(absolute)
-    emails |= set(EMAIL_RE.findall(text))
+    emails |= {GLUED_PHONE.sub("", e) for e in EMAIL_RE.findall(" ".join(parser.text))}      # word by word: "Email" beside "info@..." is not one address
+    emails |= {e for e in map(lambda x: GLUED_PHONE.sub("", x), EMAIL_RE.findall(text)) if not any(x.lower() in e.lower() for x in emails)}
     phones |= {p.strip() for p in PHONE_RE.findall(text)}
     emails = sorted(e.strip(".").lower() for e in emails if not NOT_EMAIL.search(e))
     return {"url": final, "title": parser.title.strip()[:200], "text": text[:30_000], "emails": emails[:30],

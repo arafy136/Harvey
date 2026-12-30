@@ -1,5 +1,5 @@
-"""First emails: a researched draft for each new lead, sent only when its owner clicks Send, from the mailbox they
-choose and with that mailbox's own Outlook signature. The copy filed in Sent makes it show in Outlook, and from there
+"""First emails: a researched draft for each new lead, sent when its owner clicks Send, or by auto_send for fully checked
+leads once the owner switched that on, from the mailbox they choose and with that mailbox's own Outlook signature. The copy filed in Sent makes it show in Outlook, and from there
 the normal follow-up clock takes over.
 
 The research is a check of the lead's own website. The AI may only write about what that check found.
@@ -164,7 +164,7 @@ def _box(mailbox_id):
     return dict(row) if row else None
 
 
-def edit_draft(draft_id, subject=None, body=None, to_email=None, mailbox_id=None):
+def edit_draft(draft_id, subject=None, body=None, to_email=None, mailbox_id=None, hold=None):
     draft = _get(draft_id)
     if draft["status"] != "draft":
         raise FollowupError("Only an email that has not been sent can be changed.")
@@ -174,8 +174,8 @@ def edit_draft(draft_id, subject=None, body=None, to_email=None, mailbox_id=None
             raise FollowupError(f"{to_email} is not one of this lead's addresses. Add it to the lead first.")
     subject, body = _clean(draft["subject"] if subject is None else subject,
                            draft["body"] if body is None else _unrender(body, _box(mailbox_id)))
-    fu._db("UPDATE first_emails SET subject = ?, body = ?, to_email = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'draft'",
-           (subject, body, to_email or draft["to_email"], draft_id))
+    fu._db("UPDATE first_emails SET subject = ?, body = ?, to_email = ?, hold = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ? AND status = 'draft'",
+           (subject, body, to_email or draft["to_email"], int(draft["hold"] if hold is None else hold), draft_id))
 
 
 # ---------------------------------------------------------------- mailboxes and their signatures
